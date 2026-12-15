@@ -265,15 +265,17 @@ namespace rendering_engine
                 }
             }
             // A wireframe on a device that rasterizes no polygon as lines
-            // draws its triangles' edges, whole; an instanced one, whose
-            // indirect record counts its triangles' indices, draws filled.
+            // draws its triangles' edges, whole, once they are written; an
+            // instanced one, whose indirect record counts its triangles'
+            // indices, and one without edges yet draw their triangles,
+            // through the material's triangle pipeline, filled.
             draw.wireframe_edges = {};
             draw.wireframe_edge_count = 0;
             if (wireframe_lines && drawable && !source.instanced && item.index_buffer.valid() &&
                 source.mat->params().wireframe)
             {
-                const wireframe_edges::edges edges =
-                    m_wireframe_edges.prepare(device, item.index_buffer, item.first_index, item.index_count);
+                const wireframe_edges::edges edges = m_wireframe_edges.prepare(
+                    device, source.mesh, item.index_buffer, item.first_index, item.index_count);
                 draw.wireframe_edges = edges.buffer;
                 draw.wireframe_edge_count = edges.index_count;
             }

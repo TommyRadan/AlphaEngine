@@ -1300,7 +1300,8 @@ namespace rendering_engine
                 const uint32_t rank =
                     m_material_ranks.try_emplace(item.mat, static_cast<uint32_t>(m_material_ranks.size()))
                         .first->second;
-                item.sort_key = make_sort_key(queue, view_depth, item.mat->pipeline(item.mirrored).id, rank);
+                item.sort_key =
+                    make_sort_key(queue, view_depth, item.mat->pipeline(item.mirrored, item.wireframe_edges).id, rank);
                 m_sort_entries.push_back({item.sort_key, rank, static_cast<uint32_t>(i)});
             }
         }
@@ -1316,7 +1317,7 @@ namespace rendering_engine
             draw_item& item = m_collected[entry.index];
             if (item.mat->draws_order_independent())
             {
-                m_order_independent_pipelines.push_back(item.mat->pipeline(item.mirrored));
+                m_order_independent_pipelines.push_back(item.mat->pipeline(item.mirrored, item.wireframe_edges));
                 m_order_independent_items.push_back(item);
                 continue;
             }
@@ -1362,15 +1363,17 @@ namespace rendering_engine
             item_pipelines pipelines{};
             if (m_depth_prepassed && item.mat->draws_in_depth_prepass())
             {
-                pipelines.depth = m_surface_prepassed ? item.mat->surface_prepass_pipeline(item.mirrored)
-                                                      : item.mat->depth_prepass_pipeline(item.mirrored);
-                pipelines.shading = m_rate_mapped_active ? item.mat->pipeline(item.mirrored)
-                                                         : item.mat->depth_prepassed_pipeline(item.mirrored);
+                pipelines.depth = m_surface_prepassed
+                                      ? item.mat->surface_prepass_pipeline(item.mirrored, item.wireframe_edges)
+                                      : item.mat->depth_prepass_pipeline(item.mirrored, item.wireframe_edges);
+                pipelines.shading = m_rate_mapped_active
+                                        ? item.mat->pipeline(item.mirrored, item.wireframe_edges)
+                                        : item.mat->depth_prepassed_pipeline(item.mirrored, item.wireframe_edges);
                 m_depth_item_end = i + 1;
             }
             else
             {
-                pipelines.shading = item.mat->pipeline(item.mirrored);
+                pipelines.shading = item.mat->pipeline(item.mirrored, item.wireframe_edges);
             }
             m_pipelines.push_back(pipelines);
         }
@@ -1429,7 +1432,10 @@ namespace rendering_engine
                 for (const auto& item : *list)
                 {
                     const uint32_t instances = item.instance_count == 0 ? 1u : item.instance_count;
-                    const uint32_t verts = item.index_buffer.valid() ? item.index_count : item.vertex_count;
+                    // An edges draw stands for the triangles whose edges it
+                    // draws, three indices of them to its six.
+                    const uint32_t indices = item.wireframe_edges ? item.index_count / 2 : item.index_count;
+                    const uint32_t verts = item.index_buffer.valid() ? indices : item.vertex_count;
                     const uint64_t submitted_vertices = static_cast<uint64_t>(verts) * instances;
                     m_stats->instances += instances;
                     m_stats->vertices += submitted_vertices;

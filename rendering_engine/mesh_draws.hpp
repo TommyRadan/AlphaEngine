@@ -152,6 +152,7 @@ namespace rendering_engine
             item.index_format = gpu::index_format::uint32;
             item.first_index = 0;
             item.index_count = draw.wireframe_edge_count;
+            item.wireframe_edges = true;
         }
         return item;
     }

@@ -4,6 +4,7 @@
 #include <rendering_engine/wireframe_edges.hpp>
 
 #include <algorithm>
+#include <functional>
 
 #include <core/log.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
@@ -19,15 +20,14 @@ namespace
 {
     namespace gpu = rendering_engine::gpu;
 
-    // Invocations per workgroup of the kernel (numthreads in wireframe_edges.hlsl).
-    constexpr uint32_t workgroup_size = 64;
-
-    gpu::binding_value buffer_slot(uint32_t binding, gpu::binding_kind kind, gpu::buffer buffer, std::size_t size = 0)
+    gpu::binding_value buffer_slot(
+        uint32_t binding, gpu::binding_kind kind, gpu::buffer buffer, std::size_t size = 0, std::size_t offset = 0)
     {
         gpu::binding_value value{};
         value.binding = binding;
         value.kind = kind;
         value.buffer_value = buffer;
+        value.offset = offset;
         value.size = size;
         return value;
     }
@@ -52,6 +52,39 @@ namespace rendering_engine
             const uint32_t c = triangles[triangle * 3 + 2];
             edges.insert(edges.end(), {a, b, b, c, c, a});
         }
+    }
+
+    wireframe_edge_plan
+    plan_wireframe_edges(uint32_t first_index, uint32_t index_count, const gpu::device_limits& limits) noexcept
+    {
+        wireframe_edge_plan plan{};
+        const uint32_t triangles = index_count / 3;
+        if (triangles == 0)
+        {
+            return plan;
+        }
+        // The run's own indices, from the aligned offset at or before them.
+        const std::size_t alignment = std::max<std::size_t>(limits.storage_buffer_offset_alignment, sizeof(uint32_t));
+        const std::size_t first_byte = std::size_t{first_index} * sizeof(uint32_t);
+        plan.index_offset = first_byte / alignment * alignment;
+        plan.index_size = first_byte + std::size_t{triangles} * 3 * sizeof(uint32_t) - plan.index_offset;
+        plan.params.first_index = static_cast<uint32_t>((first_byte - plan.index_offset) / sizeof(uint32_t));
+        plan.params.triangle_count = triangles;
+        plan.workgroups = (triangles + wireframe_edge_workgroup_size - 1) / wireframe_edge_workgroup_size;
+        plan.edge_size = std::size_t{triangles} * 6 * sizeof(uint32_t);
+        const auto within = [](uint64_t value, uint64_t limit) { return limit == 0 || value <= limit; };
+        plan.fits = within(plan.workgroups, limits.max_compute_workgroup_count[0]) &&
+                    within(plan.index_size, limits.max_storage_buffer_range) &&
+                    within(plan.edge_size, limits.max_storage_buffer_range) &&
+                    within(plan.edge_size, limits.max_buffer_size);
+        return plan;
+    }
+
+    std::size_t wireframe_edges::run_key_hash::operator()(const run_key& key) const noexcept
+    {
+        const std::size_t geometry = std::hash<const mesh_asset*>{}(key.geometry);
+        const std::size_t range = std::hash<uint64_t>{}((uint64_t{key.first_index} << 32) | key.index_count);
+        return geometry ^ (range + 0x9e3779b97f4a7c15ull + (geometry << 6) + (geometry >> 2));
     }
 
     bool wireframe_edges::ensure_pipeline(gpu::device& device)
@@ -98,27 +131,50 @@ namespace rendering_engine
         return m_pipeline.valid();
     }
 
-    wireframe_edges::edges
-    wireframe_edges::prepare(gpu::device& device, gpu::buffer indices, uint32_t first_index, uint32_t index_count)
+    wireframe_edges::edges wireframe_edges::prepare(gpu::device& device,
+                                                    const std::shared_ptr<const mesh_asset>& geometry,
+                                                    gpu::buffer indices,
+                                                    uint32_t first_index,
+                                                    uint32_t index_count)
     {
-        const uint32_t triangle_count = index_count / 3;
-        if (!indices.valid() || triangle_count == 0 || !ensure_pipeline(device))
+        if (geometry == nullptr || !indices.valid() || index_count < 3 || !ensure_pipeline(device))
         {
             return {};
         }
-        const auto found = std::find_if(m_runs.begin(),
-                                        m_runs.end(),
-                                        [&](const run& kept) {
-                                            return kept.indices == indices && kept.first_index == first_index &&
-                                                   kept.index_count == index_count;
-                                        });
-        if (found != m_runs.end())
+        const run_key key{geometry.get(), first_index, index_count};
+        if (const auto found = m_runs.find(key); found != m_runs.end())
         {
-            found->last_used = m_frame;
-            return {found->edges, triangle_count * 6};
+            run& kept = found->second;
+            // A run whose mesh went and whose place another took is stale.
+            if (kept.owner.lock() == geometry && kept.indices == indices)
+            {
+                kept.last_used = m_frame;
+                if (!kept.written)
+                {
+                    return {};
+                }
+                return {kept.edges, kept.plan.params.triangle_count * 6};
+            }
+            device.destroy(kept.edges);
+            m_runs.erase(found);
+        }
+        const wireframe_edge_plan plan = plan_wireframe_edges(first_index, index_count, device.limits());
+        if (!plan.fits)
+        {
+            if (std::find(m_oversized.begin(), m_oversized.end(), key) == m_oversized.end())
+            {
+                m_oversized.push_back(key);
+                LOG_WRN("wireframe: a run of %u triangles is beyond the device's limits (%u workgroups, %llu bytes of "
+                        "indices, %llu of edges); it draws filled",
+                        plan.params.triangle_count,
+                        plan.workgroups,
+                        static_cast<unsigned long long>(plan.index_size),
+                        static_cast<unsigned long long>(plan.edge_size));
+            }
+            return {};
         }
         gpu::buffer_descriptor descriptor{};
-        descriptor.size = std::size_t{triangle_count} * 6 * sizeof(uint32_t);
+        descriptor.size = plan.edge_size;
         descriptor.usage = gpu::buffer_usage_index | gpu::buffer_usage_storage;
         descriptor.hint = gpu::buffer_usage_hint::static_data;
         const gpu::buffer edges = device.create_buffer(descriptor);
@@ -127,13 +183,14 @@ namespace rendering_engine
             return {};
         }
         device.set_debug_name(edges, "wireframe edges");
-        m_runs.push_back(run{indices, first_index, index_count, edges, m_frame, false});
-        return {edges, triangle_count * 6};
+        m_runs.emplace(key, run{geometry, indices, plan, edges, m_frame, false});
+        return {};
     }
 
     void wireframe_edges::record(gpu::device& device, gpu::command_encoder& encoder)
     {
-        const bool pending = std::any_of(m_runs.begin(), m_runs.end(), [](const run& kept) { return !kept.written; });
+        const bool pending =
+            std::any_of(m_runs.begin(), m_runs.end(), [](const auto& entry) { return !entry.second.written; });
         if (!pending || !m_pipeline.valid())
         {
             return;
@@ -144,16 +201,13 @@ namespace rendering_engine
         encoder.push_debug_group("wireframe edges");
         auto pass = encoder.begin_compute_pass();
         pass->set_pipeline(m_pipeline);
-        for (run& kept : m_runs)
+        for (auto& [key, kept] : m_runs)
         {
             if (kept.written)
             {
                 continue;
             }
-            gpu_wireframe_edge_params params{};
-            params.first_index = kept.first_index;
-            params.triangle_count = kept.index_count / 3;
-            const gpu::upload_allocation uploaded = gpu::upload(device, &params, sizeof(params));
+            const gpu::upload_allocation uploaded = gpu::upload(device, &kept.plan.params, sizeof(kept.plan.params));
             if (!uploaded.valid())
             {
                 break;
@@ -164,8 +218,11 @@ namespace rendering_engine
                                                      gpu::binding_kind::uniform_buffer,
                                                      device.upload_buffer(),
                                                      sizeof(gpu_wireframe_edge_params)));
-            descriptor.entries.push_back(buffer_slot(
-                gpu::shader_bindings::wireframe_edge_triangles, gpu::binding_kind::storage_buffer, kept.indices));
+            descriptor.entries.push_back(buffer_slot(gpu::shader_bindings::wireframe_edge_triangles,
+                                                     gpu::binding_kind::storage_buffer,
+                                                     kept.indices,
+                                                     kept.plan.index_size,
+                                                     kept.plan.index_offset));
             descriptor.entries.push_back(
                 buffer_slot(gpu::shader_bindings::wireframe_edge_lines, gpu::binding_kind::storage_buffer, kept.edges));
             const gpu::bind_group group = device.create_bind_group(descriptor);
@@ -176,7 +233,7 @@ namespace rendering_engine
             groups.push_back(group);
             const uint32_t offset = uploaded.dynamic_offset();
             pass->set_bind_group(0, group, {&offset, 1});
-            pass->dispatch((params.triangle_count + workgroup_size - 1) / workgroup_size, 1, 1);
+            pass->dispatch(kept.plan.workgroups, 1, 1);
             kept.written = true;
         }
         pass->end();
@@ -190,9 +247,10 @@ namespace rendering_engine
     void wireframe_edges::end_frame(gpu::device& device)
     {
         std::erase_if(m_runs,
-                      [&](const run& kept)
+                      [&](const auto& entry)
                       {
-                          if (m_frame - kept.last_used < idle_frames)
+                          const run& kept = entry.second;
+                          if (!kept.owner.expired() && m_frame - kept.last_used < idle_frames)
                           {
                               return false;
                           }
@@ -204,11 +262,12 @@ namespace rendering_engine
 
     void wireframe_edges::quit(gpu::device& device)
     {
-        for (const run& kept : m_runs)
+        for (const auto& [key, kept] : m_runs)
         {
             device.destroy(kept.edges);
         }
         m_runs.clear();
+        m_oversized.clear();
         if (m_pipeline.valid())
         {
             device.destroy(m_pipeline);

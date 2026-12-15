@@ -40,7 +40,8 @@ namespace rendering_engine
     uint64_t pipeline_variant_key::pack() const
     {
         // Bit layout: [0, 49) keywords, [49, 52) blending, [52, 54) cull,
-        // [54] front face, [55, 57) polygon, [57] depth test, [58] depth
+        // [54] front face, [55, 57) polygon (3, which no polygon mode takes,
+        // for a key that draws edges), [57] depth test, [58] depth
         // write, [59, 62) depth compare, [62] depth only, [63] mesh. Every
         // field fits its width. A depth-only key blends nothing (its
         // blending is always none, @ref depth_prepass_variant), so its
@@ -58,7 +59,8 @@ namespace rendering_engine
         packed |= blend_bits << 49;
         packed |= static_cast<uint64_t>(cull) << 52;
         packed |= static_cast<uint64_t>(front) << 54;
-        packed |= static_cast<uint64_t>(polygon) << 55;
+        static_assert(static_cast<uint64_t>(gpu::polygon_mode::point) < 3, "polygon modes leave 3 to the edges flag");
+        packed |= (edges ? 3u : static_cast<uint64_t>(polygon)) << 55;
         packed |= static_cast<uint64_t>(depth_test ? 1u : 0u) << 57;
         packed |= static_cast<uint64_t>(depth_write ? 1u : 0u) << 58;
         packed |= static_cast<uint64_t>(depth_compare) << 59;
@@ -118,6 +120,13 @@ namespace rendering_engine
         // @c transparent on.
         key.depth_write = params.transparent ? false : params.depth_write;
         return key;
+    }
+
+    pipeline_variant_key edges_variant(const pipeline_variant_key& key)
+    {
+        pipeline_variant_key edges = key;
+        edges.edges = true;
+        return edges;
     }
 
     pipeline_variant_key depth_prepass_variant(const pipeline_variant_key& key)

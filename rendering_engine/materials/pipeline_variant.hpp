@@ -492,6 +492,14 @@ namespace rendering_engine
         // the atlas's three targets (@ref surface_capture_attachments).
         bool capture{false};
 
+        // The pipeline draws a wireframe as a line list over the edges of
+        // its draw's triangles (@ref edges_variant), on a device that
+        // rasterizes no polygon as lines (wireframe_edges.hpp); meaningful
+        // only with @c polygon line. A draw asks for it only when it has
+        // those edges, so every other draw of a wireframe keeps the
+        // triangle list.
+        bool edges{false};
+
         // The key as one 64-bit word: the keyword mask in the low 49
         // bits (the engine's and a template's own keywords, which never
         // reach the free bits above them), the fixed-function fields
@@ -531,6 +539,10 @@ namespace rendering_engine
     // mode, but @c depth_only, depth-tested with @c less and written, and
     // with no blending (there is no colour attachment to blend into).
     ALPHA_API pipeline_variant_key depth_prepass_variant(const pipeline_variant_key& key);
+
+    // The twin of @p key that draws its wireframe as a line list over a
+    // draw's edges (@c pipeline_variant_key::edges).
+    ALPHA_API pipeline_variant_key edges_variant(const pipeline_variant_key& key);
 
     // The depth pre-pass twin of @p key that also draws the surface target:
     // @ref depth_prepass_variant with @c surface set.

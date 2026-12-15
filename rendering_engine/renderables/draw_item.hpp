@@ -200,6 +200,11 @@ namespace rendering_engine
         int32_t vertex_offset{0};
         // Whether the model matrix flips handedness; see above.
         bool mirrored{false};
+        // Whether the index range is a wireframe's edges as a line list,
+        // two indices per edge, six per triangle of the geometry
+        // (wireframe_edges.hpp), which the material's edges twin draws
+        // (material::pipeline's @c edges).
+        bool wireframe_edges{false};
 
         // Sort key a pass computes for this item with @ref make_sort_key
         // once every field above is filled: the render queue, the pipeline
