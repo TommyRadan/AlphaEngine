@@ -282,10 +282,11 @@ namespace assets
      * node, its surface baked as its splat map blends its layers: each
      * layer's albedo map, repeating every @c layer_scale metres, times its
      * tint, and its roughness. A tile of a terrain cut into tiles
-     * (assets/terrain_tiles.hpp) keeps the vertices along the edges it shares
-     * where they are as it is simplified, so neighbouring tiles' HLODs meet
-     * along their edge, with no sloppy pass over its cell. A foliage layer's
-     * plants of a type at least
+     * (assets/terrain_tiles.hpp) is simplified apart from the rest of the
+     * cell, towards its share of the target, keeping the vertices along the
+     * edges it shares where they are, so neighbouring tiles' HLODs meet,
+     * while the rest keeps the sloppy pass where the regular one stalls. A
+     * foliage layer's plants of a type at least
      * @c min_foliage_height tall (its first level's mesh's height times the
      * plant's scale, or the type's @c height without a mesh) go in as two
      * crossed upright cards each, as wide as the mesh, facing both ways, in

@@ -592,6 +592,45 @@ namespace assets
             return scatter_foliage(ground != nullptr ? *ground : level, layer->scatter_rules(), *area);
         }
 
+        // Whether the node at @p at of @p nodes, or a node above it below the root of id @p root_id, has a
+        // "terrain" component: the terrain a scatter there finds before the root's.
+        bool has_terrain_between(const json& nodes, std::size_t at, std::int64_t root_id)
+        {
+            std::size_t current = at;
+            for (std::size_t steps = 0; steps < nodes.size(); ++steps)
+            {
+                const json& node = nodes[current];
+                if (!node.is_object() || node.value("id", std::int64_t{-1}) == root_id)
+                {
+                    return false;
+                }
+                if (node.contains("components") && node["components"].is_array() &&
+                    std::any_of(node["components"].begin(),
+                                node["components"].end(),
+                                [](const json& each)
+                                { return each.is_object() && each.value("type", std::string{}) == "terrain"; }))
+                {
+                    return true;
+                }
+                if (!node.contains("parent") || !node["parent"].is_number_integer())
+                {
+                    return false;
+                }
+                const std::int64_t parent = node["parent"].get<std::int64_t>();
+                const auto found =
+                    std::find_if(nodes.begin(),
+                                 nodes.end(),
+                                 [parent](const json& each)
+                                 { return each.is_object() && each.value("id", std::int64_t{-1}) == parent; });
+                if (found == nodes.end())
+                {
+                    return false;
+                }
+                current = static_cast<std::size_t>(found - nodes.begin());
+            }
+            return false;
+        }
+
         // The rule a "scatter" component's @p fields hold, its defaults where they hold none.
         scatter_rule scatter_rule_of(const json& fields)
         {
@@ -1011,11 +1050,20 @@ namespace assets
                     {
                         continue;
                     }
+                    // A scatter under a terrain of its own, a child's, scatters over that one and streams with the
+                    // rest of the object.
+                    if (at > 0 && has_terrain_between(document["nodes"], at, root_id))
+                    {
+                        continue;
+                    }
                     const json no_scatter_fields = json::object();
                     const auto named_fields = component.find("fields");
-                    const json& scatter_fields = named_fields != component.end() && named_fields->is_object()
-                                                     ? *named_fields
-                                                     : no_scatter_fields;
+                    if (named_fields != component.end() && !named_fields->is_object())
+                    {
+                        fail(error, label + " has a scatter whose fields are not an object");
+                        return std::nullopt;
+                    }
+                    const json& scatter_fields = named_fields != component.end() ? *named_fields : no_scatter_fields;
                     for (const char* whole : {"baked", "mask"})
                     {
                         if (const auto named = scatter_fields.find(whole); named != scatter_fields.end())
@@ -1059,9 +1107,21 @@ namespace assets
                         }
                         carried.insert(id);
                     }
-                    const std::vector<scatter_placement> placements =
+                    std::vector<scatter_placement> placements =
                         scatter(scatter_surface{.field = whole_field, .splat = splat ? &*splat : nullptr},
                                 scatter_rule_of(scatter_fields));
+                    // The copies past the scatter's cap, in the order it places them, are left out of the whole
+                    // terrain, as the component leaves them out of what it draws, so the tiles draw what it does.
+                    const auto cap = static_cast<std::size_t>(
+                        std::max(0.0, number_field(scatter_fields, "max_instances", 100000.0)));
+                    if (placements.size() > cap)
+                    {
+                        LOG_WRN("%s: a scatter places %zu copies, past its max_instances of %zu; the rest are left out",
+                                label.c_str(),
+                                placements.size(),
+                                cap);
+                        placements.resize(cap);
+                    }
                     std::vector<std::vector<scatter_placement>>& per_tile =
                         scattered.emplace_back(static_cast<std::size_t>(tiling->tiles) * tiling->tiles);
                     const auto last = static_cast<std::int64_t>(tiling->tiles) - 1;

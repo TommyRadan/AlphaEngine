@@ -869,4 +869,68 @@ TEST_CASE("world partition: a streamed terrain's scatters give each tile its sha
                     &error)
                     .has_value());
     CHECK(error.find("trees") != std::string::npos);
+    // A scatter whose fields are not an object is refused, not thrown on.
+    for (const char* fields : {"[1, 2]", R"("rocks")"})
+    {
+        CAPTURE(fields);
+        error.clear();
+        CHECK_FALSE(
+            assets::cut_streamed_objects(
+                two_grids(), {{object_guid(1) + ".object.json", ground(fields, "")}}, load, "cells/streamed", &error)
+                .has_value());
+        CHECK(error.find("not an object") != std::string::npos);
+    }
+
+    // A scatter on a child with a terrain of its own scatters over that one, and stays with the rest of the object.
+    const std::optional<assets::streamed_objects> own = assets::cut_streamed_objects(
+        two_grids(),
+        {{object_guid(1) + ".object.json",
+          ground(rocks,
+                 std::string{R"({"type": "terrain", "fields": {"heightmap": "terrain/ground.r16", "size": 4}},
+                                {"type": "scatter", "fields": )"} +
+                     trees + "}")}},
+        load,
+        "cells/streamed",
+        &error);
+    REQUIRE_MESSAGE(own.has_value(), error);
+    std::size_t kept_whole = 0;
+    for (const assets::scene_object_source& object : own->objects)
+    {
+        const nlohmann::json nodes = nlohmann::json::parse(object.text)["nodes"];
+        for (const nlohmann::json& node : nodes)
+        {
+            if (node["name"].get<std::string>() != "trees")
+            {
+                continue;
+            }
+            ++kept_whole;
+            CHECK_FALSE(node["components"].back()["fields"].contains("baked"));
+        }
+    }
+    CHECK(kept_whole == 1u);
+
+    // The tiles hold no more than the scatter's cap over the whole terrain, the first copies it places.
+    const std::optional<assets::streamed_objects> capped = assets::cut_streamed_objects(
+        two_grids(),
+        {{object_guid(1) + ".object.json",
+          ground(R"({"spacing": 1.5, "jitter": 0.8, "density": 0.6, "seed": 7, "min_scale": 0.5, "max_instances": 10})",
+                 "")}},
+        load,
+        "cells/streamed",
+        &error);
+    REQUIRE_MESSAGE(capped.has_value(), error);
+    REQUIRE(whole_copies(rocks).size() > 10u);
+    std::size_t held_in_all = 0;
+    for (const assets::world_partition_file& file : capped->files)
+    {
+        if (file.path.ends_with(".scatter"))
+        {
+            std::string reason;
+            const std::optional<std::vector<assets::scatter_placement>> held =
+                assets::decode_scatter_placements(file.bytes, reason);
+            REQUIRE(held.has_value());
+            held_in_all += held->size();
+        }
+    }
+    CHECK(held_in_all == 10u);
 }
