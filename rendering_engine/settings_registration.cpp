@@ -139,7 +139,7 @@ namespace rendering_engine
         std::optional<webgpu_limits> parse_webgpu_limits(std::string_view text)
         {
             text = core::trim(text);
-            for (const webgpu_limits limits : {webgpu_limits::adapter, webgpu_limits::core})
+            for (const webgpu_limits limits : {webgpu_limits::adapter, webgpu_limits::desktop, webgpu_limits::core})
             {
                 if (core::equals_ignoring_case(text, webgpu_limits_name(limits)))
                 {
@@ -363,11 +363,12 @@ namespace rendering_engine
                 [](graphics_settings& s, std::string_view text)
                 { s.webgpu_device_limits = *parse_webgpu_limits(text); },
                 [](const graphics_settings& s) -> std::string { return webgpu_limits_name(s.webgpu_device_limits); },
-                "adapter or core")
+                "adapter, desktop or core")
             .with_env("ALPHAENGINE_WEBGPU_LIMITS")
             .with_cli("--webgpu-limits")
-            .with_help("  --webgpu-limits <l>      webgpu device: adapter (its limits and features), or core\n"
-                       "                           (webgpu's default limits, no optional feature)\n");
+            .with_help("  --webgpu-limits <l>      webgpu device: adapter (its limits and features), desktop\n"
+                       "                           (the desktop tier's limits), or core (webgpu's default\n"
+                       "                           limits, no optional feature)\n");
         graphics_section
             .add_choice(
                 "d3d12_debug_layer",

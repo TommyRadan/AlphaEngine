@@ -160,7 +160,18 @@ namespace runtime
         {
             rendering_engine::gpu::device_options options{};
             options.software_adapter = graphics.adapter == rendering_engine::d3d12_adapter::warp;
-            options.core_limits = graphics.webgpu_device_limits == rendering_engine::webgpu_limits::core;
+            switch (graphics.webgpu_device_limits)
+            {
+            case rendering_engine::webgpu_limits::adapter:
+                options.webgpu_limits = rendering_engine::gpu::webgpu_tier::adapter;
+                break;
+            case rendering_engine::webgpu_limits::desktop:
+                options.webgpu_limits = rendering_engine::gpu::webgpu_tier::desktop;
+                break;
+            case rendering_engine::webgpu_limits::core:
+                options.webgpu_limits = rendering_engine::gpu::webgpu_tier::core;
+                break;
+            }
             options.debug_layer = graphics.debug_layer;
             return options;
         }

@@ -8,8 +8,10 @@
 // has them (a run dependency); the backend then imports the device
 // (alpha_webgpu_import_device, rendering_engine/gpu/backend/webgpu/
 // wgpu_device.cpp). The device has the optional features the engine uses that
-// the adapter offers, and the adapter's limits. Its uncaptured errors and its
-// loss reach the engine's log as [ERR] lines (alpha_webgpu_report_error).
+// the adapter offers, and the desktop tier's limits where the adapter has them
+// (a desktop browser), else WebGPU's defaults (a phone's). Its uncaptured
+// errors and its loss reach the engine's log as [ERR] lines
+// (alpha_webgpu_report_error).
 //
 // Without WebGPU (no navigator.gpu, no adapter, a refused device) main() runs
 // all the same, and the backend fails with the reason.
@@ -30,6 +32,17 @@ addToLibrary({
             'texture-formats-tier1',
             'texture-formats-tier2',
         ],
+        // The desktop tier's per-stage limits, a copy of
+        // rendering_engine::gpu::webgpu_desktop_stage_limits
+        // (rendering_engine/gpu/webgpu_limits.hpp), which a unit test holds
+        // this to. The other limits stay at WebGPU's defaults.
+        desktopStageLimits: {
+            maxSampledTexturesPerShaderStage: 48,
+            maxSamplersPerShaderStage: 16,
+            maxStorageBuffersPerShaderStage: 10,
+            maxStorageTexturesPerShaderStage: 8,
+            maxUniformBuffersPerShaderStage: 12,
+        },
         request: () => {
             // A worker of a threaded build, or Node (the unit tests), has no
             // device to request.
@@ -46,12 +59,11 @@ addToLibrary({
                         alphaWebgpu.problem = 'the browser gave no WebGPU adapter';
                     } else {
                         const requiredFeatures = alphaWebgpu.features.filter((feature) => adapter.features.has(feature));
-                        const requiredLimits = {};
-                        for (const name in adapter.limits) {
-                            requiredLimits[name] = adapter.limits[name];
-                        }
+                        const desktop = alphaWebgpu.desktopStageLimits;
+                        const hasDesktop = Object.keys(desktop).every((name) => adapter.limits[name] >= desktop[name]);
                         try {
-                            alphaWebgpu.device = await adapter.requestDevice({ requiredFeatures, requiredLimits });
+                            alphaWebgpu.device = await adapter.requestDevice(
+                                hasDesktop ? { requiredFeatures, requiredLimits: desktop } : { requiredFeatures });
                         } catch (error) {
                             // A limit the browser lists but will not grant: the
                             // defaults instead.

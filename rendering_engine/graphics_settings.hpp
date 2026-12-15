@@ -59,10 +59,11 @@ namespace rendering_engine
     enum class webgpu_limits
     {
         adapter, /**< Every limit the adapter has and the optional features the engine uses. */
+        desktop, /**< The desktop tier's limits (gpu::webgpu_desktop_stage_limits) and the optional features. */
         core,    /**< WebGPU's default limits and no optional feature: what any browser's WebGPU gives. */
     };
 
-    /** @brief The lowercase name of @p limits (`adapter`, `core`). */
+    /** @brief The lowercase name of @p limits (`adapter`, `desktop`, `core`). */
     ALPHA_API const char* webgpu_limits_name(webgpu_limits limits) noexcept;
 
     /** @brief The lowercase name of @p mode (`auto`, `off`, `on`, `gpu`). */
@@ -157,9 +158,10 @@ namespace rendering_engine
         d3d12_adapter adapter{d3d12_adapter::hardware};
 
         /**
-         * @brief What the native WebGPU backend's device asks of its adapter; read once, at device creation. `core`
-         *        holds a desktop run to the tier a browser's WebGPU guarantees; a page asks for its device itself
-         *        (`cmake/web/webgpu.js`).
+         * @brief What the native WebGPU backend's device asks of its adapter; read once, at device creation. `desktop`
+         *        holds a desktop run to the tier a page asks for on a desktop browser, falling to `core` on an
+         *        adapter without it, and `core` to the tier any browser's WebGPU guarantees, a phone's; a page asks
+         *        for its device itself (`cmake/web/webgpu.js`).
          */
         webgpu_limits webgpu_device_limits{webgpu_limits::adapter};
 
