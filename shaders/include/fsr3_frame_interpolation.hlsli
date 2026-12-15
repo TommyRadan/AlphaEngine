@@ -701,9 +701,9 @@ void StoreInpaintingPyramid(FfxInt32x2 iPxPos, FfxFloat32x4 outValue, FfxUInt32 
 // which Tint's SPIR-V reader cannot take as a constant, so no WGSL of a
 // kernel that decodes sRGB would build. The frame interpolation headers'
 // one call of it (RawRGBToLinear) reaches this twin instead: the same
-// curve, its branch picked by a comparison, which picks the same side for
-// every value but a negative one past the linear segment, where FidelityFX's
-// blend of both sides gives NaN and this the linear segment.
+// curve, its branch picked by a comparison. Both pick the same side for
+// every value; they differ only below -0.055, where FidelityFX's blend of
+// both sides gives NaN and this the linear segment.
 FfxFloat32x3 ae_fsr3_linear_from_srgb(FfxFloat32x3 value)
 {
     return select(value < 0.04045, value * (1.0 / 12.92), pow(value * (1.0 / 1.055) + (0.055 / 1.055), 2.4));
