@@ -128,7 +128,7 @@ namespace rendering_engine
 
     /**
      * @brief The frames @p views keeps frame generation from, as the renderer's warning names them ("with no view
-     *        on it", ...); empty for @ref frame_generation_views::whole. Device-free.
+     *        on the swapchain", ...); empty for @ref frame_generation_views::whole. Device-free.
      */
     ALPHA_API const char* frame_generation_views_problem(frame_generation_views views) noexcept;
 

@@ -1013,7 +1013,8 @@ namespace rendering_engine
         uint8_t m_warned_generation_views{0};
         std::string m_frame_generation_warning;
         // Why FSR 3, the generator init sets by default, cannot run on the device, which set_frame_generator
-        // warns of when it is handed no generator; empty when it runs or another generator was asked for.
+        // warns of when it is handed no generator while none was ever set; empty when it runs, another generator
+        // was asked for or one was set since.
         std::string m_default_generator_problem;
         uint64_t m_rendered_frames{0};
         uint64_t m_presented_frames{0};
