@@ -211,8 +211,9 @@ namespace runtime
      *   is loaded but beyond every radius, or activated but beyond every
      *   activation reach, its HLOD is read and parsed ahead and left ready;
      *   the update that unloads or disables the cell instantiates it (a cell
-     *   whose HLOD is still on its way waits, but for one evicted for
-     *   another cell or whose read the HLOD limit holds back, which unloads
+     *   whose HLOD is still on its way waits, and one whose HLOD is not yet
+     *   read waits an update for the read to start, but one evicted for
+     *   another cell, or whose read has not started by then, unloads
      *   without it), and the update a cell is
      *   activated unloads its HLOD, so the distance never shows a hole and
      *   the two never draw together past that update. HLODs count toward
