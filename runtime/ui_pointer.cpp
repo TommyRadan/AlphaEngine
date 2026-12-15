@@ -1285,15 +1285,13 @@ namespace runtime
         }
         if (gone(m_capture_surface))
         {
-            // The press on it ends there: the widget it captured hears its end, its widgets hear no more of the
-            // pointer, and their release clicks nothing.
-            if (m_down)
-            {
-                ui_input up = input_of(ui_input_type::pointer_up, m_last_point, m_press_pointer);
-                up.button = m_press_button;
-                dispatch(m_captured, up);
-                m_press_ended = true;
-            }
+            // The press on it ends there: its widgets hear no more of the pointer, their release clicks nothing, and
+            // the widget it captured hears its end once the press is over, so a listener that calls back in finds no
+            // press to end.
+            const bool was_down = m_down;
+            const node_handle captured = m_captured;
+            ui_input up = input_of(ui_input_type::pointer_up, m_last_point, m_press_pointer);
+            up.button = m_press_button;
             set_state(m_pressed, ui::widget_state::pressed, false);
             m_pressed = node_handle{};
             m_captured = node_handle{};
@@ -1301,7 +1299,12 @@ namespace runtime
             m_down = false;
             m_press_prevented = false;
             m_selecting = false;
+            m_press_ended = was_down;
             let_go();
+            if (was_down)
+            {
+                dispatch(captured, up);
+            }
         }
     }
 
@@ -1425,7 +1428,7 @@ namespace runtime
         return true;
     }
 
-    void ui_pointer::restore_focus(const node_handle& saved)
+    void ui_pointer::restore_focus(const node_handle& saved, const node_handle& saved_panel)
     {
         forget_gone_surfaces();
         if (takes_focus_there(saved))
@@ -1433,8 +1436,10 @@ namespace runtime
             focus(saved);
             return;
         }
+        // A panel activated since the screen put the focus away takes it on its first widget; one the player had
+        // backed the focus off stays without it.
         const node_handle surface = navigation_surface();
-        focus(surface.get() != nullptr ? first_focusable_on(surface) : node_handle{});
+        focus(surface.get() != nullptr && surface != saved_panel ? first_focusable_on(surface) : node_handle{});
     }
 
     bool ui_pointer::takes_focus_there(const node_handle& widget) const

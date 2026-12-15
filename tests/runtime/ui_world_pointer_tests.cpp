@@ -519,6 +519,32 @@ TEST_CASE("ui world pointer: a press on a panel hidden before its release ends t
     CHECK(test.clicks == std::vector<std::string>{"hud menu"});
 }
 
+TEST_CASE("ui world pointer: a listener of an ended press's release that calls the pointer back hears it once")
+{
+    fixture test;
+    test.add_screen();
+    int heard = 0;
+    test.panel->instance()->listen("level",
+                                   runtime::ui_input_type::pointer_up,
+                                   [&test, &heard](runtime::ui_input&)
+                                   {
+                                       ++heard;
+                                       test.pointer.focus_next(test.scenes, true);
+                                       test.pointer.navigate(test.scenes, math::vec2{0.0f, 1.0f});
+                                   });
+    const math::vec3 to_left = math::normalize(math::vec3{2.0f, 0.45f, 0.4f});
+    test.pointer.press_ray(test.scenes, math::dray{math::dvec3{}, to_left});
+    REQUIRE(test.pointer.captured().get() != nullptr);
+
+    // The press is over before the slider hears its end, so the calls back find none to end again.
+    test.terminal->set_active(false);
+    test.pointer.move(test.scenes, math::vec2{50.0f, 30.0f}, k_screen);
+    CHECK(heard == 1);
+    CHECK(test.pointer.captured().get() == nullptr);
+    test.pointer.release(test.scenes, math::vec2{50.0f, 30.0f}, k_screen);
+    CHECK(heard == 1);
+}
+
 TEST_CASE("ui world pointer: the first move on the screen after the pointer's panel goes moves by nothing")
 {
     fixture test;
@@ -591,6 +617,15 @@ TEST_CASE("ui world pointer: a panel activated under a modal screen takes the fo
     CHECK(test.pointer.focused().get() == nullptr);
     CHECK(test.screens.pop());
     CHECK(test.pointer.focused().get() == test.widget("close"));
+
+    // With the focus backed off the active panel, a dialog leaves it without the focus as it is popped.
+    CHECK(test.pointer.cancel(test.scenes));
+    REQUIRE(test.pointer.focused().get() == nullptr);
+    REQUIRE(test.pointer.active_panel().get() == test.panel->widgets_root());
+    test.push_dialog();
+    CHECK(test.screens.pop());
+    CHECK(test.pointer.focused().get() == nullptr);
+    CHECK(test.pointer.active_panel().get() == test.panel->widgets_root());
 }
 
 TEST_CASE("ui world pointer: a hidden panel is not activated")

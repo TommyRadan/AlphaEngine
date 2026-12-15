@@ -64,6 +64,7 @@ namespace runtime
             if (m_pointer != nullptr)
             {
                 pushed.restore_focus = m_pointer->focused();
+                pushed.restore_panel = m_pointer->active_panel();
                 m_pointer->focus(node_handle{});
             }
             if (m_input != nullptr)
@@ -110,7 +111,7 @@ namespace runtime
         steer();
         if (popped.modal && m_pointer != nullptr)
         {
-            m_pointer->restore_focus(popped.restore_focus);
+            m_pointer->restore_focus(popped.restore_focus, popped.restore_panel);
         }
         if (node* root = popped.root.get(); root != nullptr && m_scene != nullptr)
         {

@@ -99,6 +99,7 @@ namespace runtime
             node_handle root;
             bool modal{true};
             node_handle restore_focus;
+            node_handle restore_panel;
             std::string context;
         };
 
