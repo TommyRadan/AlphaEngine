@@ -137,9 +137,14 @@ namespace rendering_engine
      * tested against that depth, so a strand thinner than a pixel keeps its
      * coverage under temporal AA over the sky as over the scene, and the
      * strands behind one that covers its pixels stay hidden; the thin strands
-     * blend in no order among themselves and write no depth, so the
-     * transparent surfaces and particles draw over them and their motion
-     * vectors are the background's. While the view has a shadowing directional
+     * blend in no order among themselves and write no depth, so every pass
+     * after them that reads the scene depth or the motion vectors takes their
+     * pixels for the background's: the transparent surfaces and particles
+     * draw over them, the particles collide and fade against what lies
+     * behind them, and the depth of field, the motion blur, the volumetric
+     * fog and frame generation blur, fog and move them as the background
+     * (a target of the hair's own depth and motion for those passes is not
+     * drawn). While the view has a shadowing directional
      * light (or else its first directional light), a hair draws its deep
      * opacity map first: its front depth as the light sees it, then the
      * opacity of the hair beyond that front in four layers, over a box that
@@ -176,7 +181,10 @@ namespace rendering_engine
         /** @brief The level the drawn hair at @p index drew at last. */
         hair_level level(std::size_t index) const noexcept;
 
-        /** @brief Writes the casting hair's draws into @p shadow's active cascades, for @ref record_shadow. */
+        /**
+         * @brief Picks each hair's level for the view, but in a reflection probe's capture view, and writes the
+         *        casting hair's draws into @p shadow's active cascades, for @ref record_shadow.
+         */
         void prepare_shadow(const frame_context& ctx, const directional_shadow_data& shadow);
 
         /** @brief The opacity maps the last @ref prepare_view has its view draw, for a test to read. */

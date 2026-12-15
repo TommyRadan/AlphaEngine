@@ -40,8 +40,8 @@ namespace rendering_engine
     };
 
     /**
-     * @brief In the scene stage, before the sky: draws each hair's deep opacity map and then the hair into the
-     *        scene colour and depth, with the scene pass's per-frame group.
+     * @brief In the scene stage, after the sky and the clouds: draws each hair's deep opacity map and then the hair
+     *        into the scene colour and depth, with the scene pass's per-frame group.
      */
     struct hair_pass : pass
     {

@@ -709,8 +709,12 @@ namespace rendering_engine
         {
             return;
         }
-        // The view's levels, as its scene draw picks them after.
-        select_levels(ctx);
+        // The view's levels, as its scene draw picks them after. A reflection probe's capture view draws no hair
+        // and casts it at the levels the views before it picked, so the main view's hysteresis starts from its own.
+        if (ctx.current_view == nullptr || !ctx.current_view->capture)
+        {
+            select_levels(ctx);
+        }
         auto& device = *m_device;
         if (m_shadow_map != shadow.map || m_shadow_targets.size() < static_cast<std::size_t>(shadow.cascade_count))
         {

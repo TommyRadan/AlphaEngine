@@ -28,6 +28,7 @@
 #include <rendering_engine/passes/resource_store.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <rendering_engine/view.hpp>
 #include <tests/support/material_fixture.hpp>
 
 namespace
@@ -388,6 +389,22 @@ TEST_CASE("hair drawing: strands without radii are drawn at a hair's width, and 
     CHECK(re::hair_card_coverage(strands, 1.0f) < 1.0f);
 }
 
+TEST_CASE("hair drawing: an empty strand adds no root to the spread one guide's cards span")
+{
+    assets::strand_asset strands;
+    // A strand, an empty one between, another 9 cm away and an empty one at the end of the points.
+    strands.render.points = {math::vec3{0.0f, 0.0f, 0.0f},
+                             math::vec3{0.0f, 0.0f, 0.2f},
+                             math::vec3{0.0f, 0.09f, 0.0f},
+                             math::vec3{0.0f, 0.09f, 0.2f}};
+    strands.render.offsets = {0, 2, 2, 4, 4};
+    CHECK(re::hair_card_spacing(strands) == doctest::Approx(0.09f));
+    // Strands that are all empty span nothing: the cards take the least spacing.
+    strands.render.points.clear();
+    strands.render.offsets = {0, 0, 0};
+    CHECK(re::hair_card_spacing(strands) == re::hair_min_card_spacing);
+}
+
 TEST_CASE("hair drawing: a view draws a hair, its opacity map once a frame and its depth into each cascade")
 {
     re::gpu::backend::null::null_device device;
@@ -482,6 +499,85 @@ TEST_CASE("hair drawing: a view draws a hair, its opacity map once a frame and i
     renderer.update(world, nullptr);
     CHECK(renderer.drawn() == 0);
     CHECK(device.texture_count() == textures + 1);
+    device.destroy(shadow.map);
+}
+
+TEST_CASE("hair drawing: the cascades take the view's level, which a probe's capture view leaves as it is")
+{
+    re::gpu::backend::null::null_device device;
+    device.set_runs_compute(true);
+    const tests::material_layouts layouts{device};
+    re::hair_renderer renderer{device, layouts.scene_frame_layout(), 1024};
+    REQUIRE(renderer.supported());
+
+    re::render_world world;
+    re::hair_proxy proxy;
+    assets::strand_set bare;
+    for (int s = 0; s < 6; ++s)
+    {
+        bare.add(std::vector<math::vec3>{math::vec3{0.0f, 0.05f * static_cast<float>(s), 0.0f},
+                                         math::vec3{0.0f, 0.05f * static_cast<float>(s), 0.3f}});
+    }
+    proxy.strands = std::make_shared<const assets::strand_asset>(assets::make_strand_asset(bare, 3));
+    proxy.frames.assign(3, math::translate(math::vec3{3.0f, 0.0f, 0.0f}));
+    // Cards whose error is too small to see: the view draws them.
+    proxy.appearance.card_error = 1.0e-6f;
+    const re::hair_proxy_handle handle = world.create_hair(proxy);
+    // The simulation's strands, which the hair draws near.
+    re::hair_simulator simulator{device};
+    REQUIRE(simulator.supported());
+    auto encoder = device.create_command_encoder();
+    simulator.update(world, *encoder);
+    device.submit(std::move(encoder));
+    renderer.update(world, &simulator);
+    REQUIRE(renderer.drawn() == 1);
+    REQUIRE(renderer.level(0) == re::hair_level::strands);
+
+    re::camera_proxy camera;
+    camera.projection = math::perspective(1.0f, 16.0f / 9.0f, 0.1f, 100.0f);
+    re::light_proxy sun;
+    sun.direction = math::normalize(math::vec3{0.2f, 0.1f, -1.0f});
+    re::view_lights lights;
+    lights.directional.push_back(&sun);
+    lights.directional_shadow_caster = 0;
+    re::frame_context ctx{};
+    ctx.active_camera = &camera;
+    ctx.selected_lights = &lights;
+    ctx.viewport_width = 64;
+    ctx.viewport_height = 64;
+
+    re::directional_shadow_data shadow;
+    re::gpu::texture_descriptor map{};
+    map.dimension = re::gpu::texture_dimension::d2_array;
+    map.format = re::gpu::texture_format::depth32_float;
+    map.width = 1024;
+    map.height = 1024;
+    map.array_layers = 1;
+    map.usage = re::gpu::texture_usage_default | re::gpu::texture_usage_render_attachment;
+    shadow.map = device.create_texture(map);
+    shadow.active = true;
+    shadow.cascade_count = 1;
+    shadow.light_index = 0;
+
+    // The shadow stage runs before the view's scene draw and casts the level that draw picks.
+    renderer.prepare_shadow(ctx, shadow);
+    CHECK(renderer.level(0) == re::hair_level::cards);
+    CHECK(renderer.shadow_draw_count() == 1);
+
+    // Cards whose error covers the screen: a probe's capture view keeps the level, the next view picks the strands.
+    world.hair(handle)->appearance.card_error = 1000.0f;
+    re::view capture;
+    capture.capture = true;
+    ctx.current_view = &capture;
+    renderer.prepare_shadow(ctx, shadow);
+    CHECK(renderer.level(0) == re::hair_level::cards);
+    re::view drawn_view;
+    ctx.current_view = &drawn_view;
+    renderer.prepare_shadow(ctx, shadow);
+    CHECK(renderer.level(0) == re::hair_level::strands);
+
+    world.hair(handle)->enabled = false;
+    renderer.update(world, &simulator);
     device.destroy(shadow.map);
 }
 
