@@ -972,8 +972,20 @@
  *   settings as fields (@c document, @c width, @c height, @c size and
  *   @c scale, each above 0, @c lit, @c two_sided, @c background, @c font,
  *   and @c world_size, read only), @c ui(), the @c ui_document it shows,
- *   and @c rebuild(), which builds it again from its settings; its
- *   widgets take no @c on_click or @c on_hover from the screen's pointer.
+ *   @c rebuild(), which builds it again from its settings, and
+ *   @c activate() and @c deactivate(), which give the focus and the
+ *   navigation (a gamepad's) to the panel's widgets and back to the
+ *   screen's, and @c active; its widgets take the pointer through the
+ *   active camera's ray (runtime/ui_world_pointer.hpp) and hear it through
+ *   their events (@c widget:on), and take no @c on_click or @c on_hover.
+ *   @c ui.set_world_pointer(mode) makes that ray follow the pointer
+ *   (@c "pointer", the default), the screen's centre (@c "crosshair") or
+ *   nothing (@c "off"), and @c ui.world_pointer() names it;
+ *   @c ui.move_ray(origin, direction), @c ui.press_ray and
+ *   @c ui.release_ray move, press and release a pointer along a ray in the
+ *   world, a gaze's or a hand's, and @c ui.click_ray(origin, direction)
+ *   presses and releases along it, returning the @c ui_panel it met, or
+ *   @c nil.
  *   @c node:ui_anchor() is the document shown on the screen at the node's
  *   place in the world (@c runtime::ui_anchor_component), or @c nil:
  *   @c pivot, @c offset, @c reference_distance, @c max_distance,

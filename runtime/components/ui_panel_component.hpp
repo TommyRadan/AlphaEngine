@@ -66,8 +66,11 @@ namespace runtime
      * @c ui_document_component; and, in a scene of a running engine (one
      * whose services name a GPU device, a renderer and an asset cache), the
      * texture, the canvas and the quad's proxy and material. The document's
-     * widgets draw only into the texture, and the screen's pointer, focus
-     * and Lua click and hover handlers pass them by. The settings are read as
+     * widgets draw only into the texture; the pointer reaches them through
+     * the camera's ray onto the quad (@c runtime::ui_pointer,
+     * runtime/ui_world_pointer.hpp), the focus and the navigation while the
+     * panel is active (@c ui_pointer::activate_panel), and Lua's
+     * @c on_click and @c on_hover handlers pass them by. The settings are read as
      * it builds, so a tool edits one by replacing the component with a copy
      * that takes the new value (each field is construct-only), and code sets
      * them and calls @ref rebuild. Disabling the node hides the quad and
