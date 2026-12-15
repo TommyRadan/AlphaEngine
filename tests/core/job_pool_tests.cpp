@@ -18,7 +18,7 @@ TEST_CASE("job_pool: starts one worker per hardware thread besides the caller, w
     core::job_pool pool;
     const unsigned int hardware = std::max(std::thread::hardware_concurrency(), 1u);
     unsigned int expected = alpha::config::threads ? hardware - 1 : 0u;
-    if (alpha::config::thread_limit > 0)
+    if constexpr (alpha::config::thread_limit > 0)
     {
         // One thread of the limit is the I/O thread's.
         expected = std::min(expected, alpha::config::thread_limit - 1);

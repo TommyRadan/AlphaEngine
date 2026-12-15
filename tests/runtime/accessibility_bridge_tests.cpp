@@ -4,6 +4,8 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -662,7 +664,8 @@ TEST_CASE("accessibility bridge: the log bridge writes what a reader would be to
     test.service.announce("Two\nlines");
     test.frame();
 
-    const std::string text = tests::read_file(path);
+    std::ifstream input{path};
+    const std::string text{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
     CHECK(text.find("frame 1: add button 'Play' (play) at ") != std::string::npos);
     CHECK(text.find("frame 1: add slider 'Volume' value '5' (volume) at ") != std::string::npos);
     CHECK(text.find(" children 0\n") != std::string::npos);
