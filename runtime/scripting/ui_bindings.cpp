@@ -1803,7 +1803,7 @@ void runtime::scripting::bind_ui(script_host::state& host)
         const float length = std::sqrt(math::dot(direction, direction));
         if (!(length > 0.0f))
         {
-            raise("a ray's direction is not zero");
+            raise("a ray's direction must not be zero");
         }
         return math::dray{origin, direction / length};
     };

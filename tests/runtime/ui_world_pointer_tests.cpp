@@ -17,6 +17,7 @@
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <rendering_engine/ui/document.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <rendering_engine/ui/widgets.hpp>
 #include <runtime/components/ui_document_component.hpp>
@@ -60,6 +61,14 @@ namespace
                        "size": [100, 50] },
                      { "name": "close", "type": "button", "text": "Close", "anchor": "bottom", "pivot": "bottom",
                        "position": [0, -10], "size": [100, 30] } ] })";
+
+    const char* const k_hud = R"({
+        "format": "alphaengine.ui", "version": 2,
+        "widgets": [ { "name": "frame", "type": "panel", "anchor_min": "top_left", "anchor_max": "bottom_right",
+                       "size": [0, 0] },
+                     { "name": "menu", "type": "button", "text": "Menu", "position": [10, 10], "size": [100, 40] },
+                     { "name": "volume", "type": "slider", "min": 0, "max": 10, "step": 1, "value": 0,
+                       "position": [300, 500], "size": [200, 20] } ] })";
 } // namespace
 
 TEST_CASE("ui world pointer: the camera's ray through a point leaves the camera's plane through it")
@@ -193,6 +202,33 @@ namespace
         {
             return panel->instance()->find(name);
         }
+
+        // A screen document over the world: a named full-screen panel that takes no press, a button at the top-left
+        // and a slider below the screen's middle, given elements as a running engine's would have.
+        runtime::ui_instance hud;
+
+        void add_screen()
+        {
+            std::string error;
+            const std::optional<ui::document> doc = ui::parse_document(k_hud, error);
+            REQUIRE_MESSAGE(doc.has_value(), error);
+            runtime::node& holder = scenes.persistent_scene().create_node(core::string_id{"hud"});
+            hud = runtime::instantiate_ui(scenes.persistent_scene(), &holder, *doc);
+            for (const runtime::ui_document_state::widget_entry& entry : hud.document->widgets)
+            {
+                if (entry.kind == ui::widget_kind::label || entry.kind == ui::widget_kind::group)
+                {
+                    continue;
+                }
+                auto element = std::make_unique<ui::panel>(device, nullptr, math::vec2{0.0f, 0.0f});
+                element->set_rect(entry.rect);
+                entry.node.get()->add_component(runtime::ui_element_component{std::move(element)});
+                hud.on(entry.name,
+                       runtime::ui_event_type::click,
+                       [this](const runtime::ui_event& event) { clicks.push_back("hud " + event.widget); });
+            }
+            hud.document->restyle(nullptr, true);
+        }
     };
 } // namespace
 
@@ -200,7 +236,7 @@ TEST_CASE("ui world pointer: the camera's ray picks a turned panel and a widget 
 {
     fixture test;
     // The quad is 2 m wide two metres ahead: the screen's centre is the middle of its texture.
-    const std::optional<math::dray> ray = runtime::active_camera_ray(test.world, k_screen * 0.5f, k_screen);
+    const std::optional<math::dray> ray = runtime::screen_ray(test.world, k_screen * 0.5f, k_screen);
     REQUIRE(ray.has_value());
     const std::optional<runtime::ui_world_target> target = runtime::pick_world_panel(test.scenes, *ray);
     REQUIRE(target.has_value());
@@ -289,4 +325,121 @@ TEST_CASE("ui world pointer: an active panel takes the navigation from the scree
     CHECK(test.pointer.cancel(test.scenes));
     CHECK(test.pointer.active_panel().get() == nullptr);
     CHECK_FALSE(test.pointer.focus_next(test.scenes, true));
+}
+
+TEST_CASE("ui world pointer: a screen widget that takes the press wins, and one that does not lets the world through")
+{
+    fixture test;
+    test.add_screen();
+    // The full-screen frame is named but takes no press: the panel behind it takes the pointer at the centre.
+    test.pointer.move(test.scenes, k_screen * 0.5f, k_screen);
+    CHECK(test.pointer.pointer_panel().get() == test.panel->widgets_root());
+    CHECK(test.pointer.hovered().get() == test.widget("open"));
+
+    // Over the screen's button the screen takes it, whatever the world behind it holds.
+    const math::vec2 menu{50.0f, 30.0f};
+    test.pointer.move(test.scenes, menu, k_screen);
+    CHECK(test.pointer.pointer_panel().get() == nullptr);
+    CHECK(test.pointer.hovered().get() == test.hud.find("menu"));
+    test.pointer.press(test.scenes, menu, k_screen);
+    test.pointer.release(test.scenes, menu, k_screen);
+    CHECK(test.clicks == std::vector<std::string>{"hud menu"});
+}
+
+TEST_CASE("ui world pointer: a modal screen holds the world's panels from the pointer and the navigation")
+{
+    fixture test;
+    test.add_screen();
+    // A modal screen's filter: only the screen's document takes the pointer and the focus.
+    const runtime::ui_document_state* modal = test.hud.document.get();
+    test.pointer.set_document_filter([modal](const runtime::ui_document_state& document)
+                                     { return &document == modal; });
+    test.pointer.press(test.scenes, k_screen * 0.5f, k_screen);
+    test.pointer.release(test.scenes, k_screen * 0.5f, k_screen);
+    CHECK(test.pointer.pointer_panel().get() == nullptr);
+    CHECK(test.clicks.empty());
+    const math::vec3 to_button{1.0f, 0.0f, 0.0f};
+    test.pointer.press_ray(test.scenes, math::dray{math::dvec3{}, to_button});
+    test.pointer.release_ray(test.scenes, math::dray{math::dvec3{}, to_button});
+    CHECK(test.clicks.empty());
+
+    // An active panel behind it takes no focus either: the d-pad and the south button reach nothing there.
+    test.pointer.activate_panel(test.scenes, test.panel->widgets_root()->handle());
+    CHECK(test.pointer.focused().get() == nullptr);
+    CHECK_FALSE(test.pointer.navigate(test.scenes, math::vec2{0.0f, 1.0f}));
+    CHECK_FALSE(test.pointer.submit());
+    CHECK(test.clicks.empty());
+
+    // The modal screen gone, the panel takes the pointer again.
+    test.pointer.set_document_filter({});
+    test.pointer.press(test.scenes, k_screen * 0.5f, k_screen);
+    test.pointer.release(test.scenes, k_screen * 0.5f, k_screen);
+    CHECK(test.clicks == std::vector<std::string>{"open"});
+}
+
+TEST_CASE("ui world pointer: a drag that began on the screen stays on the screen over a panel")
+{
+    fixture test;
+    test.add_screen();
+    // Press the slider's track, then drag over the panel at the screen's middle: the value follows the screen's
+    // point, half way along the track, not the panel's pixels.
+    test.pointer.press(test.scenes, math::vec2{310.0f, 510.0f}, k_screen);
+    test.pointer.move(test.scenes, k_screen * 0.5f, k_screen);
+    CHECK(test.pointer.pointer_panel().get() == nullptr);
+    CHECK(test.hud.value("volume") == doctest::Approx(5.0f));
+    test.pointer.release(test.scenes, k_screen * 0.5f, k_screen);
+    CHECK(test.clicks.empty());
+
+    // Let go, the pointer goes back to the panel at the next move.
+    test.pointer.move(test.scenes, k_screen * 0.5f, k_screen);
+    CHECK(test.pointer.pointer_panel().get() == test.panel->widgets_root());
+}
+
+TEST_CASE("ui world pointer: a hidden active panel gives the navigation back to the screen")
+{
+    fixture test;
+    test.add_screen();
+    test.pointer.activate_panel(test.scenes, test.panel->widgets_root()->handle());
+    CHECK(test.pointer.focused().get() == test.widget("open"));
+
+    test.terminal->set_active(false);
+    test.pointer.update(test.scenes, 0.0f);
+    CHECK(test.pointer.active_panel().get() == nullptr);
+    CHECK(test.pointer.active_panel() == runtime::node_handle{});
+    CHECK(test.pointer.focused().get() == nullptr);
+    CHECK(test.pointer.focus_next(test.scenes, true));
+    CHECK(test.pointer.focused().get() == test.hud.find("menu"));
+}
+
+TEST_CASE("ui world pointer: a ray that meets no panel presses nothing on the screen")
+{
+    fixture test;
+    test.add_screen();
+    test.pointer.focus(test.hud.find("menu")->handle());
+    REQUIRE(test.pointer.focused().get() == test.hud.find("menu"));
+    const math::dray away{math::dvec3{}, math::vec3{-1.0f, 0.0f, 0.0f}};
+    test.pointer.press_ray(test.scenes, away);
+    test.pointer.release_ray(test.scenes, away);
+    CHECK(test.pointer.focused().get() == test.hud.find("menu"));
+    CHECK(test.clicks.empty());
+}
+
+TEST_CASE("ui world pointer: a point in an inset's rectangle is cast through the inset's camera")
+{
+    rendering_engine::render_world world;
+    world.create_camera(camera_at(math::vec3{0.0f, 0.0f, 0.0f}));
+    // An inset in the top-right quarter, its camera a hundred metres up.
+    rendering_engine::camera_proxy inset = camera_at(math::vec3{0.0f, 0.0f, 100.0f});
+    inset.viewport = rendering_engine::camera_viewport{0.5f, 0.0f, 0.5f, 0.5f};
+    world.create_camera(inset);
+
+    const std::optional<math::dray> main = runtime::screen_ray(world, math::vec2{200.0f, 450.0f}, k_screen);
+    REQUIRE(main.has_value());
+    CHECK(main->origin.z == doctest::Approx(0.0));
+    // The inset's middle is its camera's centre ray.
+    const std::optional<math::dray> through = runtime::screen_ray(world, math::vec2{600.0f, 150.0f}, k_screen);
+    REQUIRE(through.has_value());
+    CHECK(through->origin.z == doctest::Approx(100.0));
+    CHECK(through->direction.x == doctest::Approx(1.0f));
+    CHECK(through->direction.z == doctest::Approx(0.0f).epsilon(1e-5));
 }

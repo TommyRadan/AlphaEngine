@@ -112,8 +112,38 @@ namespace runtime
     }
 
     std::optional<math::dray>
-    active_camera_ray(const rendering_engine::render_world& world, const math::vec2& point, const math::vec2& drawable)
+    screen_ray(const rendering_engine::render_world& world, const math::vec2& point, const math::vec2& drawable)
     {
+        if (drawable.x <= 0.0f || drawable.y <= 0.0f)
+        {
+            return std::nullopt;
+        }
+        // A camera drawing into a rectangle of the screen takes the points in it, the highest priority on top.
+        const rendering_engine::camera_proxy* inset = nullptr;
+        rendering_engine::camera_viewport rectangle{};
+        for (const rendering_engine::camera_proxy& camera : world.cameras())
+        {
+            const rendering_engine::camera_viewport& viewport = camera.viewport;
+            if (!camera.enabled || camera.target.valid() || viewport.whole())
+            {
+                continue;
+            }
+            const float x = point.x / drawable.x;
+            const float y = point.y / drawable.y;
+            const bool holds = x >= viewport.x && x <= viewport.x + viewport.width && y >= viewport.y &&
+                               y <= viewport.y + viewport.height;
+            if (holds && (inset == nullptr || camera.priority >= inset->priority))
+            {
+                inset = &camera;
+                rectangle = viewport;
+            }
+        }
+        if (inset != nullptr)
+        {
+            const math::vec2 corner{rectangle.x * drawable.x, rectangle.y * drawable.y};
+            const math::vec2 size{rectangle.width * drawable.x, rectangle.height * drawable.y};
+            return camera_ray(inset->view, inset->projection, world.render_origin(), point - corner, size);
+        }
         const rendering_engine::camera_proxy* camera = world.camera(world.active_camera());
         if (camera == nullptr)
         {
