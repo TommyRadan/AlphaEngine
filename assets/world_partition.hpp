@@ -186,9 +186,13 @@ namespace assets
      *   carries: each scatter is evaluated here over the whole terrain, as
      *   an editor shows it, and each tile given the copies standing on it as
      *   baked placements (@c "<guid>.<n>.scatter"), so the tiles draw the
-     *   whole terrain's copies, each once; a scatter with baked placements
-     *   or a mask, which belong to the whole terrain, and one on another node
-     *   under the terrain are refused. A tile's terrain is a cell's side
+     *   whole terrain's copies, each once, no more than the scatter's
+     *   @c "max_instances" in all, as the component draws; a scatter under a
+     *   node of the object with a terrain of its own scatters over that one
+     *   and stays with the rest of the object. A scatter with baked
+     *   placements or a mask, which belong to the whole terrain, or whose
+     *   fields are not an object, and one on another node under the terrain
+     *   are refused. A tile's terrain is a cell's side
      *   across, with its own heightmap (with the samples beyond its edges,
      *   @c "apron") and splat map, the edges it shares with another tile
      *   (@c "joined_edges") and where it lies in the whole terrain's texture
@@ -200,7 +204,9 @@ namespace assets
      *   terrain, or over the description's area on level ground), split
      *   among the cells: each copy's @c "instances" names a file of the
      *   plants standing in its cell, moved into its space, so every plant is
-     *   in one cell's file once. A layer on a terrain's node goes with the
+     *   in one cell's file once, and a layer scattered by its rules goes into
+     *   its cells' HLODs as its plants file's would (assets/hlod_build.hpp:
+     *   its trees as crossed cards). A layer on a terrain's node goes with the
      *   terrain's tiles; one on its own is copied into each cell where a
      *   plant stands. A layer of its own that is turned or scaled, or has no
      *   plants, and a layer whose description or plants cannot be read

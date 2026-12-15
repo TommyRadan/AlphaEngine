@@ -698,6 +698,9 @@ namespace assets
             // with a neighbouring tile, so the two tiles' HLODs meet. Shorter than the records when none past its
             // end is kept.
             std::vector<unsigned char> locked;
+            // Per material, whether it is a tile's terrain, whose triangles are simplified apart from the rest
+            // with its locked records kept where they are.
+            std::vector<bool> tiles;
         };
 
         // Where a record of @p format keeps its texture coordinates; nullopt for a format without them.
@@ -893,7 +896,13 @@ namespace assets
                 }
             }
             const std::size_t first = merged.vertices.size();
-            append(merged, grid, terrain.world, add_material(merged, material));
+            const std::uint32_t made = add_material(merged, material);
+            append(merged, grid, terrain.world, made);
+            if (terrain.joined_edges != 0u)
+            {
+                merged.tiles.resize(merged.materials.size(), false);
+                merged.tiles[made] = true;
+            }
             // A tile's records along an edge it shares, its skirt's among them, are kept where they are.
             if (terrain.joined_edges != 0u)
             {
@@ -1160,66 +1169,91 @@ namespace assets
             const std::size_t stride = sizeof(vertex_position_uv_normal_tangent);
             const std::size_t by_share = static_cast<std::size_t>(static_cast<double>(source_triangles) * reduction);
             const std::size_t target = std::max<std::size_t>(1, std::min(by_share, options.max_triangles)) * 3;
-            std::vector<std::uint32_t> simplified(indices.size());
-            // With records to keep where they are, the regular simplifier keeps them, and the sloppy one, which
-            // cannot, is not tried.
-            std::vector<unsigned char> locked;
-            const bool locks =
-                std::any_of(merged.locked.begin(), merged.locked.end(), [](unsigned char each) { return each != 0; });
-            if (locks)
+            // One part of the triangles simplified towards @p part_target indices: with @p lock, keeping the
+            // records it marks where they are and never sloppy, which cannot; else the regular simplifier, then the
+            // sloppy one where it stalls.
+            const auto simplify_part =
+                [&](const std::vector<std::uint32_t>& part, std::size_t part_target, const unsigned char* lock)
             {
-                locked = merged.locked;
-                locked.resize(vertices.size(), 0);
-            }
-            std::size_t kept = locks ? meshopt_simplifyWithAttributes(simplified.data(),
-                                                                      indices.data(),
-                                                                      indices.size(),
-                                                                      positions,
-                                                                      vertices.size(),
-                                                                      stride,
-                                                                      nullptr,
-                                                                      0,
-                                                                      nullptr,
-                                                                      0,
-                                                                      locked.data(),
-                                                                      target,
-                                                                      options.max_error,
-                                                                      0,
-                                                                      nullptr)
-                                     : meshopt_simplify(simplified.data(),
-                                                        indices.data(),
-                                                        indices.size(),
-                                                        positions,
-                                                        vertices.size(),
-                                                        stride,
-                                                        target,
-                                                        options.max_error,
-                                                        0,
-                                                        nullptr);
-            if (kept == 0)
-            {
-                simplified = indices;
-                kept = indices.size();
-            }
-            if (!locks && kept > target * 2)
-            {
-                std::vector<std::uint32_t> sloppy(indices.size());
-                const std::size_t loose = meshopt_simplifySloppy(sloppy.data(),
-                                                                 indices.data(),
-                                                                 indices.size(),
-                                                                 positions,
-                                                                 vertices.size(),
-                                                                 stride,
-                                                                 target,
-                                                                 options.max_error,
-                                                                 nullptr);
-                if (loose > 0 && loose < kept)
+                std::vector<std::uint32_t> out(part.size());
+                std::size_t count = lock != nullptr ? meshopt_simplifyWithAttributes(out.data(),
+                                                                                     part.data(),
+                                                                                     part.size(),
+                                                                                     positions,
+                                                                                     vertices.size(),
+                                                                                     stride,
+                                                                                     nullptr,
+                                                                                     0,
+                                                                                     nullptr,
+                                                                                     0,
+                                                                                     lock,
+                                                                                     part_target,
+                                                                                     options.max_error,
+                                                                                     0,
+                                                                                     nullptr)
+                                                    : meshopt_simplify(out.data(),
+                                                                       part.data(),
+                                                                       part.size(),
+                                                                       positions,
+                                                                       vertices.size(),
+                                                                       stride,
+                                                                       part_target,
+                                                                       options.max_error,
+                                                                       0,
+                                                                       nullptr);
+                if (count == 0)
                 {
-                    simplified = std::move(sloppy);
-                    kept = loose;
+                    out = part;
+                    count = part.size();
                 }
+                if (lock == nullptr && count > part_target * 2)
+                {
+                    std::vector<std::uint32_t> sloppy(part.size());
+                    const std::size_t loose = meshopt_simplifySloppy(sloppy.data(),
+                                                                     part.data(),
+                                                                     part.size(),
+                                                                     positions,
+                                                                     vertices.size(),
+                                                                     stride,
+                                                                     part_target,
+                                                                     options.max_error,
+                                                                     nullptr);
+                    if (loose > 0 && loose < count)
+                    {
+                        out = std::move(sloppy);
+                        count = loose;
+                    }
+                }
+                out.resize(count);
+                return out;
+            };
+            // A tile's triangles, whose records along the edges it shares are locked, are simplified apart from
+            // the rest of the cell, which keeps the sloppy fallback.
+            std::vector<std::uint32_t> tile_part;
+            std::vector<std::uint32_t> rest_part;
+            for (std::size_t triangle = 0; triangle < source_triangles; ++triangle)
+            {
+                const std::uint32_t source = merged.triangle_source[triangle];
+                std::vector<std::uint32_t>& part =
+                    source < merged.tiles.size() && merged.tiles[source] ? tile_part : rest_part;
+                part.insert(part.end(), indices.begin() + triangle * 3, indices.begin() + triangle * 3 + 3);
             }
-            simplified.resize(kept);
+            std::vector<unsigned char> locked = merged.locked;
+            locked.resize(vertices.size(), 0);
+            // The tile's part goes first, towards its share of the target by its triangles, and the rest takes
+            // what the tile's part left of the target, so the cell stays within it where the rest can.
+            const std::size_t tile_target =
+                tile_part.empty()
+                    ? 0
+                    : std::max<std::size_t>(1, target / 3 * (tile_part.size() / 3) / source_triangles) * 3;
+            std::vector<std::uint32_t> simplified =
+                tile_part.empty() ? std::vector<std::uint32_t>{} : simplify_part(tile_part, tile_target, locked.data());
+            if (!rest_part.empty())
+            {
+                const std::size_t rest_target = target > simplified.size() + 3 ? target - simplified.size() : 3;
+                const std::vector<std::uint32_t> rest = simplify_part(rest_part, rest_target, nullptr);
+                simplified.insert(simplified.end(), rest.begin(), rest.end());
+            }
             meshopt_optimizeVertexCache(simplified.data(), simplified.data(), simplified.size(), vertices.size());
             std::vector<vertex_position_uv_normal_tangent> compact(vertices.size());
             const std::size_t used = meshopt_optimizeVertexFetch(
