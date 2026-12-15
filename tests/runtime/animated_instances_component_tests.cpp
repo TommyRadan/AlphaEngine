@@ -567,7 +567,8 @@ TEST_CASE("animated instances component: the pool spawns again what was destroye
 TEST_CASE("animated instances component: a character holds the skin's root joint in place whatever the joints' names")
 {
     // The root joint (node 1) sharing its name with the mesh node before it,
-    // and the root joint with no name: either way the joint held is node 1.
+    // and the root joint with no name, as the mesh node has none either, so
+    // no name finds it: either way the joint held is node 1.
     for (const bool shared_name : {true, false})
     {
         CAPTURE(shared_name);
@@ -585,6 +586,7 @@ TEST_CASE("animated instances component: a character holds the skin's root joint
         }
         else
         {
+            document.nodes[0].name.clear();
             document.nodes[1].name.clear();
         }
         const std::shared_ptr<const assets::animation_texture> texture = bake_in_place(document);
