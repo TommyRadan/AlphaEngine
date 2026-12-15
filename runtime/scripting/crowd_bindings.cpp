@@ -79,7 +79,6 @@ namespace
             }
         }
         raise("a crowd archetype is named by its name or its id");
-        return 0;
     }
 
     sol::table handles_table(sol::state_view lua, const std::vector<crowd::agent_handle>& agents)
@@ -216,7 +215,6 @@ namespace
             return crowd::detail_level::minimal;
         }
         raise("'" + name + "' is no crowd level of detail (full, reduced, minimal)");
-        return crowd::detail_level::full;
     }
 } // namespace
 
