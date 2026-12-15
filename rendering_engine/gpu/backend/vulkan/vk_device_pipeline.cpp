@@ -244,9 +244,10 @@ namespace rendering_engine::gpu::backend::vulkan
             rs.polygonMode = to_vk_polygon_mode(descriptor.rasterizer.polygon);
             if (rs.polygonMode != VK_POLYGON_MODE_FILL && !features.fill_mode_non_solid)
             {
-                // Only FILL is legal without fillModeNonSolid; a
-                // wireframe material rasterises filled on such a
-                // device rather than failing to build.
+                // Only FILL is legal without fillModeNonSolid: such a
+                // device draws a wireframe's edges twin as a line list
+                // (wireframe_edges.hpp) and fills its other variants,
+                // and a point material's, rather than failing to build.
                 rs.polygonMode = VK_POLYGON_MODE_FILL;
             }
             rs.cullMode = to_vk_cull_mode(descriptor.rasterizer.cull);

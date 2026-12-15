@@ -41,8 +41,8 @@ namespace rendering_engine::debug_draw
                          m_items.end(),
                          [](const draw_item& a, const draw_item& b)
                          {
-                             const uint64_t pipeline_a = a.mat->pipeline().id;
-                             const uint64_t pipeline_b = b.mat->pipeline().id;
+                             const uint64_t pipeline_a = a.mat->pipeline(false, a.wireframe_edges).id;
+                             const uint64_t pipeline_b = b.mat->pipeline(false, b.wireframe_edges).id;
                              if (pipeline_a != pipeline_b)
                              {
                                  return pipeline_a < pipeline_b;
@@ -69,10 +69,10 @@ namespace rendering_engine::debug_draw
         bool first_iter = true;
         for (const auto& item : m_items)
         {
-            const uint64_t pid = item.mat->pipeline().id;
+            const uint64_t pid = item.mat->pipeline(false, item.wireframe_edges).id;
             if (pid != last_pipeline_id)
             {
-                pass_encoder->set_pipeline(item.mat->pipeline());
+                pass_encoder->set_pipeline(item.mat->pipeline(false, item.wireframe_edges));
 
                 // Bind the camera per-frame group once after the first
                 // pipeline change so the line gizmos project with the

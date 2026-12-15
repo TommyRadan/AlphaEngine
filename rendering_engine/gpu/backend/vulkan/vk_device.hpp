@@ -118,8 +118,9 @@ namespace rendering_engine::gpu::backend::vulkan
     // gpu::device::features): a feature is requested only when the
     // physical device reports it, and what is missing is logged once
     // at warning level. Consumers gate on the grants rather than
-    // assuming: a wireframe material falls back to filled polygons
-    // without fill_mode_non_solid, multi-draw indirect is unrolled
+    // assuming: a wireframe material draws line lists over its draws'
+    // edges without fill_mode_non_solid (wireframe_edges.hpp) and a
+    // point material fills its polygons, multi-draw indirect is unrolled
     // into single draws without multi_draw_indirect, and a pipeline
     // that attaches a stage whose feature is missing is refused.
     struct vk_device : public device

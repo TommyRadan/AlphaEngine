@@ -444,10 +444,11 @@ namespace rendering_engine
             pipeline_descriptor.attachments = {order_independent_attachments(view_scene_depth_format)};
         }
         pipeline_descriptor.rasterizer = to_rasterizer_state(key);
-        // A device that rasterizes no polygon as lines draws a wireframe
-        // variant of the scene and its depth as a line list, over the edges
-        // the mesh draw builder hands those passes (wireframe_edges.hpp).
-        if (key.polygon == gpu::polygon_mode::line && !key.mesh && !key.capture &&
+        // A device that rasterizes no polygon as lines draws a wireframe's
+        // edges twin as a line list, over the edges the mesh draw builder
+        // hands a draw (wireframe_edges.hpp); its other variants keep the
+        // triangle list, which such a device fills.
+        if (key.edges && key.polygon == gpu::polygon_mode::line && !key.mesh && !key.capture &&
             m_descriptor.topology == gpu::primitive_topology::triangles &&
             draws_wireframe_as_lines(m_device->features()))
         {

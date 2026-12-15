@@ -96,7 +96,12 @@ namespace rendering_engine
         // The pipeline for a draw whose model matrix does (@p mirrored)
         // or does not flip handedness. The mirrored variant is looked
         // up or built on first request and cached until the key changes.
-        gpu::pipeline pipeline(bool mirrored);
+        //
+        // With @p edges, a wireframe instance's twin that draws a line list
+        // over the draw's edges (@ref edges_variant), which a pass asks for
+        // for a draw that has them (@ref draw_item::wireframe_edges); an
+        // instance that is no wireframe ignores it.
+        gpu::pipeline pipeline(bool mirrored, bool edges = false);
 
         // Whether the depth pre-pass lays this surface's depth down ahead
         // of the scene pass: the bound variant is in the opaque queue
@@ -146,20 +151,20 @@ namespace rendering_engine
         // vertex module and rasterizer state, no fragment stage. Looked
         // up or built on first request and cached until the key changes,
         // like the mirrored variant.
-        gpu::pipeline depth_prepass_pipeline(bool mirrored);
+        gpu::pipeline depth_prepass_pipeline(bool mirrored, bool edges = false);
 
         // The surface pre-pass twin of @ref depth_prepass_pipeline, which
         // also draws the surface target (@ref surface_prepass_variant):
         // through the template's fragment stage compiled for it where the
         // template writes the target, else depth-only with no colour
         // written. Cached like the other twins.
-        gpu::pipeline surface_prepass_pipeline(bool mirrored);
+        gpu::pipeline surface_prepass_pipeline(bool mirrored, bool edges = false);
 
         // The twin of @ref pipeline(bool) the scene pass draws this
         // instance with once the depth pre-pass has laid it down
         // (@ref depth_prepassed_variant): depth writes off, compared with
         // @ref depth_prepassed_compare. Cached like the other twins.
-        gpu::pipeline depth_prepassed_pipeline(bool mirrored);
+        gpu::pipeline depth_prepassed_pipeline(bool mirrored, bool edges = false);
 
         // The surface cache's capture twin of @ref pipeline(bool)
         // (@ref surface_capture_variant), which draws a surface card into
@@ -473,6 +478,13 @@ namespace rendering_engine
         std::array<gpu::pipeline, 2> m_surface_prepass_pipelines{};
         gpu::pipeline m_surface_capture_pipeline{};
         std::array<gpu::pipeline, 2> m_depth_prepassed_pipelines{};
+        // The edges twins of the shading, depth pre-pass, surface pre-pass
+        // and depth pre-passed variants, in that order, each indexed by
+        // mirroring; invalid until first asked for.
+        std::array<gpu::pipeline, 8> m_edge_pipelines{};
+
+        // The edges twin of @p key, the @p kind of variant @ref m_edge_pipelines names.
+        gpu::pipeline edge_twin(std::size_t kind, bool mirrored, const pipeline_variant_key& key);
 
         // The mesh twins, at mesh_variant * 2 + mirroring.
         std::array<gpu::pipeline, 8> m_mesh_pipelines{};

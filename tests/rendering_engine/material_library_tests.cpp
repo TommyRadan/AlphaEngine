@@ -41,6 +41,7 @@
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
+#include <rendering_engine/wireframe_edges.hpp>
 #include <tests/support/material_fixture.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -198,6 +199,46 @@ TEST_CASE("material library: the standard material builds its pipelines against 
     CHECK_FALSE(fixture.device.create_pipeline(bare).valid());
     CHECK(fixture.device.pipeline_errors().size() == 1);
     fixture.device.destroy(module);
+}
+
+TEST_CASE("material library: a wireframe draws a line list only through its edges twin where no polygon is a line")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+    // The null device rasterizes no polygon as lines, as WebGPU does.
+    REQUIRE(re::draws_wireframe_as_lines(fixture.device.features()));
+    const auto topology = [&fixture](gpu::pipeline pipeline)
+    {
+        const gpu::pipeline_descriptor* descriptor = fixture.device.find_pipeline(pipeline);
+        REQUIRE(descriptor != nullptr);
+        return descriptor->topology;
+    };
+
+    std::unique_ptr<re::material> wireframe = fixture.library.create_material("standard");
+    REQUIRE(wireframe != nullptr);
+    wireframe->set_wireframe(true);
+    // A draw without edges (instanced, not indexed, or its edges not yet
+    // written) keeps the triangle list, which such a device fills.
+    for (const bool mirrored : {false, true})
+    {
+        CHECK(topology(wireframe->pipeline(mirrored)) == gpu::primitive_topology::triangles);
+        CHECK(topology(wireframe->depth_prepass_pipeline(mirrored)) == gpu::primitive_topology::triangles);
+        CHECK(topology(wireframe->depth_prepassed_pipeline(mirrored)) == gpu::primitive_topology::triangles);
+        // A draw with edges draws them as a line list, in every pass's twin.
+        CHECK(topology(wireframe->pipeline(mirrored, true)) == gpu::primitive_topology::lines);
+        CHECK(topology(wireframe->depth_prepass_pipeline(mirrored, true)) == gpu::primitive_topology::lines);
+        CHECK(topology(wireframe->surface_prepass_pipeline(mirrored, true)) == gpu::primitive_topology::lines);
+        CHECK(topology(wireframe->depth_prepassed_pipeline(mirrored, true)) == gpu::primitive_topology::lines);
+        CHECK(wireframe->pipeline(mirrored, true) != wireframe->pipeline(mirrored));
+    }
+
+    // An instance that is no wireframe has no edges twin.
+    std::unique_ptr<re::material> solid = fixture.library.create_material("standard");
+    REQUIRE(solid != nullptr);
+    CHECK(solid->pipeline(false, true) == solid->pipeline(false));
+    CHECK(topology(solid->pipeline(false, true)) == gpu::primitive_topology::triangles);
+    CHECK(fixture.device.pipeline_errors().empty());
 }
 
 TEST_CASE("material library: a standard material with a clear coat draws through the clear coat's variant")

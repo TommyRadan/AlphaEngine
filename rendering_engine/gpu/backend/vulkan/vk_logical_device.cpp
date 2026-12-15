@@ -126,7 +126,7 @@ namespace rendering_engine::gpu::backend::vulkan
         request(supported.fillModeNonSolid,
                 features.fillModeNonSolid,
                 grants.fill_mode_non_solid,
-                "fillModeNonSolid (wireframe / point materials rasterise filled)");
+                "fillModeNonSolid (wireframes draw line lists over their edges, point materials fill)");
         request(supported.geometryShader,
                 features.geometryShader,
                 grants.geometry_shader,
