@@ -542,9 +542,16 @@ namespace runtime::navigation
             std::vector<math::vec3> vertices;
             math::aabb bounds{};
             std::uint64_t hash{0};
+            // Whether it was triangulated at all: a terrain of holes alone has no triangles.
+            bool made{false};
             bool seen{false};
         };
         mutable std::map<source_key, terrain_triangles> terrains;
+        // Triangles made or gathered to build tiles from: the terrains
+        // triangulated and the geometry gathered when a tile is to be built.
+        mutable std::uint64_t triangles_collected{0};
+        // Times a terrain's surface was triangulated.
+        mutable std::uint64_t terrains_triangulated{0};
         // The bake's coarse graph of the world's cells, as this world's cells
         // number them; unusable without a bake that has one and matches.
         struct coarse_map
@@ -556,7 +563,14 @@ namespace runtime::navigation
             // Each portal's world point, its two regions and its links.
             std::vector<math::dvec3> points;
             std::vector<std::pair<std::uint32_t, std::uint32_t>> regions;
-            std::vector<std::vector<std::pair<std::uint32_t, float>>> links;
+            // A link: the other portal, the cost and the region it runs through.
+            struct link
+            {
+                std::uint32_t to{0};
+                float cost{0.0f};
+                std::uint32_t region{0};
+            };
+            std::vector<std::vector<link>> links;
         } coarse;
         // Names already warned about, so each is warned about once.
         mutable std::set<std::string> warned;
@@ -912,7 +926,7 @@ namespace runtime::navigation
         // Adds the surface of @p owner's terrain to @p geometry and its record
         // to @p records, triangulated again only when the terrain's maps, an
         // edit, its sizes or its place changed since the last update.
-        void add_terrain(assets::navmesh::input_geometry& geometry,
+        void add_terrain(assets::navmesh::input_geometry* geometry,
                          node& owner,
                          const collider_component& collider,
                          const source_key& key,
@@ -930,10 +944,13 @@ namespace runtime::navigation
             made_from = (made_from ^ terrain->maps_revision()) * 1099511628211ull;
             made_from = (made_from ^ terrain->edit_revision()) * 1099511628211ull;
             terrain_triangles& held = terrains[key];
-            if (held.made_from != made_from || held.vertices.empty())
+            if (held.made_from != made_from || !held.made)
             {
                 assets::navmesh::input_geometry made;
                 add_collider(made, owner, collider, origin);
+                triangles_collected += made.vertices.size() / 3;
+                ++terrains_triangulated;
+                held.made = true;
                 held.made_from = made_from;
                 held.vertices = std::move(made.vertices);
                 held.hash =
@@ -952,24 +969,31 @@ namespace runtime::navigation
             {
                 return;
             }
+            records[key] = source_record{.bounds = held.bounds, .hash = held.hash};
+            if (geometry == nullptr)
+            {
+                return;
+            }
             // Its triangles are its vertices three by three, as add_triangle lays them out.
-            const auto first = static_cast<std::uint32_t>(geometry.vertices.size());
-            geometry.vertices.insert(geometry.vertices.end(), held.vertices.begin(), held.vertices.end());
+            const auto first = static_cast<std::uint32_t>(geometry->vertices.size());
+            geometry->vertices.insert(geometry->vertices.end(), held.vertices.begin(), held.vertices.end());
+            geometry->indices.reserve(geometry->indices.size() + held.vertices.size());
             for (std::uint32_t i = 0; i < held.vertices.size(); ++i)
             {
-                geometry.indices.push_back(first + i);
+                geometry->indices.push_back(first + i);
             }
-            records[key] = source_record{.bounds = held.bounds, .hash = held.hash};
         }
 
         // The length of the path over @p layer from @p start to @p end, or
         // none when no path reaches @p end.
+        // With @p middle, the point halfway along it as well.
         static std::optional<float> path_length(const mesh_layer& layer,
                                                 const dtQueryFilter& filter,
                                                 dtPolyRef start_ref,
                                                 const std::array<float, 3>& start,
                                                 dtPolyRef end_ref,
-                                                const std::array<float, 3>& end)
+                                                const std::array<float, 3>& end,
+                                                std::array<float, 3>* middle = nullptr)
         {
             std::array<dtPolyRef, k_max_path_polys> polys{};
             int poly_count = 0;
@@ -1006,6 +1030,24 @@ namespace runtime::navigation
                 const float* a = &straight[static_cast<std::size_t>(i - 1) * 3];
                 const float* b = &straight[static_cast<std::size_t>(i) * 3];
                 length += dtVdist(a, b);
+            }
+            if (middle != nullptr)
+            {
+                dtVcopy(middle->data(), straight.data());
+                float left = length * 0.5f;
+                for (int i = 1; i < straight_count; ++i)
+                {
+                    const float* a = &straight[static_cast<std::size_t>(i - 1) * 3];
+                    const float* b = &straight[static_cast<std::size_t>(i) * 3];
+                    const float step = dtVdist(a, b);
+                    if (step >= left && step > 0.0f)
+                    {
+                        dtVlerp(middle->data(), a, b, left / step);
+                        break;
+                    }
+                    left -= step;
+                    dtVcopy(middle->data(), b);
+                }
             }
             return length;
         }
@@ -1120,47 +1162,52 @@ namespace runtime::navigation
                         assets::navmesh::coarse_portal{.from = pair.first, .to = pair.second, .point = *nearest});
                 }
             }
-            // The cost of walking between two portals of a region.
+            // The cost of walking between two portals of a region, once for
+            // each two: two portals both between the same two regions are
+            // joined through the one their path's middle lies in.
             int unjoined = 0;
-            for (std::uint32_t region = 0; region < graph.regions.size(); ++region)
+            const auto shares = [&](const assets::navmesh::coarse_portal& a, std::uint32_t region)
+            { return a.from == region || a.to == region; };
+            for (std::uint32_t i = 0; i < graph.portals.size(); ++i)
             {
-                std::vector<std::uint32_t> around;
-                for (std::uint32_t portal = 0; portal < graph.portals.size(); ++portal)
+                for (std::uint32_t j = i + 1; j < graph.portals.size(); ++j)
                 {
-                    if (graph.portals[portal].from == region || graph.portals[portal].to == region)
+                    const assets::navmesh::coarse_portal& a = graph.portals[i];
+                    const assets::navmesh::coarse_portal& b = graph.portals[j];
+                    const bool first_shared = shares(b, a.from);
+                    const bool second_shared = shares(b, a.to);
+                    if (!first_shared && !second_shared)
                     {
-                        around.push_back(portal);
+                        continue;
                     }
-                }
-                for (std::size_t i = 0; i < around.size(); ++i)
-                {
-                    for (std::size_t j = i + 1; j < around.size(); ++j)
+                    dtPolyRef start_ref = 0;
+                    dtPolyRef end_ref = 0;
+                    std::array<float, 3> start{};
+                    std::array<float, 3> end{};
+                    if (!snap(layer, layer.filter, origin, origin + a.point, start_ref, start) ||
+                        !snap(layer, layer.filter, origin, origin + b.point, end_ref, end))
                     {
-                        dtPolyRef start_ref = 0;
-                        dtPolyRef end_ref = 0;
-                        std::array<float, 3> start{};
-                        std::array<float, 3> end{};
-                        if (!snap(layer,
-                                  layer.filter,
-                                  origin,
-                                  origin + graph.portals[around[i]].point,
-                                  start_ref,
-                                  start) ||
-                            !snap(layer, layer.filter, origin, origin + graph.portals[around[j]].point, end_ref, end))
+                        continue;
+                    }
+                    std::array<float, 3> middle{};
+                    const std::optional<float> cost =
+                        path_length(layer, layer.filter, start_ref, start, end_ref, end, &middle);
+                    if (!cost.has_value())
+                    {
+                        ++unjoined;
+                        continue;
+                    }
+                    std::uint32_t region = first_shared ? a.from : a.to;
+                    if (first_shared && second_shared)
+                    {
+                        const std::optional<std::size_t> tile = tile_at(layer, origin + from_recast(middle.data()));
+                        if (tile.has_value() && *tile < tile_region.size() && tile_region[*tile] == a.to)
                         {
-                            continue;
-                        }
-                        if (const std::optional<float> cost =
-                                path_length(layer, layer.filter, start_ref, start, end_ref, end))
-                        {
-                            graph.links.push_back(
-                                assets::navmesh::coarse_link{.from = around[i], .to = around[j], .cost = *cost});
-                        }
-                        else
-                        {
-                            ++unjoined;
+                            region = a.to;
                         }
                     }
+                    graph.links.push_back(
+                        assets::navmesh::coarse_link{.from = i, .to = j, .region = region, .cost = *cost});
                 }
             }
             if (unjoined > 0)
@@ -1220,8 +1267,8 @@ namespace runtime::navigation
             }
             for (const assets::navmesh::coarse_link& link : graph.links)
             {
-                coarse.links[link.from].emplace_back(link.to, link.cost);
-                coarse.links[link.to].emplace_back(link.from, link.cost);
+                coarse.links[link.from].push_back({.to = link.to, .cost = link.cost, .region = link.region});
+                coarse.links[link.to].push_back({.to = link.from, .cost = link.cost, .region = link.region});
             }
             coarse.usable = true;
         }
@@ -1239,22 +1286,6 @@ namespace runtime::navigation
         {
             return snap(layer, filter, origin, point, ref, snapped) ||
                    snap_loaded(layer, filter, from, point, ref, snapped);
-        }
-
-        // The region two portals both touch; none (the regions' count) for portals of no region in common.
-        std::uint32_t shared_region(std::size_t a, std::size_t b) const
-        {
-            const auto [a_from, a_to] = coarse.regions[a];
-            const auto [b_from, b_to] = coarse.regions[b];
-            if (a_from == b_from || a_from == b_to)
-            {
-                return a_from;
-            }
-            if (a_to == b_from || a_to == b_to)
-            {
-                return a_to;
-            }
-            return static_cast<std::uint32_t>(coarse.region_cells.size());
         }
 
         // Whether every cell of the region @p region is loaded.
@@ -1318,6 +1349,8 @@ namespace runtime::navigation
             nearby.resize(considered);
             std::vector<float> cost(portals + 1, FLT_MAX);
             std::vector<std::size_t> previous(portals + 1, SIZE_MAX);
+            // The region the way to each portal ran through last.
+            std::vector<std::uint32_t> through(portals + 1, 0);
             std::size_t tried = 0;
             for (const auto& [distance, portal] : nearby)
             {
@@ -1364,23 +1397,27 @@ namespace runtime::navigation
                 }
                 done[next] = true;
                 const float here = cost[next];
-                const auto relax = [&cost, &previous, &open, &done, here, next](std::size_t node, float step)
+                const auto relax = [&cost, &previous, &through, &open, &done, here, next](
+                                       std::size_t node, float step, std::uint32_t region)
                 {
                     if (!done[node] && here + step < cost[node])
                     {
                         cost[node] = here + step;
                         previous[node] = next;
+                        through[node] = region;
                         open.emplace(cost[node], node);
                     }
                 };
-                for (const auto& [neighbour, step] : coarse.links[next])
+                for (const coarse_map::link& way : coarse.links[next])
                 {
-                    relax(neighbour, step);
+                    relax(way.to, way.cost, way.region);
                 }
                 if (coarse.regions[next].first == goal_region->second ||
                     coarse.regions[next].second == goal_region->second)
                 {
-                    relax(goal, static_cast<float>(math::length(math::vec3{to - coarse.points[next]})));
+                    relax(goal,
+                          static_cast<float>(math::length(math::vec3{to - coarse.points[next]})),
+                          goal_region->second);
                 }
             }
             if (cost[goal] == FLT_MAX)
@@ -1394,11 +1431,11 @@ namespace runtime::navigation
             }
             std::reverse(crossed.begin(), crossed.end());
             // The first portal was reached over the loaded mesh; each next one
-            // is too while the region between it and the one before is loaded.
+            // is too while the region the link to it runs through is loaded.
             // A portal on loaded ground beyond a region that is not would
             // snap, yet no path reaches it.
             loaded = crossed.empty() ? 0 : 1;
-            while (loaded < crossed.size() && region_loaded(shared_region(crossed[loaded - 1], crossed[loaded])))
+            while (loaded < crossed.size() && region_loaded(through[crossed[loaded]]))
             {
                 ++loaded;
             }
@@ -1412,7 +1449,11 @@ namespace runtime::navigation
             return route;
         }
 
-        assets::navmesh::input_geometry collect(std::map<source_key, source_record>& records) const
+        // The records of what the mesh is built from into @p records and,
+        // with @p with_geometry, its geometry: an update that builds no tile
+        // compares the records alone.
+        assets::navmesh::input_geometry collect(std::map<source_key, source_record>& records,
+                                                bool with_geometry = true) const
         {
             for (auto& [key, held] : terrains)
             {
@@ -1425,6 +1466,7 @@ namespace runtime::navigation
             {
                 return geometry;
             }
+            assets::navmesh::input_geometry scratch;
             const auto area_id = [&](const std::string& name) -> std::optional<std::uint8_t>
             {
                 std::optional<std::uint8_t> id = areas.find_area(name);
@@ -1445,23 +1487,35 @@ namespace runtime::navigation
                     const node_handle handle = owner.handle();
                     if (collider.shape() == physics::collider_shape::heightfield)
                     {
-                        add_terrain(geometry, owner, collider, {handle.slot, handle.generation}, records);
+                        add_terrain(with_geometry ? &geometry : nullptr,
+                                    owner,
+                                    collider,
+                                    {handle.slot, handle.generation},
+                                    records);
                         return;
                     }
-                    const std::size_t first = geometry.vertices.size();
-                    add_collider(geometry, owner, collider, origin);
-                    if (geometry.vertices.size() == first)
+                    // Without the geometry, the collider's few triangles go to a
+                    // scratch list its record is read from.
+                    assets::navmesh::input_geometry& into = with_geometry ? geometry : scratch;
+                    if (!with_geometry)
+                    {
+                        scratch.vertices.clear();
+                        scratch.indices.clear();
+                    }
+                    const std::size_t first = into.vertices.size();
+                    add_collider(into, owner, collider, origin);
+                    if (into.vertices.size() == first)
                     {
                         return;
                     }
                     source_record record;
-                    record.bounds = math::aabb{geometry.vertices[first], geometry.vertices[first]};
-                    for (std::size_t i = first; i < geometry.vertices.size(); ++i)
+                    record.bounds = math::aabb{into.vertices[first], into.vertices[first]};
+                    for (std::size_t i = first; i < into.vertices.size(); ++i)
                     {
-                        record.bounds = math::merge(record.bounds, geometry.vertices[i]);
+                        record.bounds = math::merge(record.bounds, into.vertices[i]);
                     }
                     record.hash = hash_floats(
-                        &geometry.vertices[first].x, (geometry.vertices.size() - first) * 3, 14695981039346656037ull);
+                        &into.vertices[first].x, (into.vertices.size() - first) * 3, 14695981039346656037ull);
                     records[{handle.slot, handle.generation}] = record;
                 });
             for_each_input<nav_link_component>(
@@ -1483,7 +1537,10 @@ namespace runtime::navigation
                     made.radius = link.radius;
                     made.bidirectional = link.bidirectional;
                     made.area = *area;
-                    geometry.links.push_back(made);
+                    if (with_geometry)
+                    {
+                        geometry.links.push_back(made);
+                    }
                     source_record record;
                     record.bounds = math::merge(math::aabb{made.start, made.start}, made.end);
                     const std::array<float, 9> values = {made.start.x,
@@ -1534,12 +1591,16 @@ namespace runtime::navigation
                     values.push_back(volume.max_z);
                     values.push_back(static_cast<float>(volume.area));
                     record.hash = hash_floats(values.data(), values.size(), 0x84222325cbf29ce4ull);
-                    geometry.volumes.push_back(std::move(volume));
+                    if (with_geometry)
+                    {
+                        geometry.volumes.push_back(std::move(volume));
+                    }
                     const node_handle handle = owner.handle();
                     // An area's key is apart from a collider's or a link's on the same node.
                     records[{handle.slot, handle.generation | 0x40000000u}] = record;
                 });
             std::erase_if(terrains, [](const auto& held) { return !held.second.seen; });
+            triangles_collected += geometry.indices.size() / 3;
             return geometry;
         }
 
@@ -1820,7 +1881,7 @@ namespace runtime::navigation
         bool refresh()
         {
             std::map<source_key, source_record> now;
-            const assets::navmesh::input_geometry geometry = collect(now);
+            collect(now, false);
             for (const auto& [key, record] : now)
             {
                 const auto before = sources.find(key);
@@ -1852,14 +1913,40 @@ namespace runtime::navigation
             {
                 return build_all();
             }
-            bool built = false;
-            for (mesh_layer& layer : layers)
+            // The tiles of cells that came and went first, so the geometry is
+            // gathered only when a tile that is in the mesh is to be built.
+            std::vector<int> removed_of(layers.size(), 0);
+            for (std::size_t index = 0; index < layers.size(); ++index)
             {
+                mesh_layer& layer = layers[index];
                 if (!layer.mesh)
                 {
                     continue;
                 }
-                const int removed = apply_presence(layer);
+                removed_of[index] = apply_presence(layer);
+                std::erase_if(layer.dirty_tiles,
+                              [&](const std::pair<int, int>& tile)
+                              {
+                                  const std::size_t at =
+                                      assets::navmesh::tile_index(layer.layout, tile.first, tile.second);
+                                  return at < layer.present.size() && layer.present[at] == 0;
+                              });
+            }
+            assets::navmesh::input_geometry geometry;
+            if (any_dirty())
+            {
+                std::map<source_key, source_record> again;
+                geometry = collect(again, true);
+            }
+            bool built = false;
+            for (std::size_t layer_index = 0; layer_index < layers.size(); ++layer_index)
+            {
+                mesh_layer& layer = layers[layer_index];
+                if (!layer.mesh)
+                {
+                    continue;
+                }
+                const int removed = removed_of[layer_index];
                 int from_bake = 0;
                 int budget = max_tile_rebuilds_per_update;
                 std::vector<std::uint64_t> signatures;
@@ -2771,6 +2858,16 @@ namespace runtime::navigation
         return m_impl->tiles_cached;
     }
 
+    std::uint64_t world::triangles_collected() const noexcept
+    {
+        return m_impl->triangles_collected;
+    }
+
+    std::uint64_t world::terrains_triangulated() const noexcept
+    {
+        return m_impl->terrains_triangulated;
+    }
+
     void world::set_derived_data_cache(assets::derived_data_cache* cache) noexcept
     {
         m_impl->cache = cache;
@@ -2807,19 +2904,29 @@ namespace runtime::navigation
         baked.scene = core::os::generic_path_to_utf8(self.source->source_path());
         baked.settings = layer.settings;
         baked.layout = layer.layout;
-        // The coarse graph needs every cell: one baked with some out would
-        // route as if their ground were not there.
+        // The coarse graph needs every tile: one baked with some cells out,
+        // or with tiles Detour did not take, would route as if their ground
+        // were not there.
         const bool every_cell =
             std::all_of(self.cells.begin(), self.cells.end(), [](const streamed_cell& cell) { return cell.loaded; });
-        if (every_cell)
-        {
-            baked.graph = self.make_graph(layer);
-        }
-        else
+        const bool every_tile =
+            std::none_of(layer.missing.begin(), layer.missing.end(), [](std::uint8_t missing) { return missing != 0; });
+        if (!self.cells.empty() && !every_cell)
         {
             LOG_WRN("navigation: the bake of scene '%s' leaves out the tiles of the cells that are not loaded, and "
                     "the coarse graph",
                     baked.scene.c_str());
+        }
+        else if (!self.cells.empty() && !every_tile)
+        {
+            LOG_WRN("navigation: the bake of scene '%s' leaves out the coarse graph: its mesh holds at most %d tiles, "
+                    "and some were left out",
+                    baked.scene.c_str(),
+                    layer.layout.max_tiles);
+        }
+        else
+        {
+            baked.graph = self.make_graph(layer);
         }
         const dtNavMesh& mesh = *layer.mesh;
         for (int z = 0; z < layer.layout.tiles_z; ++z)
@@ -2919,12 +3026,12 @@ namespace runtime::navigation
         {
             const math::vec3 at = math::vec3{self.coarse.points[portal]} + math::vec3{0.0f, 0.0f, 0.05f};
             rendering_engine::debug_draw::line(target, at, at + post, portal_color);
-            for (const auto& [other, cost] : self.coarse.links[portal])
+            for (const impl::coarse_map::link& way : self.coarse.links[portal])
             {
-                if (other > portal)
+                if (way.to > portal)
                 {
                     rendering_engine::debug_draw::line(
-                        target, at + post, math::vec3{self.coarse.points[other]} + post, portal_color * 0.6f);
+                        target, at + post, math::vec3{self.coarse.points[way.to]} + post, portal_color * 0.6f);
                 }
             }
         }

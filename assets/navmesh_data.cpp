@@ -212,12 +212,14 @@ namespace assets::navmesh
             {
                 out.u32(link.from);
                 out.u32(link.to);
+                out.u32(link.region);
                 out.f32(link.cost);
             }
         }
 
-        // Reads a coarse graph, checking that every index names something it holds.
-        bool read_graph(reader& in, coarse_graph& graph, std::string& error)
+        // Reads a coarse graph, checking that every index names something it
+        // holds; @p link_regions says whether its links name their region.
+        bool read_graph(reader& in, coarse_graph& graph, bool link_regions, std::string& error)
         {
             const auto cut_short = [&]
             {
@@ -293,13 +295,28 @@ namespace assets::navmesh
             graph.links.resize(links);
             for (coarse_link& link : graph.links)
             {
-                if (!in.u32(link.from) || !in.u32(link.to) || !in.f32(link.cost))
+                if (!in.u32(link.from) || !in.u32(link.to) || (link_regions && !in.u32(link.region)) ||
+                    !in.f32(link.cost))
                 {
                     return cut_short();
                 }
                 if (link.from >= portals || link.to >= portals)
                 {
                     error = "a link of its coarse graph names a portal it lacks";
+                    return false;
+                }
+                const coarse_portal& a = graph.portals[link.from];
+                const coarse_portal& b = graph.portals[link.to];
+                const auto touches = [](const coarse_portal& portal, std::uint32_t region)
+                { return portal.from == region || portal.to == region; };
+                if (!link_regions)
+                {
+                    // The lower region both portals touch.
+                    link.region = touches(b, a.from) ? a.from : a.to;
+                }
+                if (!touches(a, link.region) || !touches(b, link.region))
+                {
+                    error = "a link of its coarse graph runs through a region its portals do not both touch";
                     return false;
                 }
             }
@@ -369,7 +386,8 @@ namespace assets::navmesh
             error = "the file is cut short";
             return std::nullopt;
         }
-        if (version != baked_mesh_version && version != baked_mesh_version_without_graph)
+        if (version != baked_mesh_version && version != baked_mesh_version_without_link_regions &&
+            version != baked_mesh_version_without_graph)
         {
             error = "a baked navigation mesh of version " + std::to_string(version) + ", not " +
                     std::to_string(baked_mesh_version);
@@ -437,7 +455,8 @@ namespace assets::navmesh
             error = "it lacks some of its tiling's tiles";
             return std::nullopt;
         }
-        if (version == baked_mesh_version && !read_graph(in, mesh.graph, error))
+        if (version != baked_mesh_version_without_graph &&
+            !read_graph(in, mesh.graph, version == baked_mesh_version, error))
         {
             return std::nullopt;
         }
