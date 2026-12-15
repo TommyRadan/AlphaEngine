@@ -3,10 +3,8 @@
 
 #include <doctest/doctest.h>
 
-#include <clocale>
 #include <cmath>
 #include <filesystem>
-#include <locale>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,6 +30,7 @@
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
+#include <tests/support/test_support.hpp>
 
 namespace
 {
@@ -61,46 +60,6 @@ namespace
         return model;
     }
 
-    // Replaces the global C++ locale for its lifetime with one that writes and reads numbers with a decimal
-    // comma, and the C numeric locale with a decimal-comma one where the system has one installed.
-    struct decimal_comma_locale
-    {
-        struct comma_numpunct : std::numpunct<char>
-        {
-        protected:
-            char do_decimal_point() const override
-            {
-                return ',';
-            }
-        };
-
-        decimal_comma_locale()
-            : m_previous{std::locale::global(std::locale{std::locale::classic(), new comma_numpunct})},
-              m_previous_c{std::setlocale(LC_NUMERIC, nullptr)}
-        {
-            for (const char* name : {"de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8", "fr_FR.utf8", "German_Germany.1252"})
-            {
-                if (std::setlocale(LC_NUMERIC, name) != nullptr)
-                {
-                    break;
-                }
-            }
-        }
-
-        ~decimal_comma_locale()
-        {
-            std::locale::global(m_previous);
-            std::setlocale(LC_NUMERIC, m_previous_c.c_str());
-        }
-
-        decimal_comma_locale(const decimal_comma_locale&) = delete;
-        decimal_comma_locale& operator=(const decimal_comma_locale&) = delete;
-
-    private:
-        std::locale m_previous;
-        std::string m_previous_c;
-    };
-
     std::shared_ptr<const assets::animation_texture> bake_gaits(const assets::gltf_document& document)
     {
         assets::animation_texture_source source;
@@ -127,7 +86,7 @@ TEST_CASE("crowd display: gaits read from text, the nearest by speed chosen with
 
     // Written and read in the C locale whatever the game's, every digit kept.
     {
-        const decimal_comma_locale comma;
+        const tests::decimal_comma_locale comma;
         const std::vector<gait> exact{{.clip = "jog", .speed = 3.5f}, {.clip = "run", .speed = 1.2345678f}};
         const std::string text = runtime::crowd::format_gaits(exact);
         CHECK(text == "jog=3.5, run=1.2345678");
@@ -600,5 +559,63 @@ TEST_CASE("crowd display: a scene file saves and loads the near band's model, te
     const runtime::crowd_display_component copy = loaded->clone();
     CHECK(copy.near_gaits == "idle, walk=1.25");
     CHECK(copy.near_fade == doctest::Approx(0.4f));
+    scenes.quit();
+}
+
+TEST_CASE("crowd display: a moved and turned node's copies stand on their agents in the world and face their way")
+{
+    runtime::crowd::crowd_world crowds;
+    runtime::engine_services services;
+    services.crowds = &crowds;
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world, &services};
+    scenes.init();
+    rendering_engine::camera_proxy eye;
+    eye.world = core::math::translate(core::math::vec3{0.0f, 0.0f, 2.0f});
+    world.create_camera(eye);
+
+    // The node 10 m along X, turned a quarter about Z: its copies are placed in its space, so its matrix is undone.
+    runtime::node& owner = scenes.persistent_scene().create_node(core::string_id{"crowd"});
+    owner.transform.set_position(core::math::dvec3{10.0, 0.0, 0.0});
+    owner.transform.set_rotation(core::math::vec3{0.0f, 0.0f, 1.5707963f});
+    auto* added = owner.add_component(runtime::crowd_display_component{});
+    REQUIRE(added != nullptr);
+    added->near_gaits = "walk, bend";
+    const std::shared_ptr<const rendering_engine::gltf_model> model = walking_strip();
+    added->set_near_sources(bake_gaits(model->document), model);
+
+    const auto walkers = crowds.add_archetype(runtime::crowd::archetype{.name = "walker"});
+    const runtime::crowd::agent_handle walking = crowds.spawn(walkers, core::math::dvec3{5.0, 0.0, 0.0});
+    REQUIRE(crowds.set_goal(walking, core::math::dvec3{5.0, 30.0, 0.0}));
+    for (int step = 0; step < 4; ++step)
+    {
+        crowds.update(0.25);
+    }
+    for (int frame = 0; frame < 2; ++frame)
+    {
+        // A second frame with the node moved again, which the copies follow.
+        if (frame == 1)
+        {
+            owner.transform.set_position(core::math::dvec3{-4.0, 7.0, 0.0});
+        }
+        added->extract(owner);
+        const runtime::animated_instances_component* copies = added->near_instances();
+        REQUIRE(copies != nullptr);
+        REQUIRE(added->near_instance(walking).has_value());
+        const std::size_t copy = *added->near_instance(walking);
+        const std::optional<runtime::crowd::agent_view> view = crowds.get(walking);
+        REQUIRE(view.has_value());
+
+        const core::math::mat4 placed = core::math::relative_to(owner.world_matrix(), core::math::dvec3{}) *
+                                        core::math::to_mat4(copies->instance_placement(copy));
+        const core::math::vec4 feet = placed * core::math::vec4{0.0f, 0.0f, 0.0f, 1.0f};
+        CHECK(feet.x == doctest::Approx(static_cast<float>(view->position.x)).epsilon(1e-4));
+        CHECK(feet.y == doctest::Approx(static_cast<float>(view->position.y)).epsilon(1e-4));
+        CHECK(feet.z == doctest::Approx(0.0f).epsilon(1e-4));
+        const core::math::vec3 travel = copies->clip_velocity(copies->find_clip("walk"));
+        const core::math::vec4 heading = placed * core::math::vec4{travel, 0.0f};
+        CHECK(heading.x == doctest::Approx(0.0f).epsilon(0.01));
+        CHECK(heading.y == doctest::Approx(core::math::length(travel)).epsilon(0.01));
+    }
     scenes.quit();
 }

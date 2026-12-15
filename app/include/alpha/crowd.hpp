@@ -27,8 +27,7 @@
  * the camera: an instanced mesh near, or GPU-skinned copies of a model
  * playing the gaits of their speeds (@c alpha::crowd::gait), a lighter mesh
  * farther and a card farther still (@c alpha::crowd::display_bands).
- * Scripts reach it as the
- * @c crowd table.
+ * Scripts reach it as the @c crowd table.
  *
  * @par Stability
  * Experimental: may change or go away in any release, without deprecation

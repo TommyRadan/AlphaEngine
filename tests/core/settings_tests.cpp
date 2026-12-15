@@ -3,10 +3,8 @@
 
 #include <doctest/doctest.h>
 
-#include <clocale>
 #include <filesystem>
 #include <initializer_list>
-#include <locale>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -143,56 +141,6 @@ namespace
         return registry.parse_command_line(args);
     }
 
-    // Replaces the global C++ locale for its lifetime with one that writes and reads numbers with a decimal
-    // comma, and also switches the C numeric locale to a decimal-comma one when the system has one installed
-    // (many build machines have none, so the C++ locale is what every run can rely on).
-    struct decimal_comma_locale
-    {
-        struct comma_numpunct : std::numpunct<char>
-        {
-        protected:
-            char do_decimal_point() const override
-            {
-                return ',';
-            }
-
-            char do_thousands_sep() const override
-            {
-                return '.';
-            }
-
-            std::string do_grouping() const override
-            {
-                return "\3";
-            }
-        };
-
-        decimal_comma_locale()
-            : m_previous{std::locale::global(std::locale{std::locale::classic(), new comma_numpunct})},
-              m_previous_c{std::setlocale(LC_NUMERIC, nullptr)}
-        {
-            for (const char* name : {"de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8", "fr_FR.utf8", "German_Germany.1252"})
-            {
-                if (std::setlocale(LC_NUMERIC, name) != nullptr)
-                {
-                    break;
-                }
-            }
-        }
-
-        ~decimal_comma_locale()
-        {
-            std::locale::global(m_previous);
-            std::setlocale(LC_NUMERIC, m_previous_c.c_str());
-        }
-
-        decimal_comma_locale(const decimal_comma_locale&) = delete;
-        decimal_comma_locale& operator=(const decimal_comma_locale&) = delete;
-
-    private:
-        std::locale m_previous;
-        std::string m_previous_c;
-    };
 } // namespace
 
 TEST_CASE("settings parse: booleans, unsigned integers and numbers")
@@ -231,7 +179,7 @@ TEST_CASE("settings parse: booleans, unsigned integers and numbers")
 
 TEST_CASE("settings parse: numbers read the same under a decimal-comma locale")
 {
-    const decimal_comma_locale comma;
+    const tests::decimal_comma_locale comma;
 
     // The locale really is in effect for a stream that does not pin its own.
     std::istringstream naive{"0.5"};

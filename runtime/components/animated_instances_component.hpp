@@ -281,6 +281,14 @@ namespace runtime
         void on_destroy();
         void on_active_changed(node& owner, bool active);
 
+        /**
+         * @brief Loads the sources and makes the draws, once it can: what
+         *        @ref extract does before it writes the instances, so code that
+         *        asks @ref can_draw before drawing learns of a draw that cannot
+         *        be made in the same frame.
+         */
+        void prepare(node& owner);
+
         /** @brief Loads the sources once it can and brings the draws up to the instances; the render extraction calls
          * it. */
         void extract(node& owner);
