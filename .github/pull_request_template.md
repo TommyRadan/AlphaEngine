@@ -1,23 +1,21 @@
-<!-- One PR per issue or sub-issue. Keep the headings; replace the hints. -->
-
 ## Summary
 
-<!-- What changes and why, in a few sentences. -->
+<!-- Describe the behaviour change or maintenance benefit and why it matters. -->
 
-Closes #<!-- issue number; use "Refs #N" for an earlier PR of a split issue -->
+Closes #<!-- issue number, or use Refs #N for an intermediate PR -->
 
 ## Verification
 
-<!-- What was run, and what it showed. -->
+<!-- Give commands and results. Explain skipped checks and report CI separately. -->
 
-- [ ] `scripts/check.sh`: SPDX lines, clang-format, the build, clang-tidy, the unit tests, and the smoke run with validation and with synchronization validation
-- [ ] `scripts/check.sh --demos`, if a showcase or a render path one uses changed
-- [ ] CI green, including the Windows (MSVC) builds
+- [ ] `./scripts/check.sh`
+- [ ] `./scripts/check.sh --samples ../AlphaSamples --demos` for rendering, runtime, cook or showcase changes
+- [ ] CI passed, including Windows (MSVC)
 
 ## Equivalence
 
-<!-- For a rendering, physics or behaviour change: what stays the same, and the evidence (draw counts, captured frames, timings before and after; `scripts/compare_capture.py dir <before> <after>` prints all three). Write "n/a" otherwise. -->
+<!-- For rendering, physics or behaviour changes, state what should stay the same and show the evidence. Include capture comparisons for rendering. Otherwise write N/A. -->
 
 ## Out of scope
 
-<!-- Anything noticed but deliberately left out, with an issue number where there is one. -->
+<!-- List related work left out and link existing issues where relevant. -->

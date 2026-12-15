@@ -1,134 +1,144 @@
 # AlphaEngine
 
-AlphaEngine is a C++20 3D game engine with a Vulkan renderer, with DirectX 12
-and Metal backends planned. It includes a scene graph with components, Jolt
-physics, Lua scripting and an audio subsystem; its editor is
-[AlphaEditor](https://github.com/TommyRadan/AlphaEditor), a project of
-its own built on the engine. It targets Windows and Linux and builds with
-CMake, as a framework that games build against.
+AlphaEngine is a 3D game engine written in C++20.
+You can build a game entirely in Lua, write native C++ modules or mix the two.
+The engine includes a scene graph with components, real-time rendering, Jolt physics, animation, audio and tools for preparing game content.
 
-## Requirements
+This repository builds the engine libraries and command-line tools.
+You can [run a small Lua game](#run-an-example-game) from this checkout.
+The [sample games](https://github.com/TommyRadan/AlphaSamples) and [editor](https://github.com/TommyRadan/AlphaEditor) have their own repositories.
 
-- A C++20 compiler: MSVC from Visual Studio 2022 or later, GCC 13+, or
-  Clang 18+ with libc++. These are what CI builds against.
-- CMake 3.22 or newer.
-- Ninja on Linux.
-- The Vulkan SDK (LunarG) on Windows; on Linux, these development packages:
-  `libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev
-  libxi-dev libxfixes-dev libxss-dev`.
-- Supported platforms: Windows and Linux. macOS is not supported yet (Metal
-  is on the roadmap).
+## Platforms
 
-## Dependencies
+| Target | Default renderer | Other options |
+| --- | --- | --- |
+| Windows | Vulkan | Direct3D 12, WebGPU |
+| Linux | Vulkan | WebGPU |
+| macOS | Metal | Vulkan through MoltenVK, WebGPU |
+| Browser | WebGPU | |
 
-CMake fetches these automatically via `FetchContent`; no system packages are
-required for them:
+Desktop WebGPU uses Dawn and requires `-DALPHAENGINE_WITH_WEBGPU=ON`.
+The null backend runs without a window or GPU for headless tests and dedicated servers.
+See [build options](cmake/features.cmake) for feature switches and platform restrictions.
 
-- SDL3 (`release-3.2.0`)
-- GLM (`1.0.1`)
-- nlohmann/json (`v3.11.3`)
-- Vulkan Memory Allocator (`v3.4.0`)
-- Dear ImGui (`v1.92.8-docking`, Debug and Development builds only)
-- ImGuizmo
-- Jolt Physics (`v5.6.0`)
-- KTX-Software (`v4.4.2`)
-- Lua (`v5.4.8`)
-- sol2 (`v3.5.0`)
-- doctest (`v2.4.12`, the unit tests only)
+## Build and test
 
-Vendored under `vendor/`: stb and cgltf.
+Run the commands below from the repository root.
+You need Git, CMake 3.25 or newer and a C++20 compiler.
+CMake downloads dependencies the first time you configure the project.
+Native builds require the Vulkan headers and loader even if you use another renderer.
 
-DXC, the HLSL compiler, comes from the Vulkan SDK where the SDK has it
-(the LunarG SDK on Windows and macOS); otherwise CMake downloads a pinned
-prebuilt Linux x86-64 release (`v1.8.2505.1`, checked against its SHA-256;
-see `cmake/dxc.cmake`).
+`Debug` enables assertions and development tools.
+`Development` adds optimisation while keeping both.
+`Release` is the shipping configuration.
+The unit tests run without a display, GPU or audio device.
 
-## Building
+### Windows
 
-**Windows**
+For a fresh Windows 11 installation, run `.\scripts\setup-windows.ps1` in PowerShell with WinGet available.
+It installs Git, Visual Studio 2022 C++ Build Tools, CMake, the Vulkan SDK and vcpkg.
+Open a new terminal so it picks up the installed tools.
 
-```
-.\scripts\setup-windows.ps1
-.\scripts\build.ps1 -Configuration Debug
+Build and run the tests with Visual Studio 2022.
+
+```powershell
+.\scripts\build.ps1 -Toolchain msvc -Configuration Debug
+cmake --build build --config Debug --target alpha_tests
+.\Binaries\Debug\alpha_tests.exe
 ```
 
-`setup-windows.ps1` installs the build tools, CMake, the Vulkan SDK and vcpkg.
-`build.ps1` builds the CMake project in the current directory, so a game's or
-a tool's repository, which has the engine as the submodule `alpha\`
-(AlphaSamples, AlphaEditor), runs the same scripts from its root as
-`.\alpha\scripts\setup-windows.ps1` and `.\alpha\scripts\build.ps1`.
-`build.ps1` also takes `-Configuration Release` (the default), `-Configuration
-Development` and `-Clean`.
+The [build script](scripts/build.ps1) also supports MSYS2 UCRT64 with Ninja.
+When changing generators or moving a checkout, use a fresh directory such as `-BuildDir build-msvc` and pass the same directory to `cmake --build`.
 
-The configurations: **Debug** is unoptimised, with the tools (the CPU
-profiler, hot reload, the validation layer) and asserts;
-**Development** is optimised with debug information, with the tools and
-asserts; **Release** is optimised, with neither, and is what ships.
+### Linux
 
-**Linux**
+On Ubuntu 24.04 with GCC, install the build dependencies and run the Debug preset.
 
+```sh
+sudo apt install git cmake ninja-build build-essential libvulkan-dev \
+    libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+    libxfixes-dev libxss-dev
+cmake --preset debug
+cmake --build --preset debug
+./Binaries/alpha_tests
 ```
+
+The [Linux build presets](CMakePresets.json) include the tests.
+For Clang with libc++, use `debug-clang` for both commands.
+
+### macOS
+
+Install the Xcode command line tools, CMake, Ninja and the LunarG Vulkan SDK.
+Set `VULKAN_SDK` to the SDK's `macOS` directory and add its `bin` directory to `PATH`.
+
+```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
-```
-
-The build writes the engine's libraries and its tools, `alpha_cook` (the
-cook step) and `alpha_shaderc` (the build's shader compiler), to
-`Binaries/` (`Binaries/<Configuration>/` with the Visual Studio generator).
-The engine holds no game: a game is a repository of its own that adds the
-engine as a git submodule and builds against it:
-
-```cmake
-cmake_minimum_required(VERSION 3.25)
-project(MyGame CXX)
-add_subdirectory(alpha)
-alpha_add_game(MyGame PROJECT project.json CONTENT content SOURCES src/game.cpp)
-alpha_package_game(MyGame)
-```
-
-`tests/consumer/` holds two minimal games built this way. The showcases,
-the native C++ sample and their content are games of the
-[AlphaSamples](https://github.com/TommyRadan/AlphaSamples) repository:
-
-```
-git clone --recurse-submodules https://github.com/TommyRadan/AlphaSamples
-cd AlphaSamples
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build --target AlphaSamples
-./Binaries/AlphaSamples --project projects/skybox
-```
-
-A game's executable takes the engine's settings on its command line;
-`--help` lists every one.
-
-Unit tests (no window or GPU needed):
-
-```
 cmake --build build --target alpha_tests
 ./Binaries/alpha_tests
 ```
 
-Formatting and naming checks:
+### Web
 
+On Linux, install the native build dependencies and activate Emscripten so `EMSDK` is set.
+Run `cmake --preset web` and `cmake --build --preset web`.
+The [web build](cmake/web.cmake) uses native tools on the build machine to cook content and compile shaders.
+For a complete browser run on Linux, see [verification](AGENTS.md#verification).
+
+## Run an example game
+
+The [Lua example](tests/consumer/lua_game) is a standalone project that builds the engine as a dependency.
+With Ninja and a native toolchain, you can build it directly from a fresh checkout.
+
+```sh
+cmake -S tests/consumer -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-consumer --target alpha_consumer_lua
+./build-consumer/bin/lua_game/alpha_consumer_lua --frames 60
 ```
-./scripts/check-style.ps1
-./scripts/check-naming.ps1
+
+You should see a spinning cube and the caption “Consumer Lua game”.
+The window closes after 60 frames.
+Omit `--frames 60` to keep it open.
+
+To see how the game works, follow `startup_scene` in [project.json](tests/consumer/lua_game/project.json) to the [scene](tests/consumer/lua_game/content/scenes/main.scene.json).
+The cube runs [spin.lua](tests/consumer/lua_game/content/scripts/spin.lua) on every update.
+
+## Build your own game
+
+Add AlphaEngine to your project as a subdirectory named `alpha`, for example as a Git submodule.
+For a Lua game, put `project.json` and `content/` beside your top-level `CMakeLists.txt`.
+
+```cmake
+cmake_minimum_required(VERSION 3.25)
+include(alpha/cmake/AlphaEnginePreProject.cmake)
+project(MyGame CXX)
+
+add_subdirectory(alpha)
+alpha_add_game(MyGame PROJECT project.json FEATURES scripting)
+alpha_package_game(MyGame)
 ```
 
-On Linux, `scripts/check.sh` runs the checks CI runs on a pull request:
-SPDX lines, clang-format and clang-tidy on the changed files, the build and
-the unit tests; `scripts/check.sh --samples <AlphaSamples checkout>` also
-builds the sample games against this tree and smoke-runs them headlessly on
-Mesa's software Vulkan driver with the validation layer. Besides the packages above it needs
-`clang-format-18`, `clang-tidy-18`, `libc++-18-dev`, `libc++abi-18-dev`,
-`xvfb`, `mesa-vulkan-drivers` and `vulkan-validationlayers`. `scripts/check.sh
---help` lists its options, and `CMakePresets.json` names the Linux build
-configurations (`cmake --preset debug`).
+`alpha_add_game` supplies the entry point, links `AlphaEngine::Engine` and places the project file beside the executable.
+`alpha_package_game` adds rules to cook and package the game for distribution.
+For C++ modules, see the [native example](tests/consumer/native_game) and the [public headers](app/include/alpha).
+The [game build functions](cmake/AlphaEngineGame.cmake) also support plugins, custom entry points and dedicated servers.
 
-`scripts/check.sh --samples <dir> --capture <dir>` also writes a reproducible
-screenshot and per-frame statistics of each sample project it runs, and
-`scripts/compare_capture.py dir <a> <b>` compares two such captures.
+To use a prebuilt SDK, install the `sdk` component from a supported top-level engine build.
+After a Linux build with the `debug` preset, install it under `build/sdk`.
+
+```sh
+cmake --install build --component sdk --prefix "$PWD/build/sdk"
+```
+
+Set `CMAKE_PREFIX_PATH` to the installation directory when configuring the game.
+The [consumer build](tests/consumer/CMakeLists.txt) shows how to use `find_package(AlphaEngine)` with `CONSUMER_FIND_PACKAGE=ON`.
+
+## Contributing
+
+See the [contributor guide](AGENTS.md) for the module map, coding conventions and checks.
+The Linux checks use Python 3, Clang 18, `clang-format-18`, `clang-tidy-18`, `libc++-18-dev` and `libc++abi-18-dev`.
+For sample runs on software Vulkan, install `xvfb`, `xauth`, `mesa-vulkan-drivers` and `vulkan-validationlayers`.
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+[MIT](LICENSE)
