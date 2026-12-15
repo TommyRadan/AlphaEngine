@@ -54,7 +54,6 @@ namespace rendering_engine
     struct ui_material;
     struct temporal_upscaler;
     struct frame_generator;
-    enum class frame_generation_views : uint8_t;
     class baked_lighting;
     class light_function_atlas;
     class light_profile_atlas;
@@ -1005,12 +1004,13 @@ namespace rendering_engine
         // Frame generation: whether the settings ask for it, whether it runs
         // (set_frame_generator), whether a generator was set since init, the
         // last reason it does not run that was warned of (cleared when one
-        // runs), the last views' problem warned of (whole, the zero value,
-        // for none), and the frames rendered and presented.
+        // runs), the views' problems warned of since generation last ran (a
+        // bit per frame_generation_views), and the frames rendered and
+        // presented.
         bool m_frame_generation_asked{false};
         bool m_frame_generation{false};
         bool m_frame_generator_offered{false};
-        frame_generation_views m_warned_generation_views{};
+        uint8_t m_warned_generation_views{0};
         std::string m_frame_generation_warning;
         // Why FSR 3, the generator init sets by default, cannot run on the device, which set_frame_generator
         // warns of when it is handed no generator; empty when it runs or another generator was asked for.

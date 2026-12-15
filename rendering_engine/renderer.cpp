@@ -977,7 +977,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_frame_generation = false;
     m_frame_generator_offered = false;
     m_default_generator_problem.clear();
-    m_warned_generation_views = frame_generation_views::whole;
+    m_warned_generation_views = 0;
     m_frame_generation_warning.clear();
     if (m_frame_generation_asked)
     {
@@ -1425,26 +1425,18 @@ void rendering_engine::renderer::render()
         const frame_generation_views views = frame_generation_views_of(
             static_cast<size_t>(swapchain_views), swapchain_views == 1 && first_on_swapchain->viewport == whole);
         generation_runs = views == frame_generation_views::whole;
-        if (!generation_runs && views != m_warned_generation_views)
+        // Each case is warned of once until generation runs again.
+        const auto views_bit = static_cast<uint8_t>(1u << static_cast<unsigned>(views));
+        if (generation_runs)
         {
-            switch (views)
-            {
-            case frame_generation_views::none_on_swapchain:
-                LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames with no "
-                        "view on it are presented as rendered");
-                break;
-            case frame_generation_views::several:
-                LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames with %d "
-                        "views on it are presented as rendered",
-                        static_cast<int>(swapchain_views));
-                break;
-            case frame_generation_views::part:
-            case frame_generation_views::whole:
-                LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames whose view "
-                        "draws part of it are presented as rendered");
-                break;
-            }
-            m_warned_generation_views = views;
+            m_warned_generation_views = 0;
+        }
+        else if ((m_warned_generation_views & views_bit) == 0)
+        {
+            LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames %s are "
+                    "presented as rendered",
+                    frame_generation_views_problem(views));
+            m_warned_generation_views = static_cast<uint8_t>(m_warned_generation_views | views_bit);
         }
     }
     frame.frame_generation = generation_runs;
