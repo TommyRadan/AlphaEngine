@@ -975,7 +975,26 @@ TEST_CASE("hlod cook: a cell whose model's geometry changed is built again, and 
     const assets::cook_report shrunk = cook_world_through(source, scratch.path() / "shrunk", cache);
     CHECK(shrunk.hlods == 3);
     CHECK(shrunk.hlods_reused == 2);
-    CHECK(files_under(scratch.path() / "shrunk") != files_under(scratch.path() / "first"));
+    // Cell d's HLOD model, which the crate's own cooked model changing would not show: it is cooked in both runs.
+    const auto hlod_model_of_d = [&](const std::string& run)
+    {
+        const nlohmann::json world =
+            nlohmann::json::parse(tests::read_file(scratch.path() / run / "content/world/row.world.json"));
+        for (const nlohmann::json& cell : world["cells"])
+        {
+            if (cell["name"] == "d")
+            {
+                const std::string scene = cell["hlod"].get<std::string>();
+                const std::string guid = std::filesystem::path{scene}.stem().stem().string();
+                return tests::read_file(scratch.path() / run / "content/cooked" / (guid + ".amodel"));
+            }
+        }
+        FAIL("the cooked world has no cell d");
+        return std::string{};
+    };
+    const std::string before = hlod_model_of_d("first");
+    CHECK_FALSE(before.empty());
+    CHECK(hlod_model_of_d("shrunk") != before);
 }
 
 TEST_CASE("hlod cook: a cell whose texture was removed is built again, and the others are not")
