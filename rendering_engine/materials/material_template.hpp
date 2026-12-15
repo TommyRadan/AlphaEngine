@@ -583,9 +583,7 @@ namespace rendering_engine
         gpu::shader_defines keyword_and_declaration_defines(uint64_t keywords, const gpu::shader_defines& base) const;
 
         gpu::device* m_device{nullptr};
-        // The render feature plan's mesh-shader clusters and bindless materials on the device, asked at
-        // construction.
-        bool m_mesh_clusters{false};
+        // The render feature plan's bindless materials on the device, asked at construction.
         bool m_bindless_materials{false};
         material_template_descriptor m_descriptor;
 

@@ -149,9 +149,9 @@ namespace rendering_engine
         m_per_draw_layout = m_device->create_bind_group_layout(m_descriptor.draw_layout);
         // What the device runs, asked once: the device outlives the template.
         const render_feature_plan plan = plan_render_features(*m_device);
-        m_mesh_clusters = plan.runs(render_feature::mesh_shader_clusters);
+        const bool mesh_clusters = plan.runs(render_feature::mesh_shader_clusters);
         m_bindless_materials = plan.runs(render_feature::bindless_materials);
-        if (m_descriptor.mesh_stage && m_descriptor.frame_layout.valid() && m_mesh_clusters)
+        if (m_descriptor.mesh_stage && m_descriptor.frame_layout.valid() && mesh_clusters)
         {
             m_mesh_draw_layout = m_device->create_bind_group_layout(mesh_draw_layout_descriptor());
         }

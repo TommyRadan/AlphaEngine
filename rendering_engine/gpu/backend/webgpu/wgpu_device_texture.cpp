@@ -74,6 +74,8 @@ fn fs_main(in : varyings) -> @location(0) vec4f {
         {
             usage |= texture_usage_render_attachment;
         }
+        // render_device_profile (render_feature_plan.cpp) copies these
+        // storage uses for a typical WebGPU device: a change here changes it.
         switch (format)
         {
         case texture_format::rgba8_unorm:
