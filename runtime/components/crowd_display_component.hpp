@@ -82,8 +82,9 @@ namespace runtime
      * fastest gait that travels goes the way its agent walks, which needs a
      * texture baked in place: with none, the model is drawn as it is
      * authored, and must face +X. Until the texture and the model have
-     * loaded, and when either fails to, or the texture has no clip, the near
-     * band draws @ref near_mesh.
+     * loaded, and when either fails to, the model loads but cannot be drawn
+     * (no skinned node, say), or the texture has no clip, the near band draws
+     * @ref near_mesh.
      *
      * Move-only; registered as @c "crowd_display".
      */
@@ -165,10 +166,10 @@ namespace runtime
 
         /**
          * @brief The copies the near band animates: present while a near model
-         *        and texture are set (@ref near_model and @ref near_animation,
-         *        or @ref set_near_sources), even while @ref near_mesh draws in
-         *        their place because they have not loaded or cannot draw;
-         *        null without them.
+         *        and texture are named (@ref near_model and @ref near_animation)
+         *        or either is given (@ref set_near_sources), even while
+         *        @ref near_mesh draws in their place because they have not
+         *        loaded, one is missing or they cannot draw; null otherwise.
          */
         const animated_instances_component* near_instances() const noexcept;
 
