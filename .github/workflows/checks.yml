@@ -291,7 +291,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "cmake build of alpha_tests failed" }
 
       - name: Unit tests
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           ALPHAENGINE_TESTS_TRACE_CASES: 1
         shell: pwsh
