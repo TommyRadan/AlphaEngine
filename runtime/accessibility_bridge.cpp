@@ -298,7 +298,8 @@ namespace runtime
         // alive, so a bridge's call may add or remove one, itself too: a bridge
         // added waits for the next update, and one removed hears nothing more
         // of this one. An entry is known by its serial, so a bridge removed and
-        // added again in one walk is a new entry, primed at the next update.
+        // added again in one walk is a new entry, which gets the whole tree at
+        // the next update.
         std::vector<bridge_entry> walk = m_bridges;
         for (bridge_entry& entry : m_bridges)
         {

@@ -244,7 +244,8 @@ namespace runtime
         void add_bridge(std::shared_ptr<accessibility_bridge> bridge);
 
         /**
-         * @brief Removes @p bridge; nothing for one it does not hold. From
+         * @brief Removes every entry that holds @p bridge, one added more than
+         *        once among them; nothing for one it does not hold. From
          *        inside a bridge's own call too, itself among them: the removed
          *        bridge hears nothing more of that update, and one added there,
          *        the same bridge added again included, gets the whole tree at
