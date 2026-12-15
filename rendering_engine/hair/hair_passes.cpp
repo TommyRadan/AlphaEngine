@@ -25,20 +25,26 @@ namespace rendering_engine
     void hair_shadow_pass::prepare(const frame_context& ctx)
     {
         m_renderer = find_renderer(ctx);
-        m_shadow = ctx.resources != nullptr ? ctx.resources->find(frame_resources::directional_shadow) : nullptr;
-        if (m_shadow != nullptr)
+        const directional_shadow_data* shadow =
+            ctx.resources != nullptr ? ctx.resources->find(frame_resources::directional_shadow) : nullptr;
+        if (shadow == nullptr)
         {
-            // The same shadow, its cascades holding the hair once this pass records.
-            ctx.resources->publish(frame_resources::directional_shadow, directional_shadow_data{*m_shadow});
-            m_shadow = ctx.resources->find(frame_resources::directional_shadow);
+            m_renderer = nullptr;
+            return;
+        }
+        // The same shadow, its cascades holding the hair once this pass records.
+        ctx.resources->publish(frame_resources::directional_shadow, directional_shadow_data{*shadow});
+        if (m_renderer != nullptr)
+        {
+            m_renderer->prepare_shadow(ctx, *ctx.resources->find(frame_resources::directional_shadow));
         }
     }
 
-    void hair_shadow_pass::record(gpu::command_encoder& encoder, const frame_context& ctx)
+    void hair_shadow_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
     {
-        if (m_renderer != nullptr && m_shadow != nullptr)
+        if (m_renderer != nullptr)
         {
-            m_renderer->record_shadow(encoder, ctx, *m_shadow);
+            m_renderer->record_shadow(encoder);
         }
     }
 

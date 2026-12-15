@@ -217,6 +217,40 @@ TEST_CASE("hair simulation: between steps the render strands ride with their roo
     }
 }
 
+TEST_CASE("hair simulation: between steps the guides the cards are drawn over ride with their roots")
+{
+    assets::strand_asset asset = assets::make_strand_asset(row_of_strands(3), 3);
+    std::vector<math::mat4> frames = frames_at(3, {0.0f, 0.0f, 0.0f});
+    re::hair_guide_state state;
+    std::vector<math::vec3> carried(asset.guides.points.size());
+    // Before any step, the guides are at rest through their frames.
+    re::carry_hair_guides(asset.guides, frames, state, carried);
+    for (std::size_t p = 0; p < carried.size(); ++p)
+    {
+        CHECK(near(carried[p], asset.guides.points[p]));
+    }
+    re::hair_simulation_settings settings;
+    for (int step = 0; step < 20; ++step)
+    {
+        re::step_hair(asset.guides, frames, settings, state);
+    }
+    // At the frames of the last step they are where it left them.
+    re::carry_hair_guides(asset.guides, frames, state, carried);
+    for (std::size_t p = 0; p < carried.size(); ++p)
+    {
+        CHECK(near(carried[p], state.positions[p], 1e-5f));
+    }
+    // The root moves and turns with no step run: every point moves as the frame does.
+    const math::mat4 moved =
+        math::translate(math::vec3{-1.0f, 3.0f, 0.5f}) * math::rotate(1.1f, math::vec3{0.0f, 0.0f, 1.0f});
+    frames.assign(3, moved);
+    re::carry_hair_guides(asset.guides, frames, state, carried);
+    for (std::size_t p = 0; p < carried.size(); ++p)
+    {
+        CHECK(near(carried[p], re::hair_frame_point(moved, state.positions[p]), 1e-4f));
+    }
+}
+
 TEST_CASE("hair simulation: the packed buffers hold the rest lengths, shares, strands and weights")
 {
     assets::strand_asset asset = assets::make_strand_asset(row_of_strands(4, 3), 2);
@@ -275,26 +309,26 @@ TEST_CASE("hair simulation: the simulator's kernels are made against their layou
     const std::size_t before = device.dispatch_count();
     simulator.update(world, *encoder);
     device.submit(std::move(encoder));
-    // Two steps, the first putting the guides at rest, and the render strands.
-    CHECK(device.dispatch_count() - before == 3);
+    // Two steps, the first putting the guides at rest, the render strands and the cards' guides.
+    CHECK(device.dispatch_count() - before == 4);
     REQUIRE(simulator.frame().size() == 1);
     CHECK(simulator.frame()[0].point_count == 30);
     CHECK(simulator.frame()[0].strand_count == 6);
     CHECK(simulator.frame()[0].points.valid());
 
-    // More steps than a frame runs are dropped; with none due, only the strands are carried.
+    // More steps than a frame runs are dropped; with none due, only the strands and the guides are carried.
     world.hair(handle)->steps = 9;
     encoder = device.create_command_encoder();
     const std::size_t again = device.dispatch_count();
     simulator.update(world, *encoder);
     device.submit(std::move(encoder));
-    CHECK(device.dispatch_count() - again == re::max_hair_steps_per_frame + 1);
+    CHECK(device.dispatch_count() - again == re::max_hair_steps_per_frame + 2);
     world.hair(handle)->steps = 0;
     encoder = device.create_command_encoder();
     const std::size_t idle = device.dispatch_count();
     simulator.update(world, *encoder);
     device.submit(std::move(encoder));
-    CHECK(device.dispatch_count() - idle == 1);
+    CHECK(device.dispatch_count() - idle == 2);
 
     // A move of the render origin puts the guides back at rest, as a reset does.
     const std::uint64_t resets = simulator.resets_run();
@@ -337,7 +371,7 @@ TEST_CASE("hair simulation: a hair of one or two guides, whose buffers are small
     simulator.update(world, *encoder);
     device.submit(std::move(encoder));
     REQUIRE(simulator.frame().size() == 2);
-    CHECK(device.dispatch_count() - before == 4);
+    CHECK(device.dispatch_count() - before == 6);
     for (const re::hair_frame_entry& entry : simulator.frame())
     {
         CHECK(entry.points.valid());

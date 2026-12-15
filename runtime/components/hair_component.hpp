@@ -149,8 +149,9 @@ namespace runtime
         /** @brief What the strands' radii are multiplied by. */
         float width_scale{1.0f};
         /**
-         * @brief The error the cards draw the strands with, in the strands' units; 0 takes the spacing of the
-         *        guides' roots. A smaller error turns the hair to cards nearer the camera.
+         * @brief The error the cards draw the strands with, in the strands' units; 0 takes the spacing the
+         *        cards are drawn at, the guides' roots' spacing. A smaller error turns the hair to cards nearer the
+         * camera.
          */
         float card_error{0.0f};
 

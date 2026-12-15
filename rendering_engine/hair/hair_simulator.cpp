@@ -38,6 +38,7 @@ namespace rendering_engine
             render_weights_binding,
             render_out_binding,
             step_inverse_binding,
+            guide_out_binding,
             binding_count,
         };
 
@@ -220,6 +221,8 @@ namespace rendering_engine
         state.buffers[render_weights_binding] = make(packed.render_weights.size() * sizeof(packed.render_weights[0]),
                                                      packed.render_weights.data(),
                                                      "hair render weights");
+        state.buffers[guide_out_binding] =
+            make(guide_points * sizeof(core::math::vec4), nullptr, "hair carried guides");
         state.buffers[step_inverse_binding] =
             make(std::max<std::size_t>(state.guide_count, 1) * sizeof(core::math::mat4), nullptr, "hair step frames");
         state.buffers[render_out_binding] = make(
@@ -365,12 +368,20 @@ namespace rendering_engine
                 dispatch_threads(*pass, state.render_points);
                 pass->end();
             }
+            // The guides the cards are drawn over ride with their roots as the render strands do.
+            {
+                auto pass = encoder.begin_compute_pass();
+                pass->set_pipeline(m_pipelines[2]);
+                pass->set_bind_group(0, state.group, {&offset, 1});
+                dispatch_threads(*pass, state.guide_count);
+                pass->end();
+            }
             m_frame.push_back({proxy,
                                state.buffers[render_out_binding],
                                state.render_offsets,
                                state.render_points,
                                state.render_strands,
-                               state.buffers[positions_binding],
+                               state.buffers[guide_out_binding],
                                state.guide_points});
         }
         // A hair that no view drew this frame lets go of its buffers.

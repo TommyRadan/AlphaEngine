@@ -148,6 +148,22 @@ namespace rendering_engine
         return blended;
     }
 
+    void carry_hair_guides(const assets::strand_set& guides,
+                           std::span<const math::mat4> frames,
+                           const hair_guide_state& state,
+                           std::span<math::vec3> out)
+    {
+        const bool stepped = state.positions.size() == guides.points.size() && state.frames.size() == guides.count();
+        for (std::size_t g = 0; g < guides.count() && g < frames.size(); ++g)
+        {
+            const math::mat4 carry = stepped ? frames[g] * math::inverse(state.frames[g]) : frames[g];
+            for (std::size_t p = guides.offsets[g]; p < guides.offsets[g + 1] && p < out.size(); ++p)
+            {
+                out[p] = hair_frame_point(carry, stepped ? state.positions[p] : guides.points[p]);
+            }
+        }
+    }
+
     void interpolate_hair(const assets::strand_asset& asset,
                           std::span<const math::mat4> frames,
                           const hair_guide_state& state,

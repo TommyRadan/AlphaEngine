@@ -21,7 +21,12 @@
 #include <rendering_engine/hair/hair_shading.hpp>
 #include <rendering_engine/hair/hair_simulation.hpp>
 #include <rendering_engine/hair/hair_simulator.hpp>
+#include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/mesh_lod.hpp>
+#include <rendering_engine/passes/frame_resources.hpp>
+#include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/resource_store.hpp>
+#include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <tests/support/material_fixture.hpp>
 
@@ -129,9 +134,32 @@ TEST_CASE("hair shading: no lobe, nor all of them, scatters more light than reac
             CHECK(largest(energy.trt) <= margin);
             CHECK(largest(energy.multiple) <= margin);
             CHECK(largest(energy.total()) <= margin);
+            // Each lobe scatters at most its own attenuation (hair_shading.hpp), worked out here from the
+            // fibre's Fresnel factor at the viewer's longitudinal angle, in every channel.
+            const float sin_o = math::dot(tangent, viewer);
+            const float cos_o = std::sqrt(std::max(1.0f - sin_o * sin_o, 0.0f));
+            const float f0 = std::pow((re::hair_ior - 1.0f) / (re::hair_ior + 1.0f), 2.0f);
+            const float fresnel = f0 + (1.0f - f0) * std::pow(1.0f - cos_o, 5.0f);
+            const float share = look.multiple_scattering;
+            const auto bounded = [&](const math::vec3& lobe, const math::vec3& attenuation)
+            {
+                CHECK(lobe.x <= attenuation.x * margin + 1e-4f);
+                CHECK(lobe.y <= attenuation.y * margin + 1e-4f);
+                CHECK(lobe.z <= attenuation.z * margin + 1e-4f);
+            };
+            const math::vec3 c = look.color;
+            const math::vec3 through = c * ((1.0f - fresnel) * (1.0f - fresnel));
+            const math::vec3 inside = c * c * ((1.0f - fresnel) * (1.0f - fresnel) * fresnel);
+            const math::vec3 left{std::max(1.0f - fresnel - through.x - inside.x, 0.0f),
+                                  std::max(1.0f - fresnel - through.y - inside.y, 0.0f),
+                                  std::max(1.0f - fresnel - through.z - inside.z, 0.0f)};
+            bounded(energy.r, math::vec3{fresnel, fresnel, fresnel});
+            bounded(energy.tt, through * (1.0f - share));
+            bounded(energy.trt, inside * (1.0f - share));
+            bounded(energy.multiple, (through + inside + left) * c * share);
             // And no lobe is lost: what is scattered is at most the albedo the ambient light is lit by.
-            const math::vec3 albedo = re::hair_ambient_albedo(look, math::dot(tangent, viewer));
-            CHECK(energy.total().x <= albedo.x * margin + 1e-4f);
+            const math::vec3 albedo = re::hair_ambient_albedo(look, sin_o);
+            bounded(energy.total(), albedo);
             CHECK(energy.total().x > 0.0f);
         }
     }
@@ -148,12 +176,20 @@ TEST_CASE("hair shading: white fibres scatter most of the light, dark ones absor
     const re::hair_lobes bright = integrate(white, tangent, viewer);
     const re::hair_lobes dim = integrate(dark, tangent, viewer);
     // The reflection off the cuticle does not depend on the colour; the light through the fibre does.
-    CHECK(bright.r.x == doctest::Approx(dim.r.x).epsilon(1e-4));
-    CHECK(dim.tt.x < 0.1f * bright.tt.x);
-    CHECK(bright.total().x > 0.5f);
-    CHECK(dim.total().x < 0.25f * bright.total().x);
+    for (int channel = 0; channel < 3; ++channel)
+    {
+        CAPTURE(channel);
+        const auto at = [&](const math::vec3& v) { return channel == 0 ? v.x : channel == 1 ? v.y : v.z; };
+        CHECK(at(bright.r) == doctest::Approx(at(dim.r)).epsilon(1e-4));
+        CHECK(at(dim.tt) < 0.1f * at(bright.tt));
+        CHECK(at(bright.total()) > 0.5f);
+        CHECK(at(dim.total()) < 0.25f * at(bright.total()));
+    }
     // The albedo the ambient light sees: every lobe's share for white fibres.
-    CHECK(re::hair_ambient_albedo(white, 0.0f).x == doctest::Approx(1.0f).epsilon(1e-3));
+    const math::vec3 albedo = re::hair_ambient_albedo(white, 0.0f);
+    CHECK(albedo.x == doctest::Approx(1.0f).epsilon(1e-3));
+    CHECK(albedo.y == doctest::Approx(1.0f).epsilon(1e-3));
+    CHECK(albedo.z == doctest::Approx(1.0f).epsilon(1e-3));
 }
 
 TEST_CASE("hair shading: the reflection peaks at the mirror direction about the fibre, shifted by the cuticle")
@@ -246,10 +282,6 @@ TEST_CASE("hair drawing: a card covers the share of its width the strands it sta
     // Wider strands cover more of it, up to all of it.
     CHECK(re::hair_card_coverage(strands, 2.0f) == doctest::Approx(2.0f * expected));
     CHECK(re::hair_card_coverage(strands, 1000.0f) == 1.0f);
-    // Strands without radii, or a single guide, cover their cards whole.
-    assets::strand_set bare;
-    bare.add(std::vector<math::vec3>{math::vec3{0.0f, 0.0f, 0.0f}, math::vec3{0.0f, 0.0f, 0.1f}});
-    CHECK(re::hair_card_coverage(assets::make_strand_asset(bare, 1), 1.0f) == 1.0f);
 }
 
 TEST_CASE("hair drawing: the opacity map's box holds the hair, its front toward the light")
@@ -326,8 +358,135 @@ TEST_CASE("hair drawing: the pipelines are made against their layouts; without t
     REQUIRE(stepped.drawn() == 1);
     CHECK(stepped.level(0) == re::hair_level::strands);
 
-    // A hair that is not drawn is let go.
+    // A hair that is not drawn is not gathered (its buffers' release is checked through its opacity map below).
     world.hair(handle)->enabled = false;
+    renderer.update(world, nullptr);
+    CHECK(renderer.drawn() == 0);
+}
+
+TEST_CASE("hair drawing: strands without radii are drawn at a hair's width, and one guide's cards have a width")
+{
+    assets::strand_set bare;
+    for (int s = 0; s < 4; ++s)
+    {
+        bare.add(std::vector<math::vec3>{math::vec3{0.0f, 0.03f * static_cast<float>(s), 0.0f},
+                                         math::vec3{0.0f, 0.03f * static_cast<float>(s), 0.2f}});
+    }
+    const assets::strand_asset strands = assets::make_strand_asset(bare, 1);
+    REQUIRE(strands.render.radii.empty());
+    for (const math::vec4& point : re::pack_hair_point_info(strands, false))
+    {
+        CHECK(point.x == re::hair_default_radius);
+    }
+    // One guide has no spacing of its own: its cards span the roots it stands for.
+    CHECK(re::hair_card_spacing(strands) == doctest::Approx(0.09f));
+    for (const math::vec4& point : re::pack_hair_point_info(strands, true))
+    {
+        CHECK(point.x == doctest::Approx(0.5f * re::hair_card_width * 0.09f));
+    }
+    CHECK(re::hair_card_coverage(strands, 1.0f) > 0.0f);
+    CHECK(re::hair_card_coverage(strands, 1.0f) < 1.0f);
+}
+
+TEST_CASE("hair drawing: a view draws a hair, its opacity map once a frame and its depth into each cascade")
+{
+    re::gpu::backend::null::null_device device;
+    // A device that records, so the views' and the shadow's encoders exist.
+    device.set_runs_compute(true);
+    const tests::material_layouts layouts{device};
+    re::hair_renderer renderer{device, layouts.scene_frame_layout(), 1024};
+    REQUIRE(renderer.supported());
+
+    re::render_world world;
+    re::hair_proxy proxy;
+    // Strands without radii are drawn too.
+    assets::strand_set bare;
+    for (int s = 0; s < 6; ++s)
+    {
+        bare.add(std::vector<math::vec3>{math::vec3{0.0f, 0.05f * static_cast<float>(s), 0.0f},
+                                         math::vec3{0.0f, 0.05f * static_cast<float>(s), 0.3f}});
+    }
+    proxy.strands = std::make_shared<const assets::strand_asset>(assets::make_strand_asset(bare, 3));
+    proxy.frames.assign(3, math::translate(math::vec3{3.0f, 0.0f, 0.0f}));
+    const re::hair_proxy_handle handle = world.create_hair(proxy);
+    renderer.update(world, nullptr);
+    REQUIRE(renderer.drawn() == 1);
+
+    re::camera_proxy camera;
+    camera.projection = math::perspective(1.0f, 16.0f / 9.0f, 0.1f, 100.0f);
+    re::light_proxy sun;
+    sun.direction = math::normalize(math::vec3{0.2f, 0.1f, -1.0f});
+    re::view_lights lights;
+    lights.directional.push_back(&sun);
+    lights.directional_shadow_caster = 0;
+    re::resource_store store;
+    store.publish(re::frame_resources::scene_view, re::scene_view_data{});
+    re::gpu::render_target_descriptor target{};
+    target.width = 64;
+    target.height = 64;
+    target.color.push_back({re::gpu::texture_format::rgba16_float});
+    store.publish(re::frame_resources::scene_color, re::color_target{device.create_render_target(target), {}});
+
+    re::frame_context ctx{};
+    ctx.active_camera = &camera;
+    ctx.selected_lights = &lights;
+    ctx.resources = &store;
+    ctx.viewport_width = 64;
+    ctx.viewport_height = 64;
+    ctx.frame_index = 7;
+
+    const std::size_t textures = device.texture_count();
+    REQUIRE(renderer.prepare_view(ctx));
+    // The hair's opacity map: its front depth and its layers.
+    CHECK(device.texture_count() == textures + 2);
+    auto encoder = device.create_command_encoder();
+    renderer.record_view(*encoder);
+    // A second view of the frame reads the map the first drew.
+    REQUIRE(renderer.prepare_view(ctx));
+    renderer.record_view(*encoder);
+    device.submit(std::move(encoder));
+
+    // Its depth goes into each active cascade of the directional shadow.
+    re::directional_shadow_data shadow;
+    re::gpu::texture_descriptor map{};
+    map.dimension = re::gpu::texture_dimension::d2_array;
+    map.format = re::gpu::texture_format::depth32_float;
+    map.width = 1024;
+    map.height = 1024;
+    map.array_layers = 2;
+    map.usage = re::gpu::texture_usage_default | re::gpu::texture_usage_render_attachment;
+    shadow.map = device.create_texture(map);
+    shadow.active = true;
+    shadow.cascade_count = 2;
+    shadow.light_index = 0;
+    renderer.prepare_shadow(ctx, shadow);
+    CHECK(renderer.shadow_draw_count() == 2);
+    encoder = device.create_command_encoder();
+    renderer.record_shadow(*encoder);
+    device.submit(std::move(encoder));
+    // A hair that casts none is left out of them.
+    world.hair(handle)->appearance.casts_shadows = false;
+    renderer.update(world, nullptr);
+    renderer.prepare_shadow(ctx, shadow);
+    CHECK(renderer.shadow_draw_count() == 0);
+
+    // A hair that is no longer drawn lets go of its opacity map.
+    world.hair(handle)->enabled = false;
+    renderer.update(world, nullptr);
+    CHECK(renderer.drawn() == 0);
+    CHECK(device.texture_count() == textures + 1);
+    device.destroy(shadow.map);
+}
+
+TEST_CASE("hair drawing: a hair of no guide is not drawn")
+{
+    re::gpu::backend::null::null_device device;
+    const tests::material_layouts layouts{device};
+    re::hair_renderer renderer{device, layouts.scene_frame_layout(), 1024};
+    re::render_world world;
+    re::hair_proxy proxy;
+    proxy.strands = std::make_shared<const assets::strand_asset>();
+    world.create_hair(proxy);
     renderer.update(world, nullptr);
     CHECK(renderer.drawn() == 0);
 }

@@ -14,8 +14,9 @@
 // the share of each pixel it covers, tested against that depth without
 // writing it, so a thin strand keeps its coverage under temporal AA and the
 // hair behind the hair in front stays hidden. It is lit through the hair
-// shading model (include/hair_shading.hlsli) by the view's ambient,
-// directional and clustered local lights, the shadowing directional light
+// shading model (include/hair_shading.hlsli) by the view's ambient and
+// directional lights and its clustered point and spot lights, each through
+// its shadow as the lit materials take it, the shadowing directional light
 // dimmed by the hair in front of the fragment through the deep opacity map
 // and by the other casters through the cascades, looked up where its light
 // enters the hair. HAIR_PASS 1 draws its depth alone, into a shadow cascade
@@ -280,7 +281,9 @@ float hair_opacity(float3 world, out float behind)
 
     float3 world = input.world;
     float3 T = normalize(input.tangent);
-    float3 V = normalize(u_frame.cameraPosition.xyz - world);
+    // Toward the eye, or along the view in an orthographic one, as the vertex stage faces the ribbons.
+    float3 V = u_hair.counts.z > 0.5 ? normalize(u_frame.viewMatrix[2].xyz)
+                                     : normalize(u_frame.cameraPosition.xyz - world);
     int shadowing = int(u_hair.light.w);
 
     float behind;
@@ -297,11 +300,11 @@ float hair_opacity(float3 world, out float behind)
             // The other casters' shadow where the light enters the hair, which the hair's own depth in the
             // cascades does not darken; the hair's own through the opacity map.
             float3 entry = world + u_hair.light.xyz * behind;
-            light *= directional_shadow(entry, i, L, L) * transmittance;
+            light *= directional_shadow(entry, i, L, L) * directional_shadow_transmittance(entry, i) * transmittance;
         }
         else
         {
-            light *= directional_shadow(world, i, L, L);
+            light *= directional_shadow(world, i, L, L) * directional_shadow_transmittance(world, i);
         }
         color += hair_scattering(hair, T, V, L) * light;
     }
@@ -320,9 +323,14 @@ float hair_opacity(float3 world, out float behind)
         float3 toLight = local.position.xyz - world;
         float dist = length(toLight);
         float3 L = toLight / max(dist, 1e-4);
-        float attenuation =
-            index < points ? point_attenuation(local, L, dist) : spot_attenuation(local, L, dist);
-        color += hair_scattering(hair, T, V, L) * local_light_color(local, L, index >= points) * attenuation;
+        bool spot = index >= points;
+        float attenuation = spot ? spot_attenuation(local, L, dist) : point_attenuation(local, L, dist);
+        if (attenuation <= 0.0)
+        {
+            continue;
+        }
+        float shadow = spot ? spot_shadow(world, index - points, L, L) : point_shadow(world, index, L, L);
+        color += hair_scattering(hair, T, V, L) * local_light_color(local, L, spot) * (attenuation * shadow);
     }
     return float4(color, coverage);
 }

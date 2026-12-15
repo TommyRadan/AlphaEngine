@@ -37,8 +37,8 @@ namespace rendering_engine
         float width_scale{1.0f};
 
         /**
-         * @brief The error its cards draw its strands with, in the strands' units; 0 takes the spacing of its
-         *        guides' roots (hair_lod.hpp). A smaller error turns it to cards nearer the camera.
+         * @brief The error its cards draw its strands with, in the strands' units; 0 takes the spacing its
+         *        cards are drawn at (hair_card_spacing). A smaller error turns it to cards nearer the camera.
          */
         float card_error{0.0f};
 

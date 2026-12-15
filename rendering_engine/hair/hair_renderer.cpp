@@ -73,9 +73,14 @@ namespace rendering_engine
                              math::length(math::vec3{frame.m[8], frame.m[9], frame.m[10]})});
         }
 
-        gpu::buffer make_storage(gpu::device& device, std::size_t size, const void* data, const char* name)
+        gpu::buffer make_storage(gpu::device& device,
+                                 std::size_t size,
+                                 const void* data,
+                                 const char* name,
+                                 gpu::buffer_usage_hint hint = gpu::buffer_usage_hint::static_data)
         {
             gpu::buffer_descriptor descriptor{};
+            descriptor.hint = hint;
             // A storage binding needs bytes behind it; what a buffer starts with is padded out to them.
             descriptor.size = std::max<std::size_t>(size, 16);
             descriptor.usage = gpu::buffer_usage_storage | gpu::buffer_usage_copy_dst;
@@ -105,10 +110,42 @@ namespace rendering_engine
         }
     } // namespace
 
-    std::vector<math::vec4> pack_hair_point_info(const assets::strand_asset& strands, bool cards)
+    float hair_card_spacing(const assets::strand_asset& strands)
+    {
+        const float spacing = hair_guide_spacing(strands);
+        if (spacing > 0.0f)
+        {
+            return spacing;
+        }
+        // Fewer than two guides: the spread of the roots they stand for.
+        const assets::strand_set& render = strands.render;
+        float spread = 0.0f;
+        if (render.count() > 1)
+        {
+            const float big = std::numeric_limits<float>::max();
+            math::vec3 low{big, big, big};
+            math::vec3 high{-big, -big, -big};
+            for (std::size_t s = 0; s < render.count(); ++s)
+            {
+                const math::vec3& root = render.points[render.offsets[s]];
+                low = math::vec3{std::min(low.x, root.x), std::min(low.y, root.y), std::min(low.z, root.z)};
+                high = math::vec3{std::max(high.x, root.x), std::max(high.y, root.y), std::max(high.z, root.z)};
+            }
+            spread = math::length(high - low);
+        }
+        return std::max(spread, hair_min_card_spacing);
+    }
+
+    float hair_point_radius(const assets::strand_set& set, std::size_t point) noexcept
+    {
+        const float radius = point < set.radii.size() ? set.radii[point] : 0.0f;
+        return radius > 0.0f ? radius : hair_default_radius;
+    }
+
+    std::vector<math::vec4> pack_hair_point_info(const assets::strand_asset& strands, bool cards, float spacing)
     {
         const assets::strand_set& set = cards ? strands.guides : strands.render;
-        const float card_half_width = 0.5f * hair_card_width * hair_guide_spacing(strands);
+        const float card_half_width = 0.5f * hair_card_width * (spacing > 0.0f ? spacing : hair_card_spacing(strands));
         std::vector<math::vec4> info;
         info.reserve(set.points.size());
         for (std::size_t s = 0; s < set.count(); ++s)
@@ -119,19 +156,21 @@ namespace rendering_engine
             for (std::size_t k = 0; k < count; ++k)
             {
                 const float t = count > 1 ? static_cast<float>(k) / static_cast<float>(count - 1) : 0.0f;
-                const float radius =
-                    cards ? card_half_width : (first + k < set.radii.size() ? set.radii[first + k] : 0.0f);
+                const float radius = cards ? card_half_width : hair_point_radius(set, first + k);
                 info.push_back({radius, t, k + 1 == count ? 1.0f : 0.0f, hash});
             }
         }
         return info;
     }
 
-    float hair_card_coverage(const assets::strand_asset& strands, float width_scale)
+    float hair_card_coverage(const assets::strand_asset& strands, float width_scale, float spacing)
     {
-        const float spacing = hair_guide_spacing(strands);
         const std::size_t guides = strands.guides.count();
-        if (!(spacing > 0.0f) || guides == 0 || strands.render.radii.empty())
+        if (spacing <= 0.0f)
+        {
+            spacing = hair_card_spacing(strands);
+        }
+        if (guides == 0)
         {
             return 1.0f;
         }
@@ -139,11 +178,11 @@ namespace rendering_engine
         for (std::size_t s = 0; s < strands.render.count(); ++s)
         {
             const std::size_t first = strands.render.offsets[s];
-            const std::size_t last = std::min<std::size_t>(strands.render.offsets[s + 1], strands.render.radii.size());
+            const std::size_t last = strands.render.offsets[s + 1];
             double sum = 0.0;
             for (std::size_t p = first; p < last; ++p)
             {
-                sum += strands.render.radii[p];
+                sum += hair_point_radius(strands.render, p);
             }
             width += last > first ? 2.0 * sum / static_cast<double>(last - first) : 0.0;
         }
@@ -200,7 +239,7 @@ namespace rendering_engine
         std::array<gpu::buffer, 2> bound_points{};
         std::array<gpu::bind_group, 2> groups{};
         std::array<std::uint32_t, 2> point_counts{};
-        float guide_spacing{0.0f};
+        float card_spacing{0.0f};
         float card_coverage{1.0f};
         // The width scale @ref card_coverage was worked out for.
         float coverage_scale{-1.0f};
@@ -213,6 +252,8 @@ namespace rendering_engine
         gpu::render_target opacity_target{};
         gpu::bind_group front_group{};
         gpu::bind_group opacity_group{};
+        // One more than the frame index its opacity map was last drawn in.
+        std::uint64_t opacity_frame{0};
         bool failed{false};
         bool seen{false};
     };
@@ -226,7 +267,9 @@ namespace rendering_engine
         std::uint32_t scene_offset{0};
         std::uint32_t front_offset{0};
         std::uint32_t opacity_offset{0};
+        // Whether the scene draw reads the opacity map, and whether this view draws it.
         bool opacity_map{false};
+        bool draws_opacity{false};
     };
 
     hair_renderer::hair_renderer(gpu::device& device,
@@ -340,6 +383,10 @@ namespace rendering_engine
         }
         m_supported = m_scene_pipeline.valid() && m_scene_depth_pipeline.valid() && m_depth_pipeline.valid() &&
                       m_opacity_pipeline.valid();
+        if (!m_supported)
+        {
+            LOG_WRN("hair: the hair's pipelines could not be made; no hair is drawn");
+        }
     }
 
     hair_renderer::~hair_renderer()
@@ -392,15 +439,18 @@ namespace rendering_engine
         release_instance(state);
         state.strands = proxy.strands;
         const assets::strand_asset& strands = *proxy.strands;
-        const std::vector<math::vec4> strand_info = pack_hair_point_info(strands, false);
-        const std::vector<math::vec4> guide_info = pack_hair_point_info(strands, true);
+        state.card_spacing = hair_card_spacing(strands);
+        const std::vector<math::vec4> strand_info = pack_hair_point_info(strands, false, state.card_spacing);
+        const std::vector<math::vec4> guide_info = pack_hair_point_info(strands, true, state.card_spacing);
         state.strand_info =
             make_storage(*m_device, strand_info.size() * sizeof(math::vec4), strand_info.data(), "hair strand info");
         state.guide_info =
             make_storage(*m_device, guide_info.size() * sizeof(math::vec4), guide_info.data(), "hair guide info");
-        state.rest_guides =
-            make_storage(*m_device, strands.guides.points.size() * sizeof(math::vec4), nullptr, "hair rest guides");
-        state.guide_spacing = hair_guide_spacing(strands);
+        state.rest_guides = make_storage(*m_device,
+                                         strands.guides.points.size() * sizeof(math::vec4),
+                                         nullptr,
+                                         "hair rest guides",
+                                         gpu::buffer_usage_hint::dynamic_data);
         state.coverage_scale = -1.0f;
         return state.strand_info.valid() && state.guide_info.valid() && state.rest_guides.valid();
     }
@@ -537,10 +587,11 @@ namespace rendering_engine
             if (state.coverage_scale != proxy->appearance.width_scale)
             {
                 state.coverage_scale = proxy->appearance.width_scale;
-                state.card_coverage = hair_card_coverage(*proxy->strands, state.coverage_scale);
+                state.card_coverage = hair_card_coverage(*proxy->strands, state.coverage_scale, state.card_spacing);
             }
             const assets::strand_set& guides = proxy->strands->guides;
-            if (state.failed || proxy->frames.size() < guides.count())
+            // A hair of no guide has no frame to place it by, and draws nothing.
+            if (state.failed || guides.count() == 0 || proxy->frames.size() < guides.count())
             {
                 continue;
             }
@@ -618,10 +669,9 @@ namespace rendering_engine
         return index < m_frame.size() ? m_frame[index]->level : hair_level::strands;
     }
 
-    void hair_renderer::record_shadow(gpu::command_encoder& encoder,
-                                      const frame_context& ctx,
-                                      const directional_shadow_data& shadow)
+    void hair_renderer::prepare_shadow(const frame_context& ctx, const directional_shadow_data& shadow)
     {
+        m_shadow_draws.clear();
         if (!m_supported || m_frame.empty() || !shadow.active || !shadow.map.valid() || shadow.cascade_count <= 0 ||
             shadow.light_index < 0 || ctx.selected_lights == nullptr ||
             static_cast<std::size_t>(shadow.light_index) >= ctx.selected_lights->directional.size())
@@ -653,8 +703,7 @@ namespace rendering_engine
 
         for (int cascade = 0; cascade < shadow.cascade_count; ++cascade)
         {
-            const gpu::render_target target = m_shadow_targets[static_cast<std::size_t>(cascade)];
-            if (!target.valid())
+            if (!m_shadow_targets[static_cast<std::size_t>(cascade)].valid())
             {
                 continue;
             }
@@ -662,8 +711,6 @@ namespace rendering_engine
             const float pixels_per_unit =
                 0.5f * static_cast<float>(m_shadow_resolution) *
                 math::length(math::vec3{view_projection.m[0], view_projection.m[4], view_projection.m[8]});
-            bool open = false;
-            std::unique_ptr<gpu::render_pass_encoder> pass;
             for (instance* state : m_frame)
             {
                 if (!state->proxy->appearance.casts_shadows)
@@ -687,28 +734,43 @@ namespace rendering_engine
                                0.0f};
                 draw.counts = {static_cast<float>(points), 0.0f, 1.0f, 0.0f};
                 draw.cards = {state->card_coverage, 0.0f, 0.0f, 0.0f};
-                const std::uint32_t offset = gpu::upload(device, &draw, sizeof(draw)).dynamic_offset();
-                if (!open)
+                const gpu::upload_allocation uploaded = gpu::upload(device, &draw, sizeof(draw));
+                if (!uploaded.valid())
                 {
-                    gpu::render_pass_descriptor descriptor{};
-                    descriptor.target = target;
-                    descriptor.use_depth = true;
-                    descriptor.depth.load = gpu::load_op::load;
-                    pass = encoder.begin_render_pass(descriptor);
-                    open = pass != nullptr;
-                    if (!open)
-                    {
-                        break;
-                    }
-                    pass->set_pipeline(m_depth_pipeline);
+                    continue;
                 }
-                pass->set_bind_group(0, group, {&offset, 1});
-                pass->draw((points - 1) * 6);
+                m_shadow_draws.push_back(
+                    {static_cast<std::uint32_t>(cascade), group, uploaded.dynamic_offset(), (points - 1) * 6});
             }
-            if (open)
+        }
+    }
+
+    void hair_renderer::record_shadow(gpu::command_encoder& encoder)
+    {
+        for (std::size_t first = 0; first < m_shadow_draws.size();)
+        {
+            const std::uint32_t cascade = m_shadow_draws[first].cascade;
+            std::size_t end = first;
+            while (end < m_shadow_draws.size() && m_shadow_draws[end].cascade == cascade)
             {
+                ++end;
+            }
+            gpu::render_pass_descriptor descriptor{};
+            descriptor.target = m_shadow_targets[cascade];
+            descriptor.use_depth = true;
+            descriptor.depth.load = gpu::load_op::load;
+            auto pass = encoder.begin_render_pass(descriptor);
+            if (pass != nullptr)
+            {
+                pass->set_pipeline(m_depth_pipeline);
+                for (std::size_t i = first; i < end; ++i)
+                {
+                    pass->set_bind_group(0, m_shadow_draws[i].group, {&m_shadow_draws[i].offset, 1});
+                    pass->draw(m_shadow_draws[i].vertices);
+                }
                 pass->end();
             }
+            first = end;
         }
     }
 
@@ -747,7 +809,7 @@ namespace rendering_engine
             const hair_proxy& proxy = *state->proxy;
             const float scale = frame_scale(proxy.frames.front());
             const float card_error =
-                (proxy.appearance.card_error > 0.0f ? proxy.appearance.card_error : state->guide_spacing) * scale;
+                (proxy.appearance.card_error > 0.0f ? proxy.appearance.card_error : state->card_spacing) * scale;
             state->level = state->points[0].valid() ? select_hair_level(state->bounds, card_error, lod, state->level)
                                                     : hair_level::cards;
             view_draw draw;
@@ -776,6 +838,12 @@ namespace rendering_engine
 
             draw.opacity_map =
                 light_index >= 0 && state->bounds.min.x <= state->bounds.max.x && make_opacity_map(*state);
+            // The map depends on the light and the hair alone: the frame's first view draws it, the rest read it.
+            draw.draws_opacity = draw.opacity_map && state->opacity_frame != ctx.frame_index + 1;
+            if (draw.draws_opacity)
+            {
+                state->opacity_frame = ctx.frame_index + 1;
+            }
             if (draw.opacity_map)
             {
                 float depth_range = 0.0f;
@@ -814,7 +882,7 @@ namespace rendering_engine
         }
         for (const view_draw& draw : m_view)
         {
-            if (!draw.opacity_map)
+            if (!draw.draws_opacity)
             {
                 continue;
             }

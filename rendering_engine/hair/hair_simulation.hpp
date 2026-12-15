@@ -146,6 +146,17 @@ namespace rendering_engine
                                     const hair_guide_state& state,
                                     std::span<core::math::vec3> out);
 
+    /**
+     * @brief Writes every guide point of @p guides in render space into @p out (one per guide point): each as its
+     *        guide's last step left it, carried from the guide's frame at that step into its current frame in
+     *        @p frames, so between steps the guides, which the cards are drawn over, ride with their roots.
+     *        A state that does not hold the guides places them at rest.
+     */
+    ALPHA_API void carry_hair_guides(const assets::strand_set& guides,
+                                     std::span<const core::math::mat4> frames,
+                                     const hair_guide_state& state,
+                                     std::span<core::math::vec3> out);
+
     /** @brief The parameters the hair kernels read, std140. */
     struct gpu_hair_params
     {
