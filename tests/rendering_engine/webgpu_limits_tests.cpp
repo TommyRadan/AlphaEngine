@@ -20,8 +20,9 @@ namespace
 
 TEST_CASE("webgpu limits: the desktop tier raises WebGPU's defaults and lowers none")
 {
-    CHECK(webgpu_desktop_stage_limits.covers(webgpu_default_stage_limits));
-    CHECK_FALSE(webgpu_default_stage_limits.covers(webgpu_desktop_stage_limits));
+    // Clamped to WebGPU's defaults the tier gives the defaults, so it holds each of them.
+    CHECK(clamp_to_adapter(webgpu_desktop_stage_limits, webgpu_default_stage_limits) == webgpu_default_stage_limits);
+    CHECK(webgpu_desktop_stage_limits != webgpu_default_stage_limits);
     CHECK(webgpu_desktop_stage_limits.sampled_textures > webgpu_default_stage_limits.sampled_textures);
     CHECK(webgpu_desktop_stage_limits.storage_buffers > webgpu_default_stage_limits.storage_buffers);
 }

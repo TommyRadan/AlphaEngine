@@ -277,9 +277,10 @@ namespace rendering_engine
         void record_morphs(gpu::command_encoder& encoder);
 
         /**
-         * @brief Records the dispatches that write the wireframe edges the
-         *        frame's draws ask for (@ref wireframe_edges) into
-         *        @p encoder: the renderer calls it beside @ref record_morphs.
+         * @brief Records the dispatches that write the wireframe edges of
+         *        the runs the frame's draws asked for first (@ref wireframe_edges)
+         *        into @p encoder, which draws read from the next frame on: the
+         *        renderer calls it beside @ref record_morphs.
          */
         void record_wireframe_edges(gpu::device& device, gpu::command_encoder& encoder);
 
