@@ -211,7 +211,9 @@ namespace runtime
      *   is loaded but beyond every radius, or activated but beyond every
      *   activation reach, its HLOD is read and parsed ahead and left ready;
      *   the update that unloads or disables the cell instantiates it (a cell
-     *   whose HLOD is still on its way waits), and the update a cell is
+     *   whose HLOD is still on its way waits, but for one evicted for
+     *   another cell or whose read the HLOD limit holds back, which unloads
+     *   without it), and the update a cell is
      *   activated unloads its HLOD, so the distance never shows a hole and
      *   the two never draw together past that update. HLODs count toward
      *   their own limit, the world's @c max_loaded_hlods, rather than the
@@ -232,7 +234,8 @@ namespace runtime
      * is read before the cell runs, and otherwise opens into the level
      * below, as a node that failed to load does (it is not read again until
      * the world loads again); under a level 1 node that opened, every cell
-     * not activated needs its own HLOD, read whatever its distance. A node
+     * needs its own HLOD, read whatever its distance (an activated one once
+     * it leaves its activation reach). A node
      * that stands for its region is read, then an opened one whose region
      * what lies under it cannot yet stand for (a stand-in until it can),
      * the nearest first, counted against @c max_loaded_hlods with the

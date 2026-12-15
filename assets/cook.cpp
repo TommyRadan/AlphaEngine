@@ -2042,6 +2042,9 @@ namespace assets
                             {
                                 std::vector<cell_hlod> read;
                                 read.reserve(children.size());
+                                // A child left out may read back next time (a file a scanner held), so a node built
+                                // without one is not stored under the key of them all.
+                                bool left_out = false;
                                 for (const hlod_written* child : children)
                                 {
                                     // The children's files hold the same model name a cell's or node's are written
@@ -2054,6 +2057,7 @@ namespace assets
                                     }
                                     else
                                     {
+                                        left_out = true;
                                         LOG_WRN("cook: %s: an HLOD under %s does not read back; it is left out of it",
                                                 label.c_str(),
                                                 what.c_str());
@@ -2068,7 +2072,7 @@ namespace assets
                                 std::optional<cell_hlod> parent = build_parent_hlod(pointers);
                                 files = parent ? encode_hlod(std::move(*parent), model, node_key, source_root)
                                                : hlod_files{};
-                                if (cache != nullptr)
+                                if (cache != nullptr && !left_out)
                                 {
                                     cache->put(node_cache_key, pack_hlod_files(*files));
                                 }

@@ -1907,4 +1907,11 @@ TEST_CASE("cook: a coarser HLOD level is taken from the cache while what it cove
     CHECK(moved.hlods_reused == 3 + 1);
     CHECK(files_under(scratch.path() / "moved") != files_under(scratch.path() / "first"));
     CHECK(cook("moved_again").hlods_reused == 7);
+
+    // Moved back, every level is the one cooked first, taken whole from the cache.
+    write_cell(0, 0.0);
+    const assets::cook_report back = cook("back");
+    CHECK(back.hlods == 7);
+    CHECK(back.hlods_reused == 7);
+    CHECK(files_under(scratch.path() / "back") == files_under(scratch.path() / "first"));
 }
