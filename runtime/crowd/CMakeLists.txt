@@ -10,6 +10,8 @@ target_sources(alpha_world PRIVATE
     display_bands.hpp
     flow_field.cpp
     flow_field.hpp
+    gaits.cpp
+    gaits.hpp
     lane_network.cpp
     lane_network.hpp
 )

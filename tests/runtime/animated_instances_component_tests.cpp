@@ -281,8 +281,49 @@ TEST_CASE("animated instances component: each instance's clip time advances by i
     CHECK_FALSE(crowd.play_instance(looping, 5));
     CHECK_FALSE(crowd.set_instance_speed(9, 1.0f));
 
+    // A removed instance's place goes to the last.
+    REQUIRE(crowd.remove_instance(fast));
+    CHECK(crowd.instance_count() == 2);
+    CHECK(crowd.instance_time(fast) == doctest::Approx(0.75f));
+    CHECK_FALSE(crowd.remove_instance(2));
+
     crowd.clear_instances();
     CHECK(crowd.instance_count() == 0);
+}
+
+TEST_CASE("animated instances component: removing an instance hands its character back, and the instance moved into "
+          "its place keeps its own")
+{
+    scene_fixture fixture;
+    runtime::node& owner = fixture.scene.create_node(core::string_id{"crowd"});
+    runtime::animated_instances_component* added = owner.add_component(runtime::animated_instances_component{});
+    REQUIRE(added != nullptr);
+    runtime::animated_instances_component& crowd = *added;
+    crowd.near_count = 1;
+    crowd.near_distance = 5.0f;
+    crowd.set_sources(bake(), model(), "strip");
+    const std::size_t sway = crowd.find_clip("sway");
+    const std::size_t far = crowd.add_instance(at(30.0f, 0.0f), sway);
+    const std::size_t near = crowd.add_instance(at(0.0f, 0.0f), sway, 1.0f, 0.4f);
+    const math::vec3 viewer{-1.0f, 0.0f, 0.0f};
+    crowd.update_hand_offs(owner, viewer);
+    fixture.scene.apply_deferred();
+    crowd.update_hand_offs(owner, viewer);
+    REQUIRE(crowd.is_handed(near));
+    runtime::node* character = crowd.character(near);
+    REQUIRE(character != nullptr);
+
+    REQUIRE(crowd.remove_instance(far));
+    CHECK(crowd.instance_count() == 1);
+    CHECK(crowd.is_handed(0));
+    CHECK(crowd.character(0) == character);
+    CHECK(crowd.instance_placement(0).translation.x == doctest::Approx(0.0f));
+
+    // Its character goes back to the pool, hidden for the next hand-off.
+    REQUIRE(crowd.remove_instance(0));
+    CHECK(crowd.instance_count() == 0);
+    CHECK_FALSE(character->is_active());
+    CHECK_FALSE(crowd.remove_instance(0));
 }
 
 TEST_CASE("animated instances component: the nearest instance goes to a full animator and back without a pop")

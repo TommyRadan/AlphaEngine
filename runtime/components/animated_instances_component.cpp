@@ -285,6 +285,11 @@ namespace runtime
         return m_state->texture.get();
     }
 
+    bool animated_instances_component::can_draw() const noexcept
+    {
+        return m_state->texture != nullptr && m_state->model != nullptr && !m_state->draws_failed;
+    }
+
     std::size_t animated_instances_component::find_clip(std::string_view name) const noexcept
     {
         if (m_state->texture == nullptr)
@@ -324,6 +329,28 @@ namespace runtime
         }
         m_state->instances.clear();
         mark_changed();
+    }
+
+    bool animated_instances_component::remove_instance(std::size_t index)
+    {
+        state& s = *m_state;
+        if (index >= s.instances.size())
+        {
+            return false;
+        }
+        take_back(index);
+        if (index + 1 != s.instances.size())
+        {
+            s.instances[index] = s.instances.back();
+            // A handed instance moved into the place keeps its character.
+            if (const std::optional<std::size_t> slot = s.instances[index].slot; slot.has_value())
+            {
+                s.slots[*slot].instance = index;
+            }
+        }
+        s.instances.pop_back();
+        mark_changed();
+        return true;
     }
 
     std::size_t animated_instances_component::instance_count() const noexcept

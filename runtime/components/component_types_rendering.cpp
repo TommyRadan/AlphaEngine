@@ -88,7 +88,9 @@
  *   distances and margin, the meshes' offset from the feet, the impostor
  *   card's size, the most agents a band
  *   draws, the near and mid meshes as asset references and the near, mid
- *   and impostor materials as @c "standard" descriptions (drawn instanced).
+ *   and impostor materials as @c "standard" descriptions (drawn instanced),
+ *   and the model and animation texture the near band animates as asset
+ *   references, its gaits as text and its cross-fade.
  * - @c "foliage": the layer's description (a @c .foliage.json) and its
  *   plants (a @c .foliage; empty for plants its rules scatter) as asset
  *   references, and the wind's direction, strength and frequency. The
@@ -2583,7 +2585,13 @@ namespace
                 [](component& c, std::shared_ptr<rendering_engine::material> material)
                 { c.set_impostor_material(std::move(material)); },
                 describe,
-                resolve_crowd_display_material);
+                resolve_crowd_display_material)
+            .field("near_model", &component::near_model)
+            .asset("model")
+            .field("near_animation", &component::near_animation)
+            .asset("animation_texture")
+            .field("near_gaits", &component::near_gaits)
+            .field("near_fade", &component::near_fade);
     }
 
     void register_foliage(runtime::type_registry& registry)
