@@ -36,10 +36,11 @@
  * grid that holds it; a tile is loaded while its region's cells all are),
  * the portals where the mesh crosses from one region into another, each
  * with the two regions and a point of the mesh on the crossing, and the
- * links between two portals of the same region, each with the region the
- * path between them runs through and its length over the whole mesh. A
- * file with one is of version 3 and holds it after the tiles: a @c u32
- * count and each cell's name, a @c u32 count and each region as a @c u32
+ * links between two portals of the same region, each with that region and
+ * the length of the path between them over its tiles alone (two portals
+ * between the same two regions have a link through each region a path
+ * within it joins them through). A file with one is of version 3 and holds
+ * it after the tiles: a @c u32 count and each cell's name, a @c u32 count and each region as a @c u32
  * count of cell indices and the indices, a @c u32 count and each portal as
  * its two region indices (@c u32) and its point (three @c f32, relative to
  * the mesh's origin as the tiles are), a @c u32 count and each link as its

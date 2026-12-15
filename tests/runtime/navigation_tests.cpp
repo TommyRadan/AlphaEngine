@@ -1553,6 +1553,107 @@ TEST_CASE("navigation: a bake made with a cell out holds that cell's tiles as ab
     CHECK(fixture.navigation.plan_path(math::dvec3{-15.0, -5.0, 0.0}, math::dvec3{10.0, -5.0, 0.0}).complete);
 }
 
+TEST_CASE("navigation: a bake joins two portals between the same two regions through each region a path within it "
+          "takes")
+{
+    const auto bake_links = [](bool split_west)
+    {
+        // Two cells 20 m wide and 60 m deep, each with its ground, so the
+        // border between them holds several portals.
+        navigation_fixture fixture;
+        std::vector<runtime::navigation::streamed_cell> cells;
+        for (const double min_x : {-20.0, 0.0})
+        {
+            runtime::scene& made =
+                fixture.scenes.load(core::string_id{min_x < 0.0 ? "west" : "east"}, runtime::load_mode::additive);
+            runtime::node& ground = made.create_node(core::string_id{"ground"});
+            ground.transform.set_position(math::dvec3{min_x + 10.0, 0.0, -0.5});
+            ground.add_component(runtime::collider_component::box(math::vec3{10.0f, 30.0f, 0.5f}));
+            if (split_west && min_x < 0.0)
+            {
+                // A wall across the west cell up to the border, so its north
+                // and south halves meet only through the east cell.
+                runtime::node& wall = made.create_node(core::string_id{"wall"});
+                wall.transform.set_position(math::dvec3{-10.0, 0.0, 1.0});
+                wall.add_component(runtime::collider_component::box(math::vec3{10.0f, 0.25f, 1.0f}));
+            }
+            runtime::navigation::streamed_cell cell;
+            cell.name = min_x < 0.0 ? "west" : "east";
+            cell.min = math::dvec3{min_x, -30.0, -1.0};
+            cell.max = math::dvec3{min_x + 20.0, 30.0, 4.0};
+            cell.loaded = true;
+            cell.scenes = {&made};
+            cells.push_back(cell);
+        }
+        fixture.navigation.set_cell_provider([cells] { return cells; });
+        fixture.build();
+        std::optional<assets::navmesh::baked_mesh> made = fixture.navigation.bake();
+        REQUIRE(made.has_value());
+        return made->graph;
+    };
+    const auto region_of = [](const assets::navmesh::coarse_graph& graph, std::uint32_t cell)
+    {
+        return static_cast<std::uint32_t>(
+            std::find(graph.regions.begin(), graph.regions.end(), std::vector<std::uint32_t>{cell}) -
+            graph.regions.begin());
+    };
+    // The pairs of portals on the border, one north of the middle and one south.
+    const auto across = [&](const assets::navmesh::coarse_graph& graph)
+    {
+        const std::uint32_t west = region_of(graph, 0);
+        const std::uint32_t east = region_of(graph, 1);
+        const auto on_border = [&](const assets::navmesh::coarse_portal& portal)
+        {
+            return std::min(portal.from, portal.to) == std::min(west, east) &&
+                   std::max(portal.from, portal.to) == std::max(west, east);
+        };
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> pairs;
+        for (std::uint32_t i = 0; i < graph.portals.size(); ++i)
+        {
+            for (std::uint32_t j = 0; j < graph.portals.size(); ++j)
+            {
+                if (on_border(graph.portals[i]) && on_border(graph.portals[j]) && graph.portals[i].point.y > 1.0f &&
+                    graph.portals[j].point.y < -1.0f)
+                {
+                    pairs.emplace_back(i, j);
+                }
+            }
+        }
+        return pairs;
+    };
+    const auto linked_through =
+        [](const assets::navmesh::coarse_graph& graph, std::uint32_t a, std::uint32_t b, std::uint32_t region)
+    {
+        return std::any_of(graph.links.begin(),
+                           graph.links.end(),
+                           [&](const assets::navmesh::coarse_link& link) {
+                               return link.region == region &&
+                                      ((link.from == a && link.to == b) || (link.from == b && link.to == a));
+                           });
+    };
+
+    // Ground along the whole border on both sides: each pair is joined
+    // through either cell, so either one loaded lets a route walk on.
+    const assets::navmesh::coarse_graph open = bake_links(false);
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>> open_pairs = across(open);
+    REQUIRE_FALSE(open_pairs.empty());
+    for (const auto& [north, south] : open_pairs)
+    {
+        CHECK(linked_through(open, north, south, region_of(open, 0)));
+        CHECK(linked_through(open, north, south, region_of(open, 1)));
+    }
+
+    // The west cell split by a wall: the pairs are joined through the east alone.
+    const assets::navmesh::coarse_graph split = bake_links(true);
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>> split_pairs = across(split);
+    REQUIRE_FALSE(split_pairs.empty());
+    for (const auto& [north, south] : split_pairs)
+    {
+        CHECK_FALSE(linked_through(split, north, south, region_of(split, 0)));
+        CHECK(linked_through(split, north, south, region_of(split, 1)));
+    }
+}
+
 TEST_CASE("navigation: a coarse link is walked through the region it runs through, not the lower one its portals share")
 {
     // Two portals between the same two regions, west and east: one by the
