@@ -1853,6 +1853,41 @@ TEST_CASE("world streaming: a cell whose HLOD the HLOD limit holds back unloads 
     CHECK(fixture.world().stats().hlods <= 1);
 }
 
+TEST_CASE("world streaming: a cell activated beyond its loading reach and the margin unloads, then draws its HLOD")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    // Cells run out to 60 m but load out to the source's 40 m alone, and their HLODs draw out to 100 m.
+    assets::world_layout layout = cooked_row_layout(directory);
+    layout.grids = {{.name = "main", .cell_size = 10.0f, .activation_range = 60.0f}};
+    layout.streaming.hlod_distance = 100.0f;
+    fixture.world().load_world(std::move(layout));
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 40.0f);
+    fixture.settle();
+    CHECK(fixture.state(0) == cell_state::activated);
+    // Its HLOD, read as the cell loaded, is dropped once it runs.
+    for (int frame = 0; frame < 2000 && fixture.world().cells()[0].hlod != cell_state::unloaded; ++frame)
+    {
+        fixture.frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(fixture.world().cells()[0].hlod == cell_state::unloaded);
+
+    // 50 m from c0: past its loading reach and the margin, within its activation reach. stream_hlods does not read
+    // the HLOD of a cell it sees as staying activated, so the cell does not wait for one: it unloads, and its HLOD
+    // then draws in its place.
+    fixture.move_to(core::math::vec3{-50.0f, 5.0f, 5.0f});
+    wait_for(fixture, 0, cell_state::unloaded);
+    for (int frame = 0; frame < 2000 && !hlod_shown(fixture, 0); ++frame)
+    {
+        fixture.frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    CHECK(hlod_shown(fixture, 0));
+}
+
 TEST_CASE("world streaming: a source with no node streams cells as a node does, and stops when removed")
 {
     tests::temporary_directory directory;

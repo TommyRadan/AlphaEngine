@@ -225,9 +225,9 @@ struct runtime::world_streamer::state
     // Per cell, whether neither its grid nor any source gives an activation range, so that it runs whenever it is
     // loaded, as every cell of a world without activation ranges does.
     std::vector<bool> activates_on_load;
-    // Per cell, whether the last update wanted its HLOD read, the cell needing it, and could not start that read for
-    // the world's HLOD limit, so a cell leaving does not wait for it.
-    std::vector<bool> hlod_blocked;
+    // Per cell, whether it waited an update to unload for its HLOD, not yet read, so that it waits no longer: by
+    // then stream_hlods has started that read, or will not.
+    std::vector<bool> hlod_waited;
     core::string_id persistent_scene;
     std::vector<cell_status> statuses;
     std::vector<cell_work> work;
@@ -463,7 +463,7 @@ struct runtime::world_streamer::state
         grids.clear();
         grid_cells.clear();
         activates_on_load.clear();
-        hlod_blocked.clear();
+        hlod_waited.clear();
         statuses.clear();
         work.clear();
         for (node_work& node : nodes)
@@ -1110,10 +1110,22 @@ struct runtime::world_streamer::state
         // The unloads, within the grid's budget after the first. A cell that will draw its HLOD swaps to it in the
         // same update: its HLOD, read and parsed while the cell was beyond reach (stream_hlods), is instantiated as
         // the cell goes, so the distance never shows a hole. While that HLOD is being read or parsed the cell waits
-        // to unload, and while it is not yet read the cell unloading by distance waits too, for stream_hlods asks
-        // for it by the same test, unless the last update could not start that read for the HLOD limit. A cell
-        // evicted for another never waits for a read not started: stream_hlods does not ask for the HLOD of a cell
-        // within reach, so it unloads without one, as it does at the HLOD limit.
+        // to unload. While it is not yet read, a cell unloading by distance waits one update, which gives
+        // stream_hlods the chance to start the read (it asks for it when it will draw the HLOD as the cell goes);
+        // if it has not started by the next, at the HLOD limit or with an activation reach past the loading reach
+        // and the margin, the cell unloads without it, a hole until it is read. A cell evicted for another never
+        // waits for a read not started: stream_hlods does not ask for the HLOD of a cell within reach.
+        if (hlod_waited.size() != statuses.size())
+        {
+            hlod_waited.assign(statuses.size(), false);
+        }
+        for (const std::size_t index : members)
+        {
+            if (std::find(unloads.begin(), unloads.end(), index) == unloads.end())
+            {
+                hlod_waited[index] = false;
+            }
+        }
         std::size_t done = 0;
         for (const std::size_t index : unloads)
         {
@@ -1125,13 +1137,14 @@ struct runtime::world_streamer::state
             const bool draws_hlod =
                 has_hlod(index) && (nearest[index] <= settings.hlod_distance + settings.unload_margin ||
                                     cell_needs[index] == cell_need::needed);
-            const bool read_coming = hlod == cell_state::unloaded &&
-                                     !(index < hlod_blocked.size() && hlod_blocked[index]) &&
+            const bool read_coming = hlod == cell_state::unloaded && !hlod_waited[index] &&
                                      std::find(evicted.begin(), evicted.end(), index) == evicted.end();
             if (draws_hlod && (read_coming || hlod == cell_state::reading || hlod == cell_state::parsing))
             {
+                hlod_waited[index] = hlod_waited[index] || read_coming;
                 continue;
             }
+            hlod_waited[index] = false;
             unload_cell(index);
             if (draws_hlod && hlod == cell_state::ready)
             {
@@ -1186,7 +1199,6 @@ struct runtime::world_streamer::state
         std::vector<entry> wanted;
         std::vector<entry> evictable;
         std::uint32_t active = 0;
-        hlod_blocked.assign(layout->cells.size(), false);
         for (std::size_t index = 0; index < layout->cells.size(); ++index)
         {
             if (!has_hlod(index))
@@ -1275,20 +1287,12 @@ struct runtime::world_streamer::state
                          [](const entry& a, const entry& b)
                          { return a.rank != b.rank ? a.rank < b.rank : a.distance > b.distance; });
         std::size_t victim = 0;
-        for (std::size_t next = 0; next < wanted.size(); ++next)
+        for (const entry& want : wanted)
         {
-            const entry& want = wanted[next];
             if (active >= settings.max_loaded_hlods)
             {
                 if (victim == evictable.size() || (!want.needed && evictable[victim].rank > 0))
                 {
-                    for (; next < wanted.size(); ++next)
-                    {
-                        if (!wanted[next].node)
-                        {
-                            hlod_blocked[wanted[next].index] = true;
-                        }
-                    }
                     break;
                 }
                 const entry& evicted = evictable[victim++];

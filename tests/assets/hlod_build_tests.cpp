@@ -8,9 +8,13 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -1059,6 +1063,83 @@ TEST_CASE("hlod build: a level-1 HLOD covers its children, its texels baked from
         CHECK((x < 0.0f ? baked.b : baked.r) <= 5);
     }
     CHECK_FALSE(assets::build_parent_hlod({}).has_value());
+}
+
+namespace
+{
+    // A shared store that holds nothing and runs @p on_first_miss the first time the cook asks it for an entry: on
+    // the first local miss, between the cook taking a file's digest and building from it.
+    class miss_hook final : public assets::derived_data_remote
+    {
+    public:
+        explicit miss_hook(std::function<void()> on_first_miss) : m_on_first_miss{std::move(on_first_miss)} {}
+
+        std::optional<std::vector<std::byte>> get(std::string_view /*key*/) override
+        {
+            if (m_on_first_miss)
+            {
+                std::exchange(m_on_first_miss, {})();
+            }
+            return std::nullopt;
+        }
+
+        bool put(std::string_view /*key*/, std::span<const std::byte> /*entry*/) override
+        {
+            return true;
+        }
+
+        std::string describe() const override
+        {
+            return "miss hook";
+        }
+
+    private:
+        std::function<void()> m_on_first_miss;
+    };
+
+    // A prefab of one box in @p rgb, for the world's first cell.
+    std::string coloured_prefab(const char* rgb)
+    {
+        std::string text = prefab_text();
+        text.replace(text.find("[1, 0, 0, 1]"), std::string_view{"[1, 0, 0, 1]"}.size(), rgb);
+        return text;
+    }
+} // namespace
+
+TEST_CASE("hlod cook: a node over a cell whose prefab changed while the world cooked is not kept for later cooks")
+{
+    tests::temporary_directory source;
+    write_two_cell_world(source);
+    source.write_file("content/prefabs/crate.prefab.json", coloured_prefab("[1, 0, 0, 1]"));
+    source.write_file("content/world/a.scene.json", scene(R"({"id": 1, "name": "crate", "parent": null,
+        "active": true, "transform": {"position": [2, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+        "prefab": "prefabs/crate.prefab.json"})"));
+    source.write_file("content/world/row.world.json", R"({"format": "alphaengine.world", "version": 2,
+        "streaming": {"hlod_distance": 100, "hlod_levels": [400]},
+        "grids": [{"name": "main", "cell_size": 10}], "cells": [
+        {"name": "a", "scene": "world/a.scene.json", "bounds": {"min": [0, -2, -2], "max": [10, 2, 2]}},
+        {"name": "b", "scene": "world/b.scene.json", "bounds": {"min": [10, -2, -2], "max": [20, 2, 2]}}]})");
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+    CHECK(cook_world_through(source, scratch.path() / "first", cache).hlods == 3);
+
+    // The prefab turns blue, and turns green again as the cook builds the first cell: that cell's HLOD is built
+    // from a file other than the one it was keyed on, so neither it nor the node over it is kept.
+    source.write_file("content/prefabs/crate.prefab.json", coloured_prefab("[0, 0, 1, 1]"));
+    miss_hook hook{[&source]
+                   { source.write_file("content/prefabs/crate.prefab.json", coloured_prefab("[0, 1, 0, 1]")); }};
+    cache.set_remote(&hook);
+    const assets::cook_report changing = cook_world_through(source, scratch.path() / "changing", cache);
+    cache.set_remote(nullptr);
+    CHECK(changing.hlods == 3);
+    CHECK(changing.hlods_reused == 1);
+
+    // Green and settled: the cell is built again, to the bytes the last cook wrote, and so is the node over it,
+    // which the cache does not hold under those children's files.
+    const assets::cook_report settled = cook_world_through(source, scratch.path() / "settled", cache);
+    CHECK(settled.hlods == 3);
+    CHECK(settled.hlods_reused == 1);
+    CHECK(cook_world_through(source, scratch.path() / "again", cache).hlods_reused == 3);
 }
 
 TEST_CASE("hlod cook: a coarser level's node is taken from the cache while the HLODs it covers are unchanged")
