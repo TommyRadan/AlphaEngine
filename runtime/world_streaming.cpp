@@ -689,19 +689,18 @@ struct runtime::world_streamer::state
                     "distance; no coarser level is drawn");
             layout->streaming.hlod_levels.clear();
         }
-        const std::size_t valid_nodes = static_cast<std::size_t>(
-            std::count_if(layout->hlod_nodes.begin(),
-                          layout->hlod_nodes.end(),
-                          [this](const assets::world_hlod_node& node)
-                          { return node.level >= 1 && node.level <= layout->streaming.hlod_levels.size(); }));
-        if (valid_nodes != layout->hlod_nodes.size())
+        // A node of no level the world has, or naming no HLOD scene, which would stand for its cells with nothing.
+        const auto unusable = [this](const assets::world_hlod_node& node)
+        { return node.level < 1 || node.level > layout->streaming.hlod_levels.size() || node.hlod.empty(); };
+        const std::size_t invalid_nodes =
+            static_cast<std::size_t>(std::count_if(layout->hlod_nodes.begin(), layout->hlod_nodes.end(), unusable));
+        if (invalid_nodes > 0)
         {
-            LOG_ERR("world: %zu HLOD nodes are of no level from 1 to the world's %zu; they are left out",
-                    layout->hlod_nodes.size() - valid_nodes,
-                    layout->streaming.hlod_levels.size());
-            std::erase_if(layout->hlod_nodes,
-                          [this](const assets::world_hlod_node& node)
-                          { return node.level < 1 || node.level > layout->streaming.hlod_levels.size(); });
+            LOG_ERR(
+                "world: %zu HLOD nodes are of no level from 1 to the world's %zu or name no HLOD; they are left out",
+                invalid_nodes,
+                layout->streaming.hlod_levels.size());
+            std::erase_if(layout->hlod_nodes, unusable);
         }
         std::unordered_map<std::string, std::size_t> cell_index;
         for (std::size_t index = 0; index < layout->cells.size(); ++index)
@@ -965,6 +964,9 @@ struct runtime::world_streamer::state
             statuses[index].priority = priority.value_or(0);
         }
 
+        // The plan before the grids stream, so a cell's unload waits for the HLOD the coarser levels ask of it now,
+        // and again after, for what their unloads and loads changed.
+        plan_nodes(sources);
         for (std::size_t grid = 0; grid < grids.size(); ++grid)
         {
             stream_grid(grid, nearest);
@@ -1114,7 +1116,8 @@ struct runtime::world_streamer::state
             const bool draws_hlod =
                 has_hlod(index) && (nearest[index] <= settings.hlod_distance + settings.unload_margin ||
                                     cell_needs[index] == cell_need::needed);
-            if (draws_hlod && (hlod == cell_state::reading || hlod == cell_state::parsing))
+            if (draws_hlod &&
+                (hlod == cell_state::unloaded || hlod == cell_state::reading || hlod == cell_state::parsing))
             {
                 continue;
             }
@@ -1186,7 +1189,15 @@ struct runtime::world_streamer::state
             // it that will be disabled rather than unloaded, and a loaded cell, disabled, need their HLOD wherever
             // they are. A cell under a node that opened needs its HLOD wherever it is, and one under a node not yet
             // ready keeps it.
-            const bool leaving = cell_drawn && !activates_on_load[index] && statuses[index].activation_gap > 0.0f;
+            // An activated cell beyond reach that will draw its HLOD once it goes: one that will be disabled, or one
+            // activated as it loads, in its unload band, within the HLOD distance and the margin or under a level 1
+            // node that opened.
+            const bool will_draw_hlod = activates_on_load[index]
+                                            ? statuses[index].gap > 0.0f &&
+                                                  (nearest[index] <= settings.hlod_distance + settings.unload_margin ||
+                                                   cell_needs[index] == cell_need::needed)
+                                            : statuses[index].activation_gap > 0.0f;
+            const bool leaving = cell_drawn && will_draw_hlod;
             const cell_need need = leaving || statuses[index].state == cell_state::loaded ? cell_need::needed
                                    : cell_drawn                                           ? cell_need::none
                                                                                           : cell_needs[index];
@@ -1583,10 +1594,11 @@ struct runtime::world_streamer::state
     // level's distance of the nearest source, by the margin more (read ahead before it draws, and kept once drawn,
     // held or on its way in, so it does not flicker), is planned. A node stands for its region (chosen) while the
     // nearest source is beyond its near distance (by the margin less once drawn or on its way in) and no cell under it
-    // is activated or about to be (within a source's activation reach and the margin), and otherwise opens into the
-    // level below, as a node that failed to load does; under a level 1 node that opened, every cell not activated needs
-    // its HLOD, wherever it is, so the region is always drawn by something. Under a chosen node that is not yet loaded
-    // what is there stays (kept) until it is; under one that is, nothing is asked.
+    // is activated or about to be (within a source's activation reach and the margin),
+    // and otherwise opens into the level below, as a node that failed to load does; under a level 1 node that opened,
+    // every cell needs its HLOD, wherever it is (an activated one once it leaves), so the region is always drawn by
+    // something. Under a chosen node that is not yet loaded what is there stays (kept) until it is; under one that is,
+    // nothing is asked. It runs before the grids stream and again after.
     void plan_nodes(const std::vector<source>& sources)
     {
         std::fill(cell_needs.begin(), cell_needs.end(), cell_need::none);
@@ -1644,7 +1656,8 @@ struct runtime::world_streamer::state
         {
             for (const std::size_t cell : node.cells)
             {
-                if (statuses[cell].state != cell_state::activated && has_hlod(cell))
+                // An activated cell draws itself; it needs its HLOD once it leaves (stream_hlods reads it ahead).
+                if (has_hlod(cell))
                 {
                     cell_needs[cell] = cell_need::needed;
                 }

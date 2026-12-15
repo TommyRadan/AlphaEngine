@@ -2441,9 +2441,15 @@ namespace
     std::uint32_t hlods_held(streaming_fixture& fixture)
     {
         std::uint32_t count = 0;
+        // The cells on their way in, which the pending count holds with the nodes on theirs.
+        std::uint32_t cells_pending = 0;
         for (const runtime::cell_status& status : fixture.world().cells())
         {
             count += status.hlod == cell_state::unloaded || status.hlod == cell_state::failed ? 0U : 1U;
+            cells_pending += status.state == cell_state::reading || status.state == cell_state::parsing ||
+                                     status.state == cell_state::ready
+                                 ? 1U
+                                 : 0U;
         }
         const std::vector<assets::world_hlod_node>& nodes = fixture.world().layout()->hlod_nodes;
         for (std::size_t index = 0; index < nodes.size(); ++index)
@@ -2451,7 +2457,9 @@ namespace
             const std::string name = "world:hlod" + std::to_string(nodes[index].level) + ":" + std::to_string(index);
             count += fixture.engine.scenes->find(core::string_id{name}) != nullptr ? 1U : 0U;
         }
-        return count;
+        // The nodes read, parsed or ready, whose scenes do not exist yet.
+        REQUIRE(fixture.world().stats().pending >= cells_pending);
+        return count + fixture.world().stats().pending - cells_pending;
     }
 } // namespace
 
@@ -2555,6 +2563,29 @@ TEST_CASE("world streaming: an activation reach past the HLOD distance opens the
     // Cells load within 20 m and activate within 14 m, past the cells' 12 m HLOD distance, which is where the level
     // 1 nodes give way.
     source->get_component<runtime::streaming_source_component>()->activation_radius = 14.0f;
+    fixture.move_to(core::math::vec3{80.0f, 5.0f, 5.0f}, 20.0f);
+    fixture.world().load_world(two_level_row_layout(directory));
+    settle_quietly(fixture);
+    for (int x = 80; x >= -30; --x)
+    {
+        fixture.move_to(core::math::vec3{static_cast<float>(x), 5.0f, 5.0f});
+        settle_checking(fixture, static_cast<float>(x));
+    }
+    for (int x = -30; x <= 80; ++x)
+    {
+        fixture.move_to(core::math::vec3{static_cast<float>(x), 5.0f, 5.0f});
+        settle_checking(fixture, static_cast<float>(x));
+    }
+}
+
+TEST_CASE("world streaming: a cell activated as it loads, past the HLOD distance, unloads under a node with no hole")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    // Cells load, and with no activation radius activate, within 20 m: past the cells' 12 m HLOD distance and its
+    // 8 m margin, so a cell leaving under an opened node has no HLOD of its own from the distance alone.
     fixture.move_to(core::math::vec3{80.0f, 5.0f, 5.0f}, 20.0f);
     fixture.world().load_world(two_level_row_layout(directory));
     settle_quietly(fixture);
@@ -2704,9 +2735,11 @@ TEST_CASE("world streaming: a layout in memory with levels out of order or nodes
         streaming_fixture fixture;
         core::default_vfs().mount_directory(directory.path(), {}, false);
         assets::world_layout layout = two_level_row_layout(directory);
-        // A node of a third level the world has not.
+        // A node of a third level the world has not, and one of the first level that names no HLOD.
         layout.hlod_nodes.push_back(layout.hlod_nodes.back());
         layout.hlod_nodes.back().level = 3;
+        layout.hlod_nodes.push_back(layout.hlod_nodes.front());
+        layout.hlod_nodes.back().hlod.clear();
         // 40 m from the row, where the top node stands for it.
         fixture.move_to(core::math::vec3{80.0f, 5.0f, 5.0f});
         fixture.world().load_world(std::move(layout));

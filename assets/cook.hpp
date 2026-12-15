@@ -285,9 +285,10 @@ namespace assets
          */
         std::size_t hlods{0};
         /**
-         * @brief Of @ref hlods, those whose cell's scene and every file its
-         *        build read were as a cook before found them, so their files
-         *        came from @ref cook_options::cache unbuilt.
+         * @brief Of @ref hlods, those whose files came from
+         *        @ref cook_options::cache unbuilt: a cell's whose scene and
+         *        every file its build read were as a cook before found them,
+         *        and a node's whose children's files were.
          */
         std::size_t hlods_reused{0};
         /** @brief Baked lightmaps checked and shipped. */

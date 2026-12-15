@@ -918,7 +918,7 @@ namespace assets
                 // and the HLOD files' packing; the cooked model format and the tool are keyed besides.
                 {"hlod", 3},
                 {"hlod_inputs", 1},
-                {"hlod_node", 1},
+                {"hlod_node", 2},
             };
             for (const versioned& entry : versions)
             {
@@ -949,6 +949,18 @@ namespace assets
             std::size_t hlods{0};
             std::size_t hlods_reused{0};
             std::size_t partitioned_cells{0};
+        };
+
+        // Where an HLOD's files were written, for the level above, which reads them back (read_hlod_written) as it is
+        // built, so no level's files are held in memory while the next is built: its cooked model's and textures'
+        // paths, the colour it draws with without textures, and the digest of its files, which keys the level above
+        // in the derived data cache.
+        struct hlod_written
+        {
+            std::filesystem::path model;
+            std::vector<std::filesystem::path> textures;
+            core::math::vec4 color{1.0f};
+            std::string digest;
         };
 
         // A file an HLOD's build read, as its cell's scene or a file that scene reaches names it: a glTF model
@@ -1067,6 +1079,25 @@ namespace assets
             if (!colored || (!files.textures.empty() && files.textures.size() != 3))
             {
                 return std::nullopt;
+            }
+            return files;
+        }
+
+        // The files @p where names, read back as they were written; nullopt when one cannot be read.
+        std::optional<hlod_files> read_hlod_written(const hlod_written& where)
+        {
+            hlod_files files;
+            files.color = where.color;
+            if (!core::os::read_file(where.model, files.model))
+            {
+                return std::nullopt;
+            }
+            for (const std::filesystem::path& texture : where.textures)
+            {
+                if (!core::os::read_file(texture, files.textures.emplace_back()))
+                {
+                    return std::nullopt;
+                }
             }
             return files;
         }
@@ -1599,7 +1630,8 @@ namespace assets
             // (as @p what), when it cannot be written.
             const auto write_hlod = [&](const std::string& key,
                                         const std::string& what,
-                                        const hlod_files& files) -> std::optional<std::string>
+                                        const hlod_files& files,
+                                        hlod_written* where) -> std::optional<std::string>
             {
                 // The HLOD's model has no source file: it is named for a source path no file holds,
                 // <world>.hlod/<guid>.glb, which only the manifest knows, mapping it to the cooked model written
@@ -1628,6 +1660,14 @@ namespace assets
                 {
                     LOG_ERR("cook: %s: the HLOD of %s could not be written", label.c_str(), what.c_str());
                     return std::nullopt;
+                }
+                if (where != nullptr)
+                {
+                    const std::vector<std::byte> packed = pack_hlod_files(files);
+                    core::sha256 hasher;
+                    hasher.update(packed.data(), packed.size());
+                    *where = hlod_written{
+                        .model = written.back(), .color = files.color, .digest = core::sha256::to_hex(hasher.finish())};
                 }
 
                 // Its baked textures, named like its model for source paths no file holds, <name>.<kind>.png,
@@ -1666,6 +1706,10 @@ namespace assets
                             return std::nullopt;
                         }
                         written.push_back(output_root / core::os::utf8_path(texture.cooked));
+                        if (where != nullptr)
+                        {
+                            where->textures.push_back(written.back());
+                        }
                         if (encoded.empty() || !write_bytes(written.back(), encoded.data(), encoded.size()))
                         {
                             LOG_ERR("cook: %s: the HLOD texture %s of %s could not be written",
@@ -1714,7 +1758,7 @@ namespace assets
 
             // Each cell's HLOD files, by its index, kept for the coarser levels built from them when the world has
             // any.
-            std::map<std::size_t, hlod_files> built;
+            std::map<std::size_t, hlod_written> built;
 
             for (world_cell& cell : layout->cells)
             {
@@ -1867,16 +1911,18 @@ namespace assets
                     ++cooked.hlods_reused;
                 }
 
+                const bool leveled = !layout->streaming.hlod_levels.empty();
+                hlod_written where;
                 const std::optional<std::string> written_scene =
-                    write_hlod(cell.name, "cell '" + cell.name + "'", *files);
+                    write_hlod(cell.name, "cell '" + cell.name + "'", *files, leveled ? &where : nullptr);
                 if (!written_scene)
                 {
                     return give_up();
                 }
                 cell.hlod = *written_scene;
-                if (!layout->streaming.hlod_levels.empty())
+                if (leveled)
                 {
-                    built.emplace(static_cast<std::size_t>(&cell - layout->cells.data()), std::move(*files));
+                    built.emplace(static_cast<std::size_t>(&cell - layout->cells.data()), std::move(where));
                 }
             }
 
@@ -1895,7 +1941,7 @@ namespace assets
                     std::vector<std::string> cells;
                     core::math::dvec3 min{};
                     core::math::dvec3 max{};
-                    std::vector<const hlod_files*> files;
+                    std::vector<const hlod_written*> files;
                 };
                 for (std::size_t which_grid = 0; which_grid < grids.size(); ++which_grid)
                 {
@@ -1933,7 +1979,7 @@ namespace assets
                                                        std::max(square.max.z, cell.max.z)};
                     }
                     // The files of the level just built, which the next is built from; the level before them goes.
-                    std::vector<std::unique_ptr<hlod_files>> kept;
+                    std::vector<std::unique_ptr<hlod_written>> kept;
                     for (std::size_t level = 1; level <= layout->streaming.hlod_levels.size() && !below.empty();
                          ++level)
                     {
@@ -1945,13 +1991,13 @@ namespace assets
                             squares[{floor_half(key.first), floor_half(key.second)}].push_back(&entry);
                         }
                         std::map<std::pair<std::int64_t, std::int64_t>, level_entry> above;
-                        std::vector<std::unique_ptr<hlod_files>> made_here;
+                        std::vector<std::unique_ptr<hlod_written>> made_here;
                         for (const auto& [key, entries] : squares)
                         {
                             level_entry made;
                             made.min = entries.front()->min;
                             made.max = entries.front()->max;
-                            std::vector<const hlod_files*> children;
+                            std::vector<const hlod_written*> children;
                             for (const level_entry* entry : entries)
                             {
                                 children.insert(children.end(), entry->files.begin(), entry->files.end());
@@ -1973,6 +2019,7 @@ namespace assets
                             // builds it.
                             std::string node_cache_key;
                             std::optional<hlod_files> files;
+                            bool node_reused = false;
                             if (cache != nullptr)
                             {
                                 derived_data_key cache_key{"hlod_node", processor_version("hlod_node")};
@@ -1980,30 +2027,28 @@ namespace assets
                                 cache_key.add("node", node_key);
                                 cache_key.add("tool", cook_identity());
                                 cache_key.add("cooked_model_version", std::to_string(cooked_model_version));
-                                for (const hlod_files* child : children)
+                                for (const hlod_written* child : children)
                                 {
-                                    const std::vector<std::byte> packed = pack_hlod_files(*child);
-                                    cache_key.add("child", std::span<const std::byte>{packed});
+                                    cache_key.add("child", child->digest);
                                 }
                                 node_cache_key = cache_key.finish();
                                 if (const std::optional<std::vector<std::byte>> held = cache->get(node_cache_key))
                                 {
                                     files = unpack_hlod_files(*held);
-                                    if (files.has_value())
-                                    {
-                                        ++cooked.hlods_reused;
-                                    }
                                 }
                             }
+                            node_reused = files.has_value();
                             if (!files.has_value())
                             {
                                 std::vector<cell_hlod> read;
                                 read.reserve(children.size());
-                                for (const hlod_files* child : children)
+                                for (const hlod_written* child : children)
                                 {
                                     // The children's files hold the same model name a cell's or node's are written
                                     // under; any name reads them back.
-                                    if (std::optional<cell_hlod> back = decode_hlod(*child, model))
+                                    const std::optional<hlod_files> child_files = read_hlod_written(*child);
+                                    if (std::optional<cell_hlod> back =
+                                            child_files ? decode_hlod(*child_files, model) : std::nullopt)
                                     {
                                         read.push_back(std::move(*back));
                                     }
@@ -2032,12 +2077,18 @@ namespace assets
                             {
                                 continue;
                             }
-                            const std::optional<std::string> scene_file = write_hlod(node_key, what, *files);
+                            if (node_reused)
+                            {
+                                ++cooked.hlods_reused;
+                            }
+                            auto where = std::make_unique<hlod_written>();
+                            const std::optional<std::string> scene_file =
+                                write_hlod(node_key, what, *files, where.get());
                             if (!scene_file)
                             {
                                 return give_up();
                             }
-                            made_here.push_back(std::make_unique<hlod_files>(std::move(*files)));
+                            made_here.push_back(std::move(where));
                             made.files = {made_here.back().get()};
                             layout->hlod_nodes.push_back(world_hlod_node{.level = static_cast<std::uint32_t>(level),
                                                                          .grid = grid.name,
