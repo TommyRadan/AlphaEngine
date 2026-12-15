@@ -687,7 +687,8 @@
  *   @c cancel_listen() and @c reset_bindings() (drops the player's rebinds,
  *   back to the bindings every player shares); @c save_bindings() writes
  *   every player's rebinds where the engine reads them back at start
- *   (@c runtime::input_bindings_file; false when it cannot); and
+ *   (@c runtime::input_bindings_file; false when it cannot), the rebinds
+ *   read from there whose action is not bound yet among them; and
  *   @c simulate, input pressed by the script as a
  *   player presses it (core/input_simulation.hpp), queued on the event bus
  *   and taken in the next frame's input stage by the actions, the device
@@ -1005,14 +1006,19 @@
  *   states, its @c widget, its @c parent and its @c children),
  *   @c by_widget, @c by_id, @c roots, @c focus_order, @c focused and
  *   @c revision.
- * - @c settings — the engine's settings by key, @c "<section>.<field>" as
- *   the settings file nests them (@c "graphics.render_scale"):
+ * - @c settings — the engine's settings an options screen offers by key,
+ *   @c "<section>.<field>" as the settings file nests them
+ *   (@c "graphics.render_scale"), in the sections @c audio, @c graphics,
+ *   @c localization, @c post, @c shadows, @c ui and @c window alone (the
+ *   rest, the diagnostics' files, the scripts' own limits, the content root
+ *   and the network key among them, stay out of a script's reach):
  *   @c get(key) (a boolean, a number or a string; an error for an unknown
- *   key), @c set(key, value) (held to the field's type and range as a
- *   settings file's value is; false, logged, when refused) and
- *   @c save(section) (writes the fields of the section @c set changed into
- *   the user's settings file, keeping the rest of it, which the next start
- *   reads; false when there is none). A change reaches what reads the
+ *   key or one of another section), @c set(key, value) (held to the field's
+ *   type and range as a settings file's value is; false, logged, when
+ *   refused) and @c save(section) (writes the fields of the section @c set
+ *   changed into the user's settings file, keeping the rest of it and
+ *   replacing it in one step, which the next start reads; false when there
+ *   is none or it does not read). A change reaches what reads the
  *   settings as it runs; what reads them as it starts (the renderer's
  *   scale, the window's size, the audio's buses: @c audio.save_settings
  *   saves those) takes it at the next start.

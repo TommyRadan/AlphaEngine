@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
@@ -1246,11 +1247,16 @@ namespace core
             return;
         }
         player_data& data = m_players[static_cast<std::size_t>(player)];
+        // A name rebound but never bound has no shared bindings to go back to, and goes.
         for (const core::string_id id : data.rebound_actions)
         {
             if (const auto found = m_default_actions.find(id); found != m_default_actions.end())
             {
                 data.actions[id] = found->second;
+            }
+            else
+            {
+                data.actions.erase(id);
             }
         }
         for (const core::string_id id : data.rebound_axes)
@@ -1258,6 +1264,10 @@ namespace core
             if (const auto found = m_default_axes.find(id); found != m_default_axes.end())
             {
                 data.axes[id] = found->second;
+            }
+            else
+            {
+                data.axes.erase(id);
             }
         }
         data.rebound_actions.clear();
@@ -1700,16 +1710,49 @@ namespace core
         return true;
     }
 
+    namespace
+    {
+        // A saved binding read from the file and not applied yet, written back as it was read.
+        nlohmann::json pending_binding_json(const std::string& token,
+                                            const std::optional<float>& threshold,
+                                            const std::optional<float>& dead_zone,
+                                            const std::optional<float>& scale)
+        {
+            if (!threshold && !dead_zone && !scale)
+            {
+                return token;
+            }
+            nlohmann::json entry = nlohmann::json::object({{"binding", token}});
+            if (threshold)
+            {
+                entry["threshold"] = *threshold;
+            }
+            if (dead_zone)
+            {
+                entry["dead_zone"] = *dead_zone;
+            }
+            if (scale)
+            {
+                entry["scale"] = *scale;
+            }
+            return entry;
+        }
+    } // namespace
+
     bool input::save_user_bindings(const std::filesystem::path& path) const
     {
-        nlohmann::json players = nlohmann::json::object();
+        // Each player's rebinds by name: the ones in effect, then those read from the file whose action or axis
+        // is not bound yet (a level's, bound when it loads), so a save keeps them.
+        std::map<int, std::pair<nlohmann::json, nlohmann::json>> by_player;
         std::size_t entries = 0;
 
         for (std::size_t player = 0; player < m_players.size(); ++player)
         {
             const player_data& data = m_players[player];
+            auto& [actions, axes] = by_player[static_cast<int>(player)];
+            actions = nlohmann::json::object();
+            axes = nlohmann::json::object();
 
-            nlohmann::json actions = nlohmann::json::object();
             for (const core::string_id& name : data.rebound_actions)
             {
                 const auto it = data.actions.find(name);
@@ -1732,7 +1775,6 @@ namespace core
                 }
             }
 
-            nlohmann::json axes = nlohmann::json::object();
             for (const core::string_id& name : data.rebound_axes)
             {
                 const auto it = data.axes.find(name);
@@ -1754,7 +1796,53 @@ namespace core
                     ++entries;
                 }
             }
+        }
 
+        for (const auto& [player, pending] : m_pending_user_bindings)
+        {
+            auto& [actions, axes] = by_player[player];
+            if (actions.is_null())
+            {
+                actions = nlohmann::json::object();
+                axes = nlohmann::json::object();
+            }
+            const bool registered = valid_player(player);
+            for (const auto& [name, list] : pending.actions)
+            {
+                if (actions.contains(name) ||
+                    (registered && m_players[static_cast<std::size_t>(player)].actions.count(core::string_id{name})))
+                {
+                    continue;
+                }
+                nlohmann::json tokens = nlohmann::json::array();
+                for (const pending_binding& entry : list)
+                {
+                    tokens.push_back(pending_binding_json(entry.token, entry.threshold, entry.dead_zone, entry.scale));
+                }
+                actions[name] = std::move(tokens);
+                ++entries;
+            }
+            for (const auto& [name, list] : pending.axes)
+            {
+                if (axes.contains(name) ||
+                    (registered && m_players[static_cast<std::size_t>(player)].axes.count(core::string_id{name})))
+                {
+                    continue;
+                }
+                nlohmann::json tokens = nlohmann::json::array();
+                for (const pending_binding& entry : list)
+                {
+                    tokens.push_back(pending_binding_json(entry.token, entry.threshold, entry.dead_zone, entry.scale));
+                }
+                axes[name] = std::move(tokens);
+                ++entries;
+            }
+        }
+
+        nlohmann::json players = nlohmann::json::object();
+        for (auto& [player, lists] : by_player)
+        {
+            auto& [actions, axes] = lists;
             if (actions.empty() && axes.empty())
             {
                 continue;
@@ -1777,7 +1865,7 @@ namespace core
         std::error_code error_code;
         std::filesystem::create_directories(path.parent_path(), error_code);
 
-        if (!os::write_file(path, text.data(), text.size()))
+        if (!os::replace_file(path, text.data(), text.size()))
         {
             LOG_WRN("input: could not write user bindings to %s", os::path_to_utf8(path).c_str());
             return false;

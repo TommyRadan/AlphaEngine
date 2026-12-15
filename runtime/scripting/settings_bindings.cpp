@@ -12,6 +12,7 @@
 
 #include <runtime/scripting/lua_state.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -19,6 +20,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 
 #include <nlohmann/json.hpp>
 
@@ -32,6 +34,35 @@
 namespace
 {
     using runtime::scripting::raise;
+
+    // The sections a script reaches: what a game's options screen offers a player. The rest (the diagnostics' files
+    // and frame limit, the scripts' own limits, the content root, the network key, ...) stay out of the sandbox's
+    // reach, read or written.
+    constexpr std::array<std::string_view, 7> k_script_sections{
+        "audio", "graphics", "localization", "post", "shadows", "ui", "window"};
+
+    bool script_section(std::string_view section)
+    {
+        for (const std::string_view name : k_script_sections)
+        {
+            if (name == section)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    std::string script_sections()
+    {
+        std::string names;
+        for (const std::string_view name : k_script_sections)
+        {
+            names += names.empty() ? "" : ", ";
+            names += name;
+        }
+        return names;
+    }
 
     // A registry over the engine's own settings, and the keys a script set, by section, which a save writes.
     struct settings_api
@@ -95,21 +126,27 @@ void runtime::scripting::bind_settings(script_host::state& host)
     runtime::register_engine_settings(api->registry, *api->settings);
 
     sol::table table = host.lua.create_named_table("settings");
-    table["get"] = [api](const std::string& key, sol::this_state state)
+    // The key's value, an error unless it names a field of a section scripts reach.
+    const auto reach = [api](const char* call, const std::string& key)
     {
-        const std::optional<nlohmann::json> value = api->registry.value(key);
+        const std::size_t dot = key.find('.');
+        if (dot == std::string::npos || !script_section(std::string_view{key}.substr(0, dot)))
+        {
+            raise(std::string{"settings."} + call + ": '" + key + "' is in no section scripts reach (" +
+                  script_sections() + ")");
+        }
+        std::optional<nlohmann::json> value = api->registry.value(key);
         if (!value)
         {
-            raise("settings.get: '" + key + "' names no setting; a key is \"<section>.<field>\"");
+            raise(std::string{"settings."} + call + ": '" + key + "' names no setting; a key is \"<section>.<field>\"");
         }
-        return to_lua(sol::state_view{state}, *value);
+        return *value;
     };
-    table["set"] = [api](const std::string& key, const sol::object& value)
+    table["get"] = [reach](const std::string& key, sol::this_state state)
+    { return to_lua(sol::state_view{state}, reach("get", key)); };
+    table["set"] = [api, reach](const std::string& key, const sol::object& value)
     {
-        if (!api->registry.value(key))
-        {
-            raise("settings.set: '" + key + "' names no setting; a key is \"<section>.<field>\"");
-        }
+        reach("set", key);
         if (!api->registry.set_value(key, from_lua(key, value)))
         {
             return false;
@@ -120,6 +157,10 @@ void runtime::scripting::bind_settings(script_host::state& host)
     };
     table["save"] = [api](const std::string& section)
     {
+        if (!script_section(section))
+        {
+            raise("settings.save: '" + section + "' is no section scripts reach (" + script_sections() + ")");
+        }
         const auto found = api->changed.find(section);
         if (found == api->changed.end() || found->second.empty())
         {

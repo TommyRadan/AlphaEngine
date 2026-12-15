@@ -1563,36 +1563,70 @@ TEST_CASE("lua: a script reads, sets and saves the engine's settings, and resets
     fixture.engine.settings->settings_file = directory.path() / "settings.json";
     fixture.engine.input->init(*fixture.engine.events, core::input_settings{});
     runtime::lua_behavior* options = fixture.attach("options", "options.lua", R"(
-local options = { properties = { scale = 0, refused = false, unknown = "", saved = false, untouched = false, prompt = "" } }
+local options = { properties = { scale = 0, detail = 0, refused = false, unknown = "", hidden = "", saved = false,
+                                 untouched = false, rebound = "", reset = "", listening = false } }
+local function problem_of(fn, ...)
+    local ok, problem = pcall(fn, ...)
+    return ok and "" or tostring(problem)
+end
 function options:on_start()
-    self.scale = settings.get("graphics.render_scale")
     assert(settings.set("graphics.render_scale", 0.75))
     assert(settings.set("graphics.lod_error_pixels", 2))
+    self.scale = settings.get("graphics.render_scale")
+    self.detail = settings.get("graphics.lod_error_pixels")
     self.refused = settings.set("graphics.render_scale", "large")
-    local ok, problem = pcall(settings.get, "graphics.no_such_field")
-    self.unknown = ok and "" or tostring(problem)
+    self.unknown = problem_of(settings.get, "graphics.no_such_field")
+    -- What an options screen does not offer is out of reach, read or written.
+    self.hidden = problem_of(settings.get, "networking.key") .. "|"
+        .. problem_of(settings.set, "diagnostics.frame_limit", 1) .. "|"
+        .. problem_of(settings.set, "scripting.instruction_budget", 1000000000) .. "|"
+        .. problem_of(settings.save, "diagnostics") .. "|"
+        .. problem_of(settings.save, "no_such_section")
     self.untouched = settings.save("window")
     self.saved = settings.save("graphics")
     input.bind_action("jump", { "key:space" })
-    local player = input.player(0)
-    player:listen("jump", false)
-    player:cancel_listen()
-    player:reset_bindings()
-    self.prompt = input.prompt("jump")
+    input.player(0):listen("jump", false)
+    self.listening = input.player(0):listening()
+end
+function options:on_update(dt)
+    if self.rebound == "" and not input.player(0):listening() then
+        self.rebound = input.prompt("jump")
+        input.player(0):reset_bindings()
+        self.reset = input.prompt("jump")
+    end
 end
 return options
 )");
     REQUIRE(options != nullptr);
     fixture.frame();
     CHECK_FALSE(options->has_failed());
-    CHECK(number(*options, "scale") == doctest::Approx(0.0));
+    CHECK(flag(*options, "listening"));
+    // The next key the player presses rebinds jump; the script then resets it.
+    fixture.engine.events->emit<core::key_down>(core::key_down{core::key_code::j});
+    fixture.engine.events->emit<core::key_up>(core::key_up{core::key_code::j});
+    fixture.frame();
+    CHECK_FALSE(options->has_failed());
+    CHECK(text(*options, "rebound") == "key_j");
+    CHECK(text(*options, "reset") == "key_space");
+
+    CHECK(number(*options, "scale") == doctest::Approx(0.75));
+    CHECK(number(*options, "detail") == doctest::Approx(2.0));
     CHECK(fixture.engine.settings->graphics.render_scale == doctest::Approx(0.75f));
     CHECK(fixture.engine.settings->graphics.lod_error_pixels == doctest::Approx(2.0f));
     CHECK_FALSE(flag(*options, "refused"));
     CHECK(text(*options, "unknown").find("graphics.no_such_field") != std::string::npos);
+    const std::string hidden = text(*options, "hidden");
+    for (const char* refused : {"networking.key",
+                                "diagnostics.frame_limit",
+                                "scripting.instruction_budget",
+                                "'diagnostics' is no section",
+                                "'no_such_section' is no section"})
+    {
+        CHECK_MESSAGE(hidden.find(refused) != std::string::npos, refused);
+    }
+    CHECK(fixture.engine.settings->diagnostics.frame_limit == 0);
     CHECK(flag(*options, "untouched"));
     CHECK(flag(*options, "saved"));
-    CHECK(text(*options, "prompt") == "key_space");
     // Only what the script set is written.
     const nlohmann::json saved = nlohmann::json::parse(tests::read_file(directory.path() / "settings.json"));
     CHECK(saved.size() == 1);

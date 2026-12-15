@@ -130,6 +130,15 @@ namespace core::os
     ALPHA_API bool
     write_file(const std::filesystem::path& path, const void* data, std::size_t size, std::string* error = nullptr);
 
+    /**
+     * @brief Replaces @p path with @p size bytes from @p data as one step: writes them to a temporary file beside it
+     *        (@c <name>.tmp) and renames that over @p path, so a write cut short leaves the old file as it was
+     *        (the parent directory must exist).
+     * @return false, the temporary file removed and @p path untouched, when it cannot be written or renamed.
+     */
+    ALPHA_API bool
+    replace_file(const std::filesystem::path& path, const void* data, std::size_t size, std::string* error = nullptr);
+
     /** @brief Whether a regular file exists at @p path. Never throws. */
     ALPHA_API bool file_exists(const std::filesystem::path& path);
 

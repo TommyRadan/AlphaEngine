@@ -226,6 +226,30 @@ namespace core::os
         return true;
     }
 
+    bool replace_file(const std::filesystem::path& path, const void* data, std::size_t size, std::string* error)
+    {
+        std::filesystem::path temporary = path;
+        temporary += ".tmp";
+        std::error_code removed;
+        if (!write_file(temporary, data, size, error))
+        {
+            std::filesystem::remove(temporary, removed);
+            return false;
+        }
+        std::error_code renamed;
+        std::filesystem::rename(temporary, path, renamed);
+        if (renamed)
+        {
+            if (error != nullptr)
+            {
+                *error = "cannot replace the file: " + renamed.message();
+            }
+            std::filesystem::remove(temporary, removed);
+            return false;
+        }
+        return true;
+    }
+
     bool file_exists(const std::filesystem::path& path)
     {
         std::error_code error;
