@@ -1776,39 +1776,81 @@ TEST_CASE("world streaming: a loaded cell, disabled, draws its HLOD until it is 
 TEST_CASE(
     "world streaming: at the cell limit the higher-priority source's cells load, and take the place of lower ones")
 {
+    // The same with HLODs: a cell evicted within reach of the lower source draws none, and does not wait for one.
+    for (const bool cooked : {false, true})
+    {
+        CAPTURE(cooked);
+        tests::temporary_directory directory;
+        write_row(directory);
+        streaming_fixture fixture;
+        core::default_vfs().mount_directory(directory.path(), {}, false);
+        assets::world_layout layout = cooked ? cooked_row_layout(directory) : row_layout(cell_path);
+        layout.streaming.max_loaded_cells = 1;
+        fixture.world().load_world(std::move(layout));
+
+        // The player in c0 at priority 0, a node-less source in c3 at priority 5: one cell fits, and it is c3, though
+        // the player stands as near to its own.
+        fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 1.0f);
+        const runtime::streaming_source_id lookout =
+            fixture.world().add_source(core::math::dvec3{35.0, 5.0, 5.0}, {.radius = 1.0f, .priority = 5});
+        fixture.settle();
+        CHECK(fixture.state(3) == cell_state::activated);
+        CHECK(fixture.state(0) == cell_state::unloaded);
+        CHECK(fixture.world().cells()[3].priority == 5);
+        CHECK(fixture.world().cells()[0].priority == 0);
+        CHECK(fixture.world().stats().sources == 2);
+        // c3's HLOD, read as the cell loaded, is dropped once it runs, so its eviction below has none at hand.
+        for (int frame = 0; frame < 2000 && fixture.world().cells()[3].hlod != cell_state::unloaded; ++frame)
+        {
+            fixture.frame();
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        CHECK(fixture.world().cells()[3].hlod == cell_state::unloaded);
+
+        // The player raised above it: c0 takes c3's place, which only the lower source reaches.
+        runtime::node* player = fixture.source.get();
+        REQUIRE(player != nullptr);
+        player->get_component<runtime::streaming_source_component>()->priority = 10;
+        fixture.settle();
+        CHECK(fixture.state(0) == cell_state::activated);
+        CHECK(fixture.state(3) == cell_state::unloaded);
+
+        // Equal priorities: what is loaded stays, and the other waits.
+        REQUIRE(fixture.world().set_source_settings(lookout, {.radius = 1.0f, .priority = 10}));
+        fixture.settle();
+        CHECK(fixture.state(0) == cell_state::activated);
+        CHECK(fixture.state(3) == cell_state::unloaded);
+    }
+}
+
+TEST_CASE("world streaming: a cell whose HLOD the HLOD limit holds back unloads without it, freeing its grid's slot")
+{
     tests::temporary_directory directory;
     write_row(directory);
     streaming_fixture fixture;
     core::default_vfs().mount_directory(directory.path(), {}, false);
-    assets::world_layout layout = row_layout(cell_path);
+    assets::world_layout layout = cooked_row_layout(directory);
     layout.streaming.max_loaded_cells = 1;
+    layout.streaming.max_loaded_hlods = 1;
     fixture.world().load_world(std::move(layout));
 
-    // The player in c0 at priority 0, a node-less source in c3 at priority 5: one cell fits, and it is c3, though
-    // the player stands as near to its own.
+    // In c0, with c1's HLOD, within the HLOD distance, holding the one HLOD allowed.
     fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 1.0f);
-    const runtime::streaming_source_id lookout =
-        fixture.world().add_source(core::math::dvec3{35.0, 5.0, 5.0}, {.radius = 1.0f, .priority = 5});
     fixture.settle();
-    CHECK(fixture.state(3) == cell_state::activated);
+    for (int frame = 0; frame < 2000 && !hlod_shown(fixture, 1); ++frame)
+    {
+        fixture.frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(hlod_shown(fixture, 1));
+    CHECK(fixture.state(0) == cell_state::activated);
+
+    // Into c2: c0 leaves within the HLOD distance and the margin, but its HLOD cannot be read while c1's, which no
+    // cell draws in its place, holds the limit; c0 unloads without it, and c2 takes the grid's one slot.
+    fixture.move_to(core::math::vec3{25.0f, 5.0f, 5.0f}, 1.0f);
+    wait_for(fixture, 2, cell_state::activated);
     CHECK(fixture.state(0) == cell_state::unloaded);
-    CHECK(fixture.world().cells()[3].priority == 5);
-    CHECK(fixture.world().cells()[0].priority == 0);
-    CHECK(fixture.world().stats().sources == 2);
-
-    // The player raised above it: c0 takes c3's place, which only the lower source reaches.
-    runtime::node* player = fixture.source.get();
-    REQUIRE(player != nullptr);
-    player->get_component<runtime::streaming_source_component>()->priority = 10;
-    fixture.settle();
-    CHECK(fixture.state(0) == cell_state::activated);
-    CHECK(fixture.state(3) == cell_state::unloaded);
-
-    // Equal priorities: what is loaded stays, and the other waits.
-    REQUIRE(fixture.world().set_source_settings(lookout, {.radius = 1.0f, .priority = 10}));
-    fixture.settle();
-    CHECK(fixture.state(0) == cell_state::activated);
-    CHECK(fixture.state(3) == cell_state::unloaded);
+    CHECK(fixture.world().stats().hlods <= 1);
 }
 
 TEST_CASE("world streaming: a source with no node streams cells as a node does, and stops when removed")

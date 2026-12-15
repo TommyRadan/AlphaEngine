@@ -225,6 +225,9 @@ struct runtime::world_streamer::state
     // Per cell, whether neither its grid nor any source gives an activation range, so that it runs whenever it is
     // loaded, as every cell of a world without activation ranges does.
     std::vector<bool> activates_on_load;
+    // Per cell, whether the last update wanted its HLOD read, the cell needing it, and could not start that read for
+    // the world's HLOD limit, so a cell leaving does not wait for it.
+    std::vector<bool> hlod_blocked;
     core::string_id persistent_scene;
     std::vector<cell_status> statuses;
     std::vector<cell_work> work;
@@ -460,6 +463,7 @@ struct runtime::world_streamer::state
         grids.clear();
         grid_cells.clear();
         activates_on_load.clear();
+        hlod_blocked.clear();
         statuses.clear();
         work.clear();
         for (node_work& node : nodes)
@@ -1033,6 +1037,7 @@ struct runtime::world_streamer::state
         // dropped, a loaded one joins the unloads. A cell a source of the
         // wanted cell's priority or higher reaches is never evicted.
         const std::uint32_t limit = rules.max_loaded_cells;
+        std::vector<std::size_t> evicted;
         std::size_t slots = (active < limit ? limit - active : 0) + unloads.size();
         if (wanted.size() > slots)
         {
@@ -1075,6 +1080,7 @@ struct runtime::world_streamer::state
                 else
                 {
                     unloads.push_back(index);
+                    evicted.push_back(index);
                 }
             };
             for (const std::size_t index : wanted)
@@ -1103,8 +1109,11 @@ struct runtime::world_streamer::state
 
         // The unloads, within the grid's budget after the first. A cell that will draw its HLOD swaps to it in the
         // same update: its HLOD, read and parsed while the cell was beyond reach (stream_hlods), is instantiated as
-        // the cell goes, so the distance never shows a hole; while that HLOD is still being read or parsed, the
-        // cell waits to unload.
+        // the cell goes, so the distance never shows a hole. While that HLOD is being read or parsed the cell waits
+        // to unload, and while it is not yet read the cell unloading by distance waits too, for stream_hlods asks
+        // for it by the same test, unless the last update could not start that read for the HLOD limit. A cell
+        // evicted for another never waits for a read not started: stream_hlods does not ask for the HLOD of a cell
+        // within reach, so it unloads without one, as it does at the HLOD limit.
         std::size_t done = 0;
         for (const std::size_t index : unloads)
         {
@@ -1116,8 +1125,10 @@ struct runtime::world_streamer::state
             const bool draws_hlod =
                 has_hlod(index) && (nearest[index] <= settings.hlod_distance + settings.unload_margin ||
                                     cell_needs[index] == cell_need::needed);
-            if (draws_hlod &&
-                (hlod == cell_state::unloaded || hlod == cell_state::reading || hlod == cell_state::parsing))
+            const bool read_coming = hlod == cell_state::unloaded &&
+                                     !(index < hlod_blocked.size() && hlod_blocked[index]) &&
+                                     std::find(evicted.begin(), evicted.end(), index) == evicted.end();
+            if (draws_hlod && (read_coming || hlod == cell_state::reading || hlod == cell_state::parsing))
             {
                 continue;
             }
@@ -1175,6 +1186,7 @@ struct runtime::world_streamer::state
         std::vector<entry> wanted;
         std::vector<entry> evictable;
         std::uint32_t active = 0;
+        hlod_blocked.assign(layout->cells.size(), false);
         for (std::size_t index = 0; index < layout->cells.size(); ++index)
         {
             if (!has_hlod(index))
@@ -1263,12 +1275,20 @@ struct runtime::world_streamer::state
                          [](const entry& a, const entry& b)
                          { return a.rank != b.rank ? a.rank < b.rank : a.distance > b.distance; });
         std::size_t victim = 0;
-        for (const entry& want : wanted)
+        for (std::size_t next = 0; next < wanted.size(); ++next)
         {
+            const entry& want = wanted[next];
             if (active >= settings.max_loaded_hlods)
             {
                 if (victim == evictable.size() || (!want.needed && evictable[victim].rank > 0))
                 {
+                    for (; next < wanted.size(); ++next)
+                    {
+                        if (!wanted[next].node)
+                        {
+                            hlod_blocked[wanted[next].index] = true;
+                        }
+                    }
                     break;
                 }
                 const entry& evicted = evictable[victim++];
@@ -1591,14 +1611,14 @@ struct runtime::world_streamer::state
     }
 
     // Plans what the coarser levels ask of each node and cell this update, from the roots down: a root within its
-    // level's distance of the nearest source, by the margin more (read ahead before it draws, and kept once drawn,
-    // held or on its way in, so it does not flicker), is planned. A node stands for its region (chosen) while the
-    // nearest source is beyond its near distance (by the margin less once drawn or on its way in) and no cell under it
-    // is activated or about to be (within a source's activation reach and the margin),
-    // and otherwise opens into the level below, as a node that failed to load does; under a level 1 node that opened,
-    // every cell needs its HLOD, wherever it is (an activated one once it leaves), so the region is always drawn by
-    // something. Under a chosen node that is not yet loaded what is there stays (kept) until it is; under one that is,
-    // nothing is asked. It runs before the grids stream and again after.
+    // level's distance of the nearest source, by the margin more (read ahead before it draws, and kept once drawn, held
+    // or on its way in, so it does not flicker), is planned. A node stands for its region (chosen) while the nearest
+    // source is beyond its near distance (by the margin less once drawn or on its way in) and no cell under it is
+    // activated or about to be (within a source's activation reach and the margin), and otherwise opens into the level
+    // below, as a node that failed to load does; under a level 1 node that opened, every cell needs its HLOD, wherever
+    // it is (an activated one once it leaves), so the region is always drawn by something. Under a chosen node that is
+    // not yet loaded what is there stays (kept) until it is; under one that is, nothing is asked. It runs before the
+    // grids stream and again after.
     void plan_nodes(const std::vector<source>& sources)
     {
         std::fill(cell_needs.begin(), cell_needs.end(), cell_need::none);
