@@ -327,6 +327,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/crowd/crowd_world.hpp
     runtime/crowd/display_bands.hpp
     runtime/crowd/flow_field.hpp
+    runtime/crowd/gaits.hpp
     runtime/crowd/lane_network.hpp
     runtime/dialogue.hpp
     runtime/engine_services.hpp

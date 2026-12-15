@@ -10,15 +10,20 @@
 #include <optional>
 #include <utility>
 
+#include <assets/animation_texture.hpp>
 #include <assets/mesh_generators.hpp>
 #include <assets/vertex.hpp>
 #include <core/log.hpp>
+#include <core/math/trs.hpp>
+#include <core/time.hpp>
 #include <rendering_engine/debug_draw/debug_draw.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/instanced_mesh.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
+#include <runtime/components/animated_instances_component.hpp>
 #include <runtime/crowd/crowd_world.hpp>
+#include <runtime/crowd/gaits.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/render_space.hpp>
@@ -101,6 +106,13 @@ runtime::crowd_display_component runtime::crowd_display_component::clone() const
     copy.m_mid_mesh = m_mid_mesh;
     copy.m_mid_material = m_mid_material;
     copy.m_impostor_material = m_impostor_material;
+    copy.near_model = near_model;
+    copy.near_animation = near_animation;
+    copy.near_gaits = near_gaits;
+    copy.near_fade = near_fade;
+    copy.m_given_texture = m_given_texture;
+    copy.m_given_model = m_given_model;
+    copy.m_given_reference = m_given_reference;
     return copy;
 }
 
@@ -113,6 +125,7 @@ void runtime::crowd_display_component::on_attach(node& owner)
 
 void runtime::crowd_display_component::on_destroy()
 {
+    drop_animated();
     destroy_proxies();
     m_near = band_draw{};
     m_mid = band_draw{};
@@ -120,12 +133,16 @@ void runtime::crowd_display_component::on_destroy()
     m_world = nullptr;
 }
 
-void runtime::crowd_display_component::on_active_changed(node& /*owner*/, bool active)
+void runtime::crowd_display_component::on_active_changed(node& owner, bool active)
 {
     m_active = active;
     if (!active)
     {
         destroy_proxies();
+    }
+    if (m_animated != nullptr)
+    {
+        m_animated->on_active_changed(owner, active);
     }
 }
 
@@ -193,7 +210,7 @@ std::uint32_t runtime::crowd_display_component::drawn(crowd::display_band band) 
     switch (band)
     {
     case display_band::near:
-        return static_cast<std::uint32_t>(m_near.transforms.size());
+        return static_cast<std::uint32_t>(m_animating ? m_copy_slots.size() : m_near.transforms.size());
     case display_band::mid:
         return static_cast<std::uint32_t>(m_mid.transforms.size());
     case display_band::impostor:
@@ -204,7 +221,7 @@ std::uint32_t runtime::crowd_display_component::drawn(crowd::display_band band) 
     return 0;
 }
 
-void runtime::crowd_display_component::extract(const node& owner)
+void runtime::crowd_display_component::extract(node& owner)
 {
     const engine_services* services = services_of(owner);
     if (m_world == nullptr || services == nullptr || services->crowds == nullptr)
@@ -213,6 +230,20 @@ void runtime::crowd_display_component::extract(const node& owner)
     }
     const crowd::crowd_world& crowds = *services->crowds;
     const std::optional<math::dvec3> camera = camera_position(*m_world);
+    // Animated once the copies have what they draw with and a gait to play; until then, and when a source fails,
+    // the near band draws its mesh.
+    bool animated = sync_animated(owner);
+    if (animated)
+    {
+        resolve_gaits();
+        animated = m_animated->can_draw() && !m_gait_clips.empty();
+    }
+    m_animating = animated;
+    // The node's matrix undone once for every copy: the copies stand where their agents are in the world.
+    const math::dmat4 owner_inverse = math::inverse(owner.world_matrix());
+    const math::trs owner_turn = math::to_trs(math::relative_to(owner_inverse, math::get_translation(owner_inverse)));
+    std::size_t copies_drawn = 0;
+    ++m_frame;
 
     std::optional<crowd::archetype_id> only;
     if (!archetype.empty())
@@ -235,11 +266,13 @@ void runtime::crowd_display_component::extract(const node& owner)
             {
                 m_slots.resize(slot + 1);
             }
-            slot_state& state = m_slots[slot];
-            if (state.generation != agent.handle.generation)
+            if (m_slots[slot].generation != agent.handle.generation)
             {
-                state = slot_state{.generation = agent.handle.generation};
+                // The agent that held the slot went: its copy goes with it.
+                remove_copy(slot);
+                m_slots[slot] = slot_state{.generation = agent.handle.generation};
             }
+            slot_state& state = m_slots[slot];
             float& heading = state.heading;
             if (agent.velocity.x * agent.velocity.x + agent.velocity.y * agent.velocity.y > 1.0e-4f)
             {
@@ -251,7 +284,14 @@ void runtime::crowd_display_component::extract(const node& owner)
             switch (band)
             {
             case display_band::near:
-                if (m_near.transforms.size() < max_instances)
+                if (animated)
+                {
+                    if (copies_drawn < max_instances && animate(slot, agent, owner_inverse, owner_turn))
+                    {
+                        ++copies_drawn;
+                    }
+                }
+                else if (m_near.transforms.size() < max_instances)
                 {
                     m_near.transforms.push_back(mesh_transform(agent.position, heading, mesh_offset));
                 }
@@ -274,16 +314,33 @@ void runtime::crowd_display_component::extract(const node& owner)
             }
         });
 
+    // Each copy not drawn this frame goes, its agent out of the band, promoted, gone or past the cap; last first, so a
+    // copy moved into a freed index has been kept.
+    for (std::size_t index = m_copy_slots.size(); index-- > 0;)
+    {
+        const std::uint32_t slot = m_copy_slots[index];
+        if (m_slots[slot].seen != m_frame)
+        {
+            remove_copy(slot);
+        }
+    }
+
     if (!m_active)
     {
         return;
+    }
+    // Extracted while it draws nothing too, so it loads its sources and makes its draws.
+    if (m_animated != nullptr)
+    {
+        m_animated->advance(services->time != nullptr ? services->time->delta_time() : 0.0);
+        m_animated->extract(owner);
     }
     if (m_card == nullptr && cards && services->assets != nullptr)
     {
         m_card = resolve_mesh_reference(*services->assets,
                                         assets::mesh_generators::cache_key(assets::mesh_generators::plane{}));
     }
-    update_draw(m_near, m_near_mesh, m_near_material, true, services);
+    update_draw(m_near, animated ? nullptr : m_near_mesh, m_near_material, true, services);
     update_draw(m_mid,
                 m_mid_mesh != nullptr ? m_mid_mesh : m_near_mesh,
                 m_mid_material != nullptr ? m_mid_material : m_near_material,
@@ -398,4 +455,216 @@ void runtime::crowd_display_component::destroy_proxy(rendering_engine::render_wo
         world->destroy_mesh(draw.proxy);
     }
     draw.proxy = {};
+}
+
+void runtime::crowd_display_component::set_near_sources(std::shared_ptr<const assets::animation_texture> texture,
+                                                        std::shared_ptr<const rendering_engine::gltf_model> model,
+                                                        std::string_view reference)
+{
+    m_given_texture = std::move(texture);
+    m_given_model = std::move(model);
+    m_given_reference = std::string{reference};
+    // Made again from them at the next extraction.
+    drop_animated();
+}
+
+const runtime::animated_instances_component* runtime::crowd_display_component::near_instances() const noexcept
+{
+    return m_animated.get();
+}
+
+std::optional<std::size_t> runtime::crowd_display_component::near_instance(crowd::agent_handle agent) const noexcept
+{
+    if (agent.slot >= m_slots.size() || m_slots[agent.slot].generation != agent.generation || agent.generation == 0 ||
+        m_slots[agent.slot].copy == no_copy)
+    {
+        return std::nullopt;
+    }
+    return m_slots[agent.slot].copy;
+}
+
+bool runtime::crowd_display_component::sync_animated(node& owner)
+{
+    const bool given = m_given_texture != nullptr || m_given_model != nullptr;
+    const bool wanted = given || (!near_model.empty() && !near_animation.empty());
+    if (!wanted)
+    {
+        drop_animated();
+        return false;
+    }
+    if (m_animated != nullptr && !given && (m_animated_model != near_model || m_animated_animation != near_animation))
+    {
+        drop_animated();
+    }
+    if (m_animated == nullptr)
+    {
+        m_animated = std::make_unique<animated_instances_component>();
+        if (given)
+        {
+            m_animated->set_sources(m_given_texture, m_given_model, m_given_reference);
+            m_animated_model.clear();
+            m_animated_animation.clear();
+        }
+        else
+        {
+            m_animated->model = near_model;
+            m_animated->animation = near_animation;
+            m_animated_model = near_model;
+            m_animated_animation = near_animation;
+        }
+        // The crowd's own promotion makes full characters of the nearest agents; the copies hand none over.
+        m_animated->near_count = 0;
+        m_animated->on_attach(owner);
+        if (!m_active)
+        {
+            m_animated->on_active_changed(owner, false);
+        }
+        m_gaits_texture = nullptr;
+    }
+    return true;
+}
+
+void runtime::crowd_display_component::resolve_gaits()
+{
+    const assets::animation_texture* texture = m_animated->texture();
+    if (texture == nullptr || (texture == m_gaits_texture && near_gaits == m_gaits_text))
+    {
+        return;
+    }
+    m_gaits_texture = texture;
+    m_gaits_text = near_gaits;
+    std::vector<std::pair<float, std::size_t>> found;
+    for (const crowd::gait& gait : crowd::parse_gaits(near_gaits))
+    {
+        const std::size_t clip = m_animated->find_clip(gait.clip);
+        if (clip == animated_instances_component::no_clip)
+        {
+            LOG_WRN("crowd display: the animation texture '%s' has no clip '%s' to walk with",
+                    near_animation.empty() ? m_given_reference.c_str() : near_animation.c_str(),
+                    gait.clip.c_str());
+            continue;
+        }
+        const float speed = gait.speed.value_or(math::length(m_animated->clip_velocity(clip)));
+        found.emplace_back(speed, clip);
+    }
+    // No gait named: the texture's first clip, standing; a texture of no clips has no gait, and the band draws its
+    // mesh.
+    if (found.empty() && !texture->clips.empty())
+    {
+        found.emplace_back(0.0f, std::size_t{0});
+    }
+    std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    m_gait_speeds.clear();
+    m_gait_clips.clear();
+    for (const auto& [speed, clip] : found)
+    {
+        m_gait_speeds.push_back(speed);
+        m_gait_clips.push_back(clip);
+    }
+    // The way the fastest gait that travels carries a copy is the way it faces: turned onto +X, the way the
+    // agent's heading points.
+    m_turn = 0.0f;
+    for (std::size_t index = found.size(); index-- > 0;)
+    {
+        const math::vec3 travel = m_animated->clip_velocity(m_gait_clips[index]);
+        if (travel.x * travel.x + travel.y * travel.y > 1.0e-8f)
+        {
+            m_turn = -std::atan2(travel.y, travel.x);
+            break;
+        }
+    }
+    // Every copy takes its gait again from the new list.
+    for (const std::uint32_t slot : m_copy_slots)
+    {
+        m_slots[slot].gait = no_copy;
+    }
+}
+
+bool runtime::crowd_display_component::animate(std::uint32_t slot,
+                                               const crowd::agent_view& agent,
+                                               const math::dmat4& owner_inverse,
+                                               const math::trs& owner_turn)
+{
+    slot_state& state = m_slots[slot];
+    // Stood on the agent's feet and turned to its heading, in the node's space.
+    math::trs placement;
+    placement.translation = math::vec3{math::transform_point(owner_inverse, agent.position)};
+    placement.rotation = owner_turn.rotation * math::quat_from_euler(math::vec3{0.0f, 0.0f, state.heading + m_turn});
+    placement.scale = owner_turn.scale;
+    const float speed = std::sqrt(agent.velocity.x * agent.velocity.x + agent.velocity.y * agent.velocity.y);
+    const std::size_t gait = crowd::select_gait(speed, m_gait_speeds, state.gait);
+    const float rate = crowd::gait_rate(speed, m_gait_speeds[gait]);
+    const std::size_t clip = m_gait_clips[gait];
+    // A time of the agent's own within its clip, so neighbours do not step together.
+    const float duration = m_animated->texture()->clips[clip].duration;
+    const float offset = duration * std::fmod(static_cast<float>(slot) * 0.6180340f, 1.0f);
+    if (state.copy == no_copy)
+    {
+        const std::size_t copy = m_animated->add_instance(placement, clip, rate, offset);
+        if (copy == animated_instances_component::no_instance)
+        {
+            return false;
+        }
+        state.copy = copy;
+        m_copy_slots.push_back(slot);
+        state.gait = gait;
+        state.rate = rate;
+    }
+    else
+    {
+        m_animated->set_instance_placement(state.copy, placement);
+        // The rate moves with the agent's speed; a small change is kept off, so a copy at a steady pace is not
+        // written again.
+        if (std::fabs(rate - state.rate) > 0.02f * state.rate)
+        {
+            m_animated->set_instance_speed(state.copy, rate);
+            state.rate = rate;
+        }
+        if (gait != state.gait)
+        {
+            m_animated->play_instance(state.copy, clip, state.gait == no_copy ? 0.0f : near_fade, offset);
+            state.gait = gait;
+        }
+    }
+    state.seen = m_frame;
+    return true;
+}
+
+void runtime::crowd_display_component::remove_copy(std::uint32_t slot)
+{
+    if (slot >= m_slots.size() || m_slots[slot].copy == no_copy)
+    {
+        return;
+    }
+    const std::size_t index = m_slots[slot].copy;
+    m_slots[slot].copy = no_copy;
+    m_slots[slot].gait = no_copy;
+    if (m_animated != nullptr)
+    {
+        m_animated->remove_instance(index);
+    }
+    // The last copy takes the freed index, as the animated instances do.
+    const std::uint32_t moved = m_copy_slots.back();
+    m_copy_slots[index] = moved;
+    m_copy_slots.pop_back();
+    if (moved != slot)
+    {
+        m_slots[moved].copy = index;
+    }
+}
+
+void runtime::crowd_display_component::drop_animated()
+{
+    if (m_animated != nullptr)
+    {
+        m_animated->on_destroy();
+        m_animated.reset();
+    }
+    for (const std::uint32_t slot : m_copy_slots)
+    {
+        m_slots[slot].copy = no_copy;
+        m_slots[slot].gait = no_copy;
+    }
+    m_copy_slots.clear();
+    m_gaits_texture = nullptr;
 }

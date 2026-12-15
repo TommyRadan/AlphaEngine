@@ -163,6 +163,12 @@ namespace runtime
         /** @brief The animation texture the instances play, or null before it loaded. */
         const assets::animation_texture* texture() const noexcept;
 
+        /**
+         * @brief Whether it has what it draws with: a texture and a model,
+         *        loaded, and no draw of them that failed to be made.
+         */
+        bool can_draw() const noexcept;
+
         /** @brief The index of the texture's clip named @p name, or @ref no_clip. */
         std::size_t find_clip(std::string_view name) const noexcept;
 
@@ -189,6 +195,13 @@ namespace runtime
 
         /** @brief Removes every instance, handing every character back to the pool. */
         void clear_instances();
+
+        /**
+         * @brief Removes instance @p index, handing its character back to the
+         *        pool; the last instance takes its index. False for an index
+         *        out of range.
+         */
+        bool remove_instance(std::size_t index);
 
         /** @brief The instances. */
         std::size_t instance_count() const noexcept;

@@ -24,8 +24,10 @@
  * @c alpha::crowd_agent_component, and go back
  * (@c alpha::crowd::promotion_settings). An
  * @c alpha::crowd_display_component draws the agents by their distance from
- * the camera: an instanced mesh near, a lighter one farther and a card
- * farther still (@c alpha::crowd::display_bands). Scripts reach it as the
+ * the camera: an instanced mesh near, or GPU-skinned copies of a model
+ * playing the gaits of their speeds (@c alpha::crowd::gait), a lighter mesh
+ * farther and a card farther still (@c alpha::crowd::display_bands).
+ * Scripts reach it as the
  * @c crowd table.
  *
  * @par Stability
@@ -43,6 +45,7 @@
 #include <runtime/crowd/crowd_world.hpp>
 #include <runtime/crowd/display_bands.hpp>
 #include <runtime/crowd/flow_field.hpp>
+#include <runtime/crowd/gaits.hpp>
 #include <runtime/crowd/lane_network.hpp>
 
 namespace alpha

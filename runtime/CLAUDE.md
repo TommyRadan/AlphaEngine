@@ -113,7 +113,8 @@ The renderer sees a scene's meshes, lights and cameras only through **render ext
 - `terrain_component`
 - `scatter_component` (procedural placement, `"scatter"`: copies of a mesh scattered over the terrain on its node or the nearest above by a rule, `assets/scatter.hpp`, one instanced draw,
   the cells a brush stroke reached placed again in the frame of the stroke, or baked placements read from a `.scatter` file that `bake` writes)
-- `crowd_display_component` (`"crowd_display"`: the engine's crowd agents, of an archetype or of all, drawn by their distance from the active camera, `runtime/crowd/display_bands.hpp`: an instanced mesh near, a lighter one farther and a card turned to the camera farther still, each band one instanced draw, every frame)
+- `crowd_display_component` (`"crowd_display"`: the engine's crowd agents, of an archetype or of all, drawn by their distance from the active camera, `runtime/crowd/display_bands.hpp`: an instanced mesh near, a lighter one farther and a card turned to the camera farther still, each band one instanced draw, every frame;
+  with a `near_model` and its `near_animation` texture, the near agents GPU-skinned copies of the model through an `animated_instances_component` of its own, each playing the gait of its `near_gaits` nearest its speed at the rate that keeps its feet with the ground, cross-fading as it changes gait, `runtime/crowd/gaits.hpp`)
 - `foliage_component`
 - `water_component`
 - `ui_element_component` pools and has each write its proxy in the scene's `render_world`
