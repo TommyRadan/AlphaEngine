@@ -728,9 +728,10 @@ namespace runtime
          */
         const void* caller{nullptr};
         /**
-         * @brief The behaviours that set a UI document's Lua handlers (an animation's events and end), each in a
-         *        slot the handlers share, which @ref drop_listeners empties as its behaviour goes, so a handler
-         *        never runs as a behaviour gone, or as one made later at its address.
+         * @brief The behaviours that set a UI document's Lua handlers (an animation's events and end), each
+         *        handler's in a slot of its own, which @ref drop_listeners empties as its behaviour goes, so a
+         *        handler never runs as a behaviour gone, or as one made later at its address. A slot whose handler
+         *        has gone is swept as the next handler is set.
          */
         std::vector<std::weak_ptr<lua_behavior*>> handler_owners;
         /** @brief The listeners, by event name, in the order they subscribed. */

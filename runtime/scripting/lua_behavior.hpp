@@ -711,9 +711,10 @@
  *   document's animation handlers press as the behaviour that played the
  *   animation, and run no more once it has gone or stopped, and a
  *   behaviour tree's Lua leaf presses as itself, let go of as its tree goes
- *   or it fails. What a utility input, an environment query's callback or a
- *   replicator's simulation presses has no owner and is let go of only as
- *   the script host quits.
+ *   or it fails. What a utility input, an environment query's callback, a
+ *   replicator's simulation or a document's handler set outside a
+ *   behaviour (@c ui:play from a Lua leaf, say) presses has no owner and is
+ *   let go of only as the script host quits.
  * - @c physics — @c raycast(origin, direction, max_distance[, layer_mask[,
  *   include_triggers]]) (a table with @c node, @c point, @c normal,
  *   @c distance and @c trigger for the closest body hit, or @c nil);
