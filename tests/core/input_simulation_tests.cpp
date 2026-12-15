@@ -194,7 +194,7 @@ TEST_CASE("input simulation: what an owner holds is let go of when it is release
     CHECK(fixture.input.is_action_down("left"));
     CHECK(simulator.held_count() == 1);
 
-    // A control let go of is no longer held; release_all lets go of the rest.
+    // A control let go of is not held; release_all lets go of the rest.
     simulator.set_control(binding("key:a"), false, std::nullopt);
     CHECK(simulator.held_count() == 0);
     simulator.set_control(binding("key:a"), true, std::nullopt);

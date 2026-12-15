@@ -27,6 +27,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string_view>
 
 #include <core/export.hpp>
@@ -217,4 +218,13 @@ namespace runtime
         system_registration m_debugger_poll;
         system_registration m_garbage_step;
     };
+
+    namespace scripting
+    {
+        /**
+         * @brief The keys of the settings Lua's @c settings table keeps from scripts in the sections it reaches:
+         *        the developer's switches an options screen does not offer.
+         */
+        ALPHA_API std::span<const std::string_view> script_hidden_settings();
+    } // namespace scripting
 } // namespace runtime

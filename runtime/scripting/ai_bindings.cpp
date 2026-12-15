@@ -211,6 +211,17 @@ namespace
             host = nullptr;
         }
 
+        // Stops the leaf, as an error does: it fails from then on, and lets go of what it pressed through
+        // input.simulate, since nothing of it runs to let go later.
+        void fail()
+        {
+            failed = true;
+            if (host != nullptr && host->input_simulator != nullptr)
+            {
+                host->input_simulator->release(reinterpret_cast<core::input_simulator::owner_id>(this));
+            }
+        }
+
         // Whether its hooks can run: the host is up, the script loaded and
         // no error stopped it.
         bool usable() const
@@ -254,7 +265,7 @@ namespace
                         hook,
                         script->path.c_str(),
                         error.c_str());
-                failed = true;
+                fail();
                 defined = false;
                 answer = nil;
                 return false;
@@ -283,7 +294,7 @@ namespace
                         script->path.c_str(),
                         condition ? "neither a boolean, \"success\" nor \"failure\""
                                   : "neither \"running\", \"success\", \"failure\" nor a boolean");
-                failed = true;
+                fail();
             }
             return result;
         }
@@ -307,7 +318,7 @@ namespace
                     LOG_ERR("behaviour tree of '%s': the condition '%s' has no check",
                             task.owner.name().c_str(),
                             script->path.c_str());
-                    failed = true;
+                    fail();
                     return runtime::ai::status::failure;
                 }
                 return answer_of(task, "check", answer, runtime::ai::status::failure);

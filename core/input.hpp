@@ -390,7 +390,8 @@ namespace core
         /**
          * @brief Drops @p player's rebinds: each action and axis @ref rebind_action / @ref rebind_axis replaced (or a
          *        load of saved rebinds will replace) goes back to the bindings @ref bind_action / @ref bind_axis
-         *        registered for every player, so @ref save_user_bindings writes none of them for @p player.
+         *        registered for every player, and one rebound but never registered goes, so
+         *        @ref save_user_bindings writes none of them for @p player.
          */
         void reset_bindings(int player);
 

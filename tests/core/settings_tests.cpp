@@ -714,6 +714,12 @@ TEST_CASE("write_settings_section: one section's keys are written, the rest of t
     CHECK_FALSE(error.empty());
     CHECK(tests::read_file(file) == broken);
     CHECK_FALSE(core::write_settings_section({}, "audio", nlohmann::json::object()));
+
+    // An empty file holds nothing to lose, and is written as a missing one is.
+    REQUIRE(core::os::write_file(file, "\n", 1));
+    REQUIRE(core::write_settings_section(file, "audio", nlohmann::json{{"music_volume", 0.5}}));
+    document = nlohmann::json::parse(tests::read_file(file));
+    CHECK(document["audio"]["music_volume"] == 0.5);
 }
 
 TEST_CASE("load_settings: a missing or malformed settings file leaves the defaults")

@@ -2027,8 +2027,9 @@ function physics.layers_collide(a, b) end
 -------------------------------------------------------------------------------
 
 --- The engine's settings an options screen offers, by key, "<section>.<field>" as the settings file nests them
---- ("graphics.render_scale"), in the sections audio, graphics, localization, post, shadows, ui and window alone, but for
---- the developer's switches among them (the graphics backend and its debug layer, the path tracer, the debug views). A
+--- ("graphics.render_scale"), in the sections audio, graphics, localization, post, shadows, ui and window alone, but
+--- for the developer's switches among them (the device and its debugging, the path tracer, the debug views, the
+--- headless and threading switches). A
 --- change reaches what reads the settings as it runs; what reads them as it starts (the renderer's scale, the window's
 --- size, the audio's buses: audio.save_settings saves those) takes it at the next start.
 settings = {}
@@ -3072,7 +3073,11 @@ function input.save_bindings() end
 
 --- Input pressed by a script as a player presses it: queued as the device's events, taken in the next frame's input
 --- stage by the actions, the device used last, a pending listen and the UI. What a script pressed and has not let go
---- of, and the gamepads it connected, are let go of when it goes (its node destroyed, its scene unloaded).
+--- of, and the gamepads it connected, are let go of when it goes (its node destroyed, its scene unloaded) or an error
+--- stops it; a document's animation handlers press as the behaviour that played the animation, and run no more once
+--- it has gone or stopped, and a behaviour tree's Lua leaf presses as itself, let go of as its tree goes or it fails.
+--- What a utility input, an environment query's callback or a replicator's simulation presses is let go of only as
+--- the scripts shut down.
 input.simulate = {}
 --- Presses a control: a binding string naming a key, a mouse button (at the pointer's place) or a button or axis of a
 --- virtual gamepad. A control let go in the frame it was pressed reaches no reader that polls whether it is down (the

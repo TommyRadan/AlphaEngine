@@ -132,9 +132,11 @@ namespace core::os
 
     /**
      * @brief Replaces @p path with @p size bytes from @p data as one step: writes them to a temporary file of a
-     *        name of its own beside it (@c <name>.<random>.tmp) and renames that over @p path, so a process that
-     *        stops mid-write leaves the old file as it was (the parent directory must exist). The bytes are not
-     *        forced to the disk before the rename, so a loss of power can still leave either file short.
+     *        name of its own beside it (@c <name>.<process id>.<count>.tmp) and renames that over @p path, so a
+     *        process that stops mid-write leaves the old file as it was (the parent directory must exist). The
+     *        bytes are not forced to the disk before the rename, so a loss of power can still leave either file
+     *        short, and a process killed between the write and the rename leaves its temporary file behind. A
+     *        symbolic link at @p path is replaced by the file, not followed.
      * @return false, the temporary file removed and @p path untouched, when it cannot be written or renamed.
      */
     ALPHA_API bool

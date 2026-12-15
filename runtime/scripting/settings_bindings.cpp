@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -42,7 +43,7 @@ namespace
         "audio", "graphics", "localization", "post", "shadows", "ui", "window"};
 
     // The developer's switches of those sections, which an options screen does not offer: the device and its
-    // debugging, the reference renderers, the debug views and the engine's own tuning.
+    // debugging, the path tracer, the debug views and the headless and threading switches.
     constexpr std::array<std::string_view, 17> k_hidden_fields{
         "graphics.backend",
         "graphics.d3d12_adapter",
@@ -63,6 +64,15 @@ namespace
         "graphics.async_compute",
     };
 
+} // namespace
+
+std::span<const std::string_view> runtime::scripting::script_hidden_settings()
+{
+    return k_hidden_fields;
+}
+
+namespace
+{
     bool hidden_field(std::string_view key)
     {
         for (const std::string_view name : k_hidden_fields)
