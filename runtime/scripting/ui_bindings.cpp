@@ -1462,15 +1462,15 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                                                return ui_ref{instance};
                                                            });
     // panel:activate() / panel:deactivate(): the focus and the navigation move in the panel, or back on the screen;
-    // panel.active: whether they do.
+    // panel.active: whether they do. They draw nothing, so they need the engine's pointer and scenes alone.
     const auto panel_pointer = [](const ui_panel_ref& self) -> std::pair<runtime::ui_pointer*, runtime::scene_manager*>
     {
-        const engine_services& services = ui_services(self.owner.resolve());
-        if (services.ui_pointer == nullptr || services.scenes == nullptr)
+        const engine_services* services = runtime::services_of(self.owner.resolve());
+        if (services == nullptr || services->ui_pointer == nullptr || services->scenes == nullptr)
         {
-            raise("a ui_panel's activation needs a running engine");
+            raise("a ui_panel's activation needs a scene of an engine");
         }
-        return {services.ui_pointer, services.scenes};
+        return {services->ui_pointer, services->scenes};
     };
     panel_type["activate"] =
         runtime::scripting::function_member(panel_type.lua_state(),
@@ -1499,9 +1499,9 @@ void runtime::scripting::bind_ui(script_host::state& host)
         [](const ui_panel_ref& self)
         {
             const runtime::node* root = self.resolve().widgets_root();
-            const engine_services& services = ui_services(self.owner.resolve());
-            return root != nullptr && root->is_effective_active() && services.ui_pointer != nullptr &&
-                   services.ui_pointer->active_panel().get() == root;
+            const engine_services* services = runtime::services_of(self.owner.resolve());
+            return root != nullptr && root->is_effective_active() && services != nullptr &&
+                   services->ui_pointer != nullptr && services->ui_pointer->active_panel().get() == root;
         });
     // panel:rebuild(): builds the panel again from its settings as they are now.
     panel_type["rebuild"] = runtime::scripting::function_member(

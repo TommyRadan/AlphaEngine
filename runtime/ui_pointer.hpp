@@ -194,16 +194,20 @@ namespace runtime
          *        gives them back to the screen. A @ref cancel with nothing to
          *        close and nothing focused on the panel leaves it. While a
          *        modal screen holds the panel the navigation moves on the
-         *        screen, and comes back to the panel when it goes. False,
-         *        changing nothing, for a panel destroyed or hidden.
+         *        screen, and comes back to the panel when it goes; a change
+         *        of the activation while the navigation stays on the screen
+         *        leaves the focus alone, and the screen stack's pop gives it
+         *        to the panel then (@ref restore_focus). False, changing
+         *        nothing, for a panel destroyed or hidden.
          */
         bool activate_panel(scene_manager& scenes, const node_handle& root);
 
         /**
-         * @brief The node of the active world panel's widgets; empty while
-         *        the screen has the navigation, and once the panel is
-         *        destroyed, rebuilt or hidden, which gives it back to the
-         *        screen at the next update.
+         * @brief The node of the active world panel's widgets, also while a
+         *        modal screen holds it and the navigation moves on the
+         *        screen; empty while the screen has the navigation, and once
+         *        the panel is destroyed, rebuilt or hidden, which gives it
+         *        back to the screen at the next update.
          */
         const node_handle& active_panel() const noexcept
         {
@@ -277,6 +281,14 @@ namespace runtime
          *        beside the caret.
          */
         void focus(const node_handle& widget);
+
+        /**
+         * @brief Gives the focus back after a modal screen goes: to @p saved
+         *        when it lies where the navigation moves (the screen, or
+         *        the active world panel), else to the active panel's first
+         *        widget, or to none on the screen.
+         */
+        void restore_focus(const node_handle& saved);
 
         /** @brief Whether @p entry takes the focus: a control that is not disabled, whose node is active and whose
          * element shows. */
@@ -455,6 +467,12 @@ namespace runtime
         // Tells the window where the focused field's caret is, for an input method's candidates.
         void place_text_input();
 
+        // Whether the widget whose node is @p widget takes the focus where the navigation moves.
+        bool takes_focus_there(const node_handle& widget) const;
+
+        // The first widget of the world panel whose widgets are under @p root that takes the focus; empty for none.
+        node_handle first_focusable_on(const node_handle& root) const;
+
         // Window points to drawable pixels, and the drawable's size, through the attached window.
         std::optional<core::math::vec2> to_pixels(float x, float y, core::math::vec2& drawable) const;
 
@@ -480,6 +498,10 @@ namespace runtime
         node_handle m_captured;
         bool m_down{false};
         bool m_press_prevented{false};
+        // The button and pointer of the press held, and whether its surface went, which ended it before its release.
+        core::mouse_key_code m_press_button{core::mouse_key_code::left};
+        std::uint64_t m_press_pointer{0};
+        bool m_press_ended{false};
         core::math::vec2 m_last_point{0.0f, 0.0f};
         bool m_selecting{false};
         bool m_shift{false};
@@ -494,6 +516,8 @@ namespace runtime
         // on with that surface's pixels, the one the navigation moves in, and what the world's ray follows.
         mutable node_handle m_surface;
         node_handle m_pointer_surface;
+        // False once the surface the pointer is on goes, so the next one it is on starts its moves afresh.
+        bool m_pointer_surface_known{true};
         bool m_held{false};
         node_handle m_capture_surface;
         core::math::vec2 m_capture_drawable{0.0f, 0.0f};

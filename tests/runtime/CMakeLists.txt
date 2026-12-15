@@ -145,6 +145,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
         ui_accessibility_lua_tests.cpp
         ui_animation_lua_tests.cpp
         ui_binding_lua_tests.cpp
+        ui_panel_lua_tests.cpp
     )
 endif()
 # The Lua API's tests and the reflection tests cover the physics, audio and

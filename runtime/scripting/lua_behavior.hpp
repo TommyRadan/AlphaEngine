@@ -984,7 +984,10 @@
  *   @c rebuild(), which builds it again from its settings, and
  *   @c activate() and @c deactivate(), which give the focus and the
  *   navigation (a gamepad's) to the panel's widgets and back to the
- *   screen's (@c activate() is false for a hidden panel), and @c active;
+ *   screen's (@c activate() is false for a hidden panel; under a modal
+ *   screen the focus stays on the screen until it is popped), and
+ *   @c active, true while the panel is activated and shows, a modal
+ *   screen over it or not;
  *   its widgets take the pointer through the ray of the camera whose view
  *   holds it (runtime/ui_world_pointer.hpp) and hear it through
  *   their events (@c widget:on), and take no @c on_click or @c on_hover.

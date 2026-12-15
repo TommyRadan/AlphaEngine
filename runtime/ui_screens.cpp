@@ -110,7 +110,7 @@ namespace runtime
         steer();
         if (popped.modal && m_pointer != nullptr)
         {
-            m_pointer->focus(popped.restore_focus);
+            m_pointer->restore_focus(popped.restore_focus);
         }
         if (node* root = popped.root.get(); root != nullptr && m_scene != nullptr)
         {
