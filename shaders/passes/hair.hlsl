@@ -9,11 +9,15 @@
 // ribbon over a guide, covering the share of it the strands it stands for
 // would, thinning toward its edges and its tip.
 //
-// HAIR_PASS 3 writes the scene depth where a ribbon covers at least half of
-// a pixel, and HAIR_PASS 0 then blends the hair over the scene colour by
-// the share of each pixel it covers, tested against that depth without
-// writing it, so a thin strand keeps its coverage under temporal AA and the
-// hair behind the hair in front stays hidden. It is lit through the hair
+// The hair draws after the sky and the clouds. HAIR_PASS 3 writes the scene
+// depth where a ribbon covers at least half of a pixel, and HAIR_PASS 0 then
+// blends the hair over the scene colour by the share of each pixel it
+// covers, tested against that depth without writing it, so a thin strand
+// keeps its coverage under temporal AA over the sky as over the scene, and
+// the strands behind a strand that covers its pixels stay hidden. The thin
+// strands blend in no order among themselves and write no depth, so what
+// draws after them (the transparent surfaces, the particles) draws over
+// them, and the motion vectors where they are are the background's. It is lit through the hair
 // shading model (include/hair_shading.hlsli) by the view's ambient and
 // directional lights and its clustered point and spot lights, each through
 // its shadow as the lit materials take it, the shadowing directional light

@@ -131,11 +131,15 @@ namespace rendering_engine
      *
      * In the shadow stage a hair that casts shadows draws its depth into
      * each active cascade of the directional light's shadow map, facing the
-     * light. In the scene stage the hair writes the scene depth where a
-     * ribbon covers at least half of a pixel, then blends over the scene
-     * colour by the share of each pixel it covers, tested against that depth,
-     * so a strand thinner than a pixel keeps its coverage under temporal AA
-     * and the hair behind the hair in front stays hidden. While the view has a shadowing directional
+     * light. In the scene stage, after the sky and the clouds, the hair
+     * writes the scene depth where a ribbon covers at least half of a pixel,
+     * then blends over the scene colour by the share of each pixel it covers,
+     * tested against that depth, so a strand thinner than a pixel keeps its
+     * coverage under temporal AA over the sky as over the scene, and the
+     * strands behind one that covers its pixels stay hidden; the thin strands
+     * blend in no order among themselves and write no depth, so the
+     * transparent surfaces and particles draw over them and their motion
+     * vectors are the background's. While the view has a shadowing directional
      * light (or else its first directional light), a hair draws its deep
      * opacity map first: its front depth as the light sees it, then the
      * opacity of the hair beyond that front in four layers, over a box that
@@ -175,6 +179,9 @@ namespace rendering_engine
         /** @brief Writes the casting hair's draws into @p shadow's active cascades, for @ref record_shadow. */
         void prepare_shadow(const frame_context& ctx, const directional_shadow_data& shadow);
 
+        /** @brief The opacity maps the last @ref prepare_view has its view draw, for a test to read. */
+        std::size_t opacity_draw_count() const noexcept;
+
         /** @brief The draws the last @ref prepare_shadow wrote, a hair's per cascade, for a test to read. */
         std::size_t shadow_draw_count() const noexcept
         {
@@ -204,6 +211,7 @@ namespace rendering_engine
         };
 
         void release_instance(instance& state);
+        void select_levels(const frame_context& ctx);
         bool make_static(instance& state, const hair_proxy& proxy);
         bool make_opacity_map(instance& state);
         gpu::bind_group data_group(instance& state, hair_level level);

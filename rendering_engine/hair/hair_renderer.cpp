@@ -120,17 +120,23 @@ namespace rendering_engine
         // Fewer than two guides: the spread of the roots they stand for.
         const assets::strand_set& render = strands.render;
         float spread = 0.0f;
-        if (render.count() > 1)
+        bool any = false;
+        const float big = std::numeric_limits<float>::max();
+        math::vec3 low{big, big, big};
+        math::vec3 high{-big, -big, -big};
+        for (std::size_t s = 0; s < render.count(); ++s)
         {
-            const float big = std::numeric_limits<float>::max();
-            math::vec3 low{big, big, big};
-            math::vec3 high{-big, -big, -big};
-            for (std::size_t s = 0; s < render.count(); ++s)
+            if (render.offsets[s] >= render.offsets[s + 1] || render.offsets[s] >= render.points.size())
             {
-                const math::vec3& root = render.points[render.offsets[s]];
-                low = math::vec3{std::min(low.x, root.x), std::min(low.y, root.y), std::min(low.z, root.z)};
-                high = math::vec3{std::max(high.x, root.x), std::max(high.y, root.y), std::max(high.z, root.z)};
+                continue;
             }
+            const math::vec3& root = render.points[render.offsets[s]];
+            low = math::vec3{std::min(low.x, root.x), std::min(low.y, root.y), std::min(low.z, root.z)};
+            high = math::vec3{std::max(high.x, root.x), std::max(high.y, root.y), std::max(high.z, root.z)};
+            any = true;
+        }
+        if (any)
+        {
             spread = math::length(high - low);
         }
         return std::max(spread, hair_min_card_spacing);
@@ -664,9 +670,34 @@ namespace rendering_engine
         return m_frame.size();
     }
 
+    std::size_t hair_renderer::opacity_draw_count() const noexcept
+    {
+        return static_cast<std::size_t>(
+            std::count_if(m_view.begin(), m_view.end(), [](const view_draw& draw) { return draw.draws_opacity; }));
+    }
+
     hair_level hair_renderer::level(std::size_t index) const noexcept
     {
         return index < m_frame.size() ? m_frame[index]->level : hair_level::strands;
+    }
+
+    void hair_renderer::select_levels(const frame_context& ctx)
+    {
+        if (ctx.active_camera == nullptr)
+        {
+            return;
+        }
+        const lod_view lod =
+            make_lod_view(ctx.active_camera, static_cast<float>(ctx.viewport_height), ctx.lod_error_pixels);
+        for (instance* state : m_frame)
+        {
+            const hair_proxy& proxy = *state->proxy;
+            const float card_error =
+                (proxy.appearance.card_error > 0.0f ? proxy.appearance.card_error : state->card_spacing) *
+                frame_scale(proxy.frames.front());
+            state->level = state->points[0].valid() ? select_hair_level(state->bounds, card_error, lod, state->level)
+                                                    : hair_level::cards;
+        }
     }
 
     void hair_renderer::prepare_shadow(const frame_context& ctx, const directional_shadow_data& shadow)
@@ -678,6 +709,8 @@ namespace rendering_engine
         {
             return;
         }
+        // The view's levels, as its scene draw picks them after.
+        select_levels(ctx);
         auto& device = *m_device;
         if (m_shadow_map != shadow.map || m_shadow_targets.size() < static_cast<std::size_t>(shadow.cascade_count))
         {
@@ -790,7 +823,7 @@ namespace rendering_engine
         }
         auto& device = *m_device;
         const camera_proxy& camera = *ctx.active_camera;
-        const lod_view lod = make_lod_view(&camera, static_cast<float>(ctx.viewport_height), ctx.lod_error_pixels);
+        select_levels(ctx);
         const bool orthographic = camera.projection.m[11] == 0.0f;
         const float view_pixels = std::fabs(camera.projection.m[5]) * static_cast<float>(ctx.viewport_height) * 0.5f;
 
@@ -808,10 +841,6 @@ namespace rendering_engine
         {
             const hair_proxy& proxy = *state->proxy;
             const float scale = frame_scale(proxy.frames.front());
-            const float card_error =
-                (proxy.appearance.card_error > 0.0f ? proxy.appearance.card_error : state->card_spacing) * scale;
-            state->level = state->points[0].valid() ? select_hair_level(state->bounds, card_error, lod, state->level)
-                                                    : hair_level::cards;
             view_draw draw;
             draw.state = state;
             draw.group = data_group(*state, state->level);
