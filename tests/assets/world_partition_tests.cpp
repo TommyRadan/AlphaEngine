@@ -909,28 +909,71 @@ TEST_CASE("world partition: a streamed terrain's scatters give each tile its sha
     }
     CHECK(kept_whole == 1u);
 
-    // The tiles hold no more than the scatter's cap over the whole terrain, the first copies it places.
-    const std::optional<assets::streamed_objects> capped = assets::cut_streamed_objects(
-        two_grids(),
-        {{object_guid(1) + ".object.json",
-          ground(R"({"spacing": 1.5, "jitter": 0.8, "density": 0.6, "seed": 7, "min_scale": 0.5, "max_instances": 10})",
-                 "")}},
-        load,
-        "cells/streamed",
-        &error);
-    REQUIRE_MESSAGE(capped.has_value(), error);
-    REQUIRE(whole_copies(rocks).size() > 10u);
-    std::size_t held_in_all = 0;
-    for (const assets::world_partition_file& file : capped->files)
+    // The tiles hold the copies the component draws under its cap over the whole terrain: on a grid wider than
+    // one chunk, the first it places chunk by chunk, not the first row by row.
+    constexpr const char* dense = R"({"spacing": 0.5, "jitter": 0.8, "seed": 3, "max_instances": 100})";
+    const nlohmann::json dense_rule = nlohmann::json::parse(dense);
+    assets::scatter_rule dense_made;
+    dense_made.spacing = dense_rule["spacing"].get<float>();
+    dense_made.jitter = dense_rule["jitter"].get<float>();
+    dense_made.seed = dense_rule["seed"].get<std::uint32_t>();
+    REQUIRE(assets::scatter_grid_size(dense_made, whole) > assets::scatter_chunk_cells);
+    const std::vector<assets::scatter_placement> by_chunks =
+        assets::scatter_by_chunks(assets::scatter_surface{.field = whole}, dense_made);
+    const std::vector<assets::scatter_placement> by_rows =
+        assets::scatter(assets::scatter_surface{.field = whole}, dense_made);
+    REQUIRE(by_chunks.size() > 100u);
+    REQUIRE(by_rows.size() == by_chunks.size());
+    const std::vector<assets::scatter_placement> drawn{by_chunks.begin(), by_chunks.begin() + 100};
+    const auto holds = [](const std::vector<assets::scatter_placement>& copies, const assets::scatter_placement& copy)
     {
-        if (file.path.ends_with(".scatter"))
+        return std::count_if(copies.begin(),
+                             copies.end(),
+                             [&copy](const assets::scatter_placement& each)
+                             {
+                                 return std::abs(each.position.x - copy.position.x) < 1e-4f &&
+                                        std::abs(each.position.y - copy.position.y) < 1e-4f && each.yaw == copy.yaw &&
+                                        each.scale == copy.scale;
+                             });
+    };
+    // The test tells the two orders apart.
+    CHECK(std::any_of(by_rows.begin(),
+                      by_rows.begin() + 100,
+                      [&](const assets::scatter_placement& copy) { return holds(drawn, copy) == 0; }));
+    const std::optional<assets::streamed_objects> capped = assets::cut_streamed_objects(
+        two_grids(), {{object_guid(1) + ".object.json", ground(dense, "")}}, load, "cells/streamed", &error);
+    REQUIRE_MESSAGE(capped.has_value(), error);
+    std::vector<assets::scatter_placement> kept;
+    for (const assets::scene_object_source& tile : capped->objects)
+    {
+        const nlohmann::json object = nlohmann::json::parse(tile.text);
+        // A tile none of the kept copies stands on bakes none.
+        const nlohmann::json& fields = object["nodes"][0]["components"].back()["fields"];
+        if (!fields.contains("baked"))
         {
-            std::string reason;
-            const std::optional<std::vector<assets::scatter_placement>> held =
-                assets::decode_scatter_placements(file.bytes, reason);
-            REQUIRE(held.has_value());
-            held_in_all += held->size();
+            continue;
+        }
+        const std::string baked = fields["baked"].get<std::string>();
+        const auto file =
+            std::find_if(capped->files.begin(),
+                         capped->files.end(),
+                         [&baked](const assets::world_partition_file& each) { return each.path == baked; });
+        REQUIRE(file != capped->files.end());
+        std::string reason;
+        const std::optional<std::vector<assets::scatter_placement>> held =
+            assets::decode_scatter_placements(file->bytes, reason);
+        REQUIRE(held.has_value());
+        const nlohmann::json& position = object["nodes"][0]["transform"]["position"];
+        for (assets::scatter_placement placement : *held)
+        {
+            placement.position.x += position[0].get<float>() - 10.0f;
+            placement.position.y += position[1].get<float>() - 10.0f;
+            kept.push_back(placement);
         }
     }
-    CHECK(held_in_all == 10u);
+    REQUIRE(kept.size() == drawn.size());
+    for (const assets::scatter_placement& copy : drawn)
+    {
+        CHECK(holds(kept, copy) == 1);
+    }
 }

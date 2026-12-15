@@ -915,7 +915,7 @@ namespace assets
                 // (assets/hlod_build.hpp) and what it reaches (xatlas, meshoptimizer, the terrain, foliage and
                 // prefab readers, the mesh generators, the glTF importer and the texture decoder), the KTX2 writer
                 // and the HLOD files' packing; the cooked model format and the tool are keyed besides.
-                {"hlod", 2},
+                {"hlod", 3},
                 {"hlod_inputs", 1},
             };
             for (const versioned& entry : versions)

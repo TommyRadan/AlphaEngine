@@ -1108,10 +1108,11 @@ namespace assets
                         carried.insert(id);
                     }
                     std::vector<scatter_placement> placements =
-                        scatter(scatter_surface{.field = whole_field, .splat = splat ? &*splat : nullptr},
-                                scatter_rule_of(scatter_fields));
-                    // The copies past the scatter's cap, in the order it places them, are left out of the whole
-                    // terrain, as the component leaves them out of what it draws, so the tiles draw what it does.
+                        scatter_by_chunks(scatter_surface{.field = whole_field, .splat = splat ? &*splat : nullptr},
+                                          scatter_rule_of(scatter_fields));
+                    // The copies past the scatter's cap, in the order the component draws them, chunk by chunk,
+                    // are left out of the whole terrain, as the component leaves them out, so the tiles draw the
+                    // copies it does.
                     const auto cap = static_cast<std::size_t>(
                         std::max(0.0, number_field(scatter_fields, "max_instances", 100000.0)));
                     if (placements.size() > cap)

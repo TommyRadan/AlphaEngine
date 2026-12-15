@@ -28,7 +28,7 @@ namespace
 {
     // The cells along each side of a chunk: what an edit places again at
     // the least.
-    constexpr uint32_t chunk_cells = 16;
+    constexpr uint32_t chunk_cells = assets::scatter_chunk_cells;
 
     // The file @p reference names, a GUID looked up in @p services' asset
     // database or a VFS path, read into @p bytes; false with @p error saying

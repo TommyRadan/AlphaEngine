@@ -233,6 +233,25 @@ std::vector<assets::scatter_placement> assets::scatter(const scatter_surface& su
     return placements;
 }
 
+std::vector<assets::scatter_placement> assets::scatter_by_chunks(const scatter_surface& surface,
+                                                                 const scatter_rule& rule)
+{
+    std::vector<scatter_placement> placements;
+    const uint32_t grid = scatter_grid_size(rule, surface.field);
+    for (uint32_t y = 0; y < grid; y += scatter_chunk_cells)
+    {
+        for (uint32_t x = 0; x < grid; x += scatter_chunk_cells)
+        {
+            scatter_cells(surface,
+                          rule,
+                          scatter_cells_rect{
+                              x, y, std::min(x + scatter_chunk_cells, grid), std::min(y + scatter_chunk_cells, grid)},
+                          placements);
+        }
+    }
+    return placements;
+}
+
 core::math::mat4 assets::scatter_transform(const scatter_placement& placement, float align_to_normal) noexcept
 {
     const core::math::vec3 z_axis{0.0f, 0.0f, 1.0f};
