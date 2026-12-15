@@ -299,8 +299,11 @@ namespace runtime
      *        how a scene is converted from one form to the other.
      *
      * A scene that holds objects back (@c scene::held_back_objects) keeps
-     * their object files as they are, and is refused the whole form, which
-     * would lose them.
+     * their object files as they are, found by the GUID each file gives its
+     * object whatever it is named, and is refused the whole form, which
+     * would lose them. Saved to another objects directory than its source's
+     * (a save as), it copies their files there first, refused when one of
+     * them is not found or cannot be written.
      *
      * A split save gives each top-level node that lacks one (or shares one
      * with an earlier sibling, a copy's) an object GUID and keeps the orders

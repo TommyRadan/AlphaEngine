@@ -48,6 +48,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/guid.hpp>
 
 namespace assets
 {
@@ -90,6 +91,15 @@ namespace assets
                                                             bool keep_object_keys,
                                                             std::vector<std::string>& problems,
                                                             std::string* error = nullptr);
+
+    /**
+     * @brief The GUID an object file's text @p text gives its object, its
+     *        top-level @c "guid", read without parsing the rest of the file;
+     *        @c std::nullopt when it has none that is 32 hex digits. The
+     *        object's identity wherever its file is named otherwise, as
+     *        @ref join_scene_objects takes it.
+     */
+    ALPHA_API std::optional<core::guid> scene_object_id(std::string_view text);
 
     /**
      * @brief The native scene file @p scene as one document: its text when

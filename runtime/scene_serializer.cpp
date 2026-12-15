@@ -2165,20 +2165,6 @@ namespace runtime
             {
                 continue;
             }
-            if (chosen != nullptr)
-            {
-                // An object file is named by its object's GUID; one named otherwise is never chosen.
-                const std::optional<core::guid> id = core::guid::parse(
-                    std::string_view{name}.substr(0, name.size() - assets::scene_object_extension.size()));
-                if (!id.has_value() || !chosen->contains(*id))
-                {
-                    if (id.has_value() && held_back != nullptr)
-                    {
-                        held_back->insert(*id);
-                    }
-                    continue;
-                }
-            }
             assets::scene_object_source object{std::move(name), {}};
             if (!core::default_vfs().read_text_file(directory / core::os::utf8_path(object.name), object.text, &reason))
             {
@@ -2187,6 +2173,20 @@ namespace runtime
                     *error = "could not read " + object.name + ": " + reason;
                 }
                 return std::nullopt;
+            }
+            if (chosen != nullptr)
+            {
+                // An object is the GUID its file gives it, whatever the file is named, as the join takes it; a file
+                // that gives none is left out, as the join leaves it out.
+                const std::optional<core::guid> id = assets::scene_object_id(object.text);
+                if (!id.has_value() || !chosen->contains(*id))
+                {
+                    if (id.has_value() && held_back != nullptr)
+                    {
+                        held_back->insert(*id);
+                    }
+                    continue;
+                }
             }
             objects.push_back(std::move(object));
         }
@@ -2255,6 +2255,78 @@ namespace runtime
         return save_scene(scene, path, scene.source_split() ? scene_layout::split : scene_layout::whole);
     }
 
+    namespace
+    {
+        // The object files in @p directory of the objects @p wanted names, by the GUID each file gives its object
+        // (assets::scene_object_id), with their texts.
+        std::vector<assets::scene_object_source> object_files_of(const std::filesystem::path& directory,
+                                                                 const std::set<core::guid>& wanted)
+        {
+            std::vector<assets::scene_object_source> found;
+            if (wanted.empty())
+            {
+                return found;
+            }
+            core::vfs& files = core::default_vfs();
+            for (std::string& name : files.list_directory(directory))
+            {
+                if (!name.ends_with(assets::scene_object_extension))
+                {
+                    continue;
+                }
+                assets::scene_object_source object{std::move(name), {}};
+                if (!files.read_text_file(directory / core::os::utf8_path(object.name), object.text))
+                {
+                    continue;
+                }
+                const std::optional<core::guid> id = assets::scene_object_id(object.text);
+                if (id.has_value() && wanted.contains(*id))
+                {
+                    found.push_back(std::move(object));
+                }
+            }
+            return found;
+        }
+
+        // Before @p scene, which holds objects back, is saved to @p path: their object files, which a save leaves as
+        // they are, copied from the scene's source into @p path's objects directory when that is another, so the
+        // save there keeps them too. False, with @p error, when one of them is not found or cannot be written.
+        bool copy_held_back_objects(const runtime::scene& scene, const std::filesystem::path& path, std::string* error)
+        {
+            const std::filesystem::path to = assets::scene_objects_directory(path).lexically_normal();
+            const std::filesystem::path from = assets::scene_objects_directory(scene.source_path()).lexically_normal();
+            if (to == from)
+            {
+                return true;
+            }
+            if (scene.source_path().empty())
+            {
+                *error = "the scene has no source file to read them from";
+                return false;
+            }
+            const std::vector<assets::scene_object_source> held = object_files_of(from, scene.held_back_objects());
+            std::set<core::guid> carried;
+            for (const assets::scene_object_source& object : held)
+            {
+                carried.insert(*assets::scene_object_id(object.text));
+            }
+            if (carried.size() != scene.held_back_objects().size())
+            {
+                *error = "the files of " + std::to_string(scene.held_back_objects().size() - carried.size()) +
+                         " of them are not in " + core::os::path_to_utf8(from);
+                return false;
+            }
+            for (const assets::scene_object_source& object : held)
+            {
+                if (!core::default_vfs().write_text_file(to / core::os::utf8_path(object.name), object.text, error))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    } // namespace
+
     bool save_scene(runtime::scene& scene, const std::filesystem::path& path, scene_layout layout)
     {
         if (layout == scene_layout::whole && !scene.held_back_objects().empty())
@@ -2264,8 +2336,17 @@ namespace runtime
                     scene.held_back_objects().size());
             return false;
         }
-        const scene_document document = save_scene_nodes(scene, layout == scene_layout::split);
         std::string error;
+        if (!scene.held_back_objects().empty() && !copy_held_back_objects(scene, path, &error))
+        {
+            LOG_ERR("scene save: %s holds %zu objects back, whose files could not be carried to %s: %s",
+                    core::os::path_to_utf8(scene.source_path()).c_str(),
+                    scene.held_back_objects().size(),
+                    core::os::path_to_utf8(path).c_str(),
+                    error.c_str());
+            return false;
+        }
+        const scene_document document = save_scene_nodes(scene, layout == scene_layout::split);
         const bool written = layout == scene_layout::split
                                  ? write_scene_file(document, path, scene.held_back_objects(), &error)
                                  : write_scene_file(document, path, layout, &error);
@@ -2302,12 +2383,8 @@ namespace runtime
                 }
                 return files.write_text_file(file, text, error);
             };
-            // The object files a split write keeps; every other one is deleted.
+            // The object files a split write keeps, with those of the held-back objects; every other one is deleted.
             std::set<std::string> kept;
-            for (const core::guid& id : held_back)
-            {
-                kept.insert(id.to_string() + std::string{assets::scene_object_extension});
-            }
             if (layout == scene_layout::whole)
             {
                 if (!write_if_changed(path, document.to_string()))
@@ -2336,6 +2413,11 @@ namespace runtime
                 {
                     return false;
                 }
+            }
+            // A held-back object's file is found by the GUID it gives, whatever its name.
+            for (const assets::scene_object_source& object : object_files_of(directory, held_back))
+            {
+                kept.insert(object.name);
             }
             for (const std::string& name : files.list_directory(directory))
             {
@@ -2572,21 +2654,34 @@ namespace runtime
         std::size_t count = 0;
         for (node* top : loaded)
         {
-            if (top == nullptr || held_back.erase(top->object_id()) == 0)
+            if (top == nullptr)
             {
                 continue;
             }
+            // An object the scene does not hold back is already loaded, or was never the scene's: not loaded twice.
+            if (held_back.erase(top->object_id()) == 0)
+            {
+                target.destroy_node(*top);
+                continue;
+            }
             ++count;
-            // Placed among the objects as a join places it, by the order it was saved with and then its GUID, so
-            // the orders still ascend and a save rewrites no file for it.
+            // Placed among the objects as a join places it, by the order it was saved with and then its GUID: after
+            // the last sibling with an order that a join puts before it, so the orders still ascend and a save
+            // rewrites no file for it, a sibling without a finite order staying where it is.
             const object_key key{top->object_id(), top->object_order()};
             std::size_t index = 0;
+            std::size_t position = 0;
             for (const node* sibling : target.root.children())
             {
-                if (sibling != top && sibling != nullptr && std::isfinite(sibling->object_order()) &&
+                if (sibling == top || sibling == nullptr)
+                {
+                    continue;
+                }
+                ++position;
+                if (std::isfinite(sibling->object_order()) &&
                     joined_before(object_key{sibling->object_id(), sibling->object_order()}, key))
                 {
-                    ++index;
+                    index = position;
                 }
             }
             target.root.insert(*top, index);
