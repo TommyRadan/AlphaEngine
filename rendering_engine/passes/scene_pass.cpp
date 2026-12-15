@@ -1272,7 +1272,7 @@ namespace rendering_engine
             const std::size_t first_item = m_collected.size();
             if (draw.drawable)
             {
-                m_collected.push_back(draw.item);
+                m_collected.push_back(drawn_item(draw));
                 m_collected_bounds.push_back(has_bounds ? bounds : core::math::aabb{});
                 m_collected_bounded.push_back(has_bounds ? 1 : 0);
                 m_collected_geometry_bounds.push_back(draw.geometry_bounds);

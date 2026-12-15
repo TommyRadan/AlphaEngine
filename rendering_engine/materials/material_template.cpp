@@ -15,6 +15,7 @@
 #include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/view_resources.hpp>
+#include <rendering_engine/wireframe_edges.hpp>
 
 namespace
 {
@@ -443,6 +444,16 @@ namespace rendering_engine
             pipeline_descriptor.attachments = {order_independent_attachments(view_scene_depth_format)};
         }
         pipeline_descriptor.rasterizer = to_rasterizer_state(key);
+        // A device that rasterizes no polygon as lines draws a wireframe
+        // variant of the scene and its depth as a line list, over the edges
+        // the mesh draw builder hands those passes (wireframe_edges.hpp).
+        if (key.polygon == gpu::polygon_mode::line && !key.mesh && !key.capture &&
+            m_descriptor.topology == gpu::primitive_topology::triangles &&
+            draws_wireframe_as_lines(m_device->features()))
+        {
+            pipeline_descriptor.topology = gpu::primitive_topology::lines;
+            pipeline_descriptor.rasterizer.polygon = gpu::polygon_mode::fill;
+        }
         if (m_descriptor.frame_layout.valid())
         {
             pipeline_descriptor.bind_group_layouts.push_back(m_descriptor.frame_layout);

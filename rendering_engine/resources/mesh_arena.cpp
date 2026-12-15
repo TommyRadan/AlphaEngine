@@ -11,6 +11,7 @@
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/render_feature_plan.hpp>
+#include <rendering_engine/wireframe_edges.hpp>
 
 namespace rendering_engine
 {
@@ -457,6 +458,12 @@ namespace rendering_engine
         gpu::buffer_descriptor index_descriptor{};
         index_descriptor.size = static_cast<size_t>(index_capacity);
         index_descriptor.usage = gpu::buffer_usage_index | gpu::buffer_usage_copy_dst | traced;
+        // A wireframe's edges are written from the indices in a compute
+        // pass on a device that rasterizes no polygon as lines.
+        if (draws_wireframe_as_lines(m_device->features()))
+        {
+            index_descriptor.usage |= gpu::buffer_usage_storage;
+        }
         index_descriptor.hint = gpu::buffer_usage_hint::static_data;
         opened.index_buffer = m_device->create_buffer(index_descriptor);
 

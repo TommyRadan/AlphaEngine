@@ -1467,6 +1467,9 @@ void rendering_engine::renderer::render()
     // The morphed meshes' vertex streams, written before any view draws
     // them (and skins them, in the passes' vertex stages).
     m_mesh_draws.record_morphs(*encoder);
+    // The wireframe edges the frame's draws ask for, on a device that
+    // rasterizes no polygon as lines.
+    m_mesh_draws.record_wireframe_edges(gpu, *encoder);
     // The scene's acceleration structures, built before any view traces
     // them: every frame while ray-traced shadows or reflections, the screen
     // probes or the path tracer's hardware traversal run, else on a frame

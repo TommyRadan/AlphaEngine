@@ -17,6 +17,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/lighting/path_tracing_scene.hpp>
 #include <rendering_engine/resources/cluster_streaming.hpp>
+#include <rendering_engine/wireframe_edges.hpp>
 
 namespace rendering_engine
 {
@@ -279,6 +280,12 @@ namespace rendering_engine
             gpu::buffer_descriptor index_descriptor{};
             index_descriptor.size = data.indices.size() * sizeof(uint32_t);
             index_descriptor.usage = gpu::buffer_usage_index | traced;
+            // A wireframe's edges are written from the indices in a compute
+            // pass on a device that rasterizes no polygon as lines.
+            if (draws_wireframe_as_lines(device.features()))
+            {
+                index_descriptor.usage |= gpu::buffer_usage_storage;
+            }
             index_descriptor.initial_data = data.indices.data();
             asset->index_buffer = device.create_buffer(index_descriptor);
             asset->index_count = static_cast<uint32_t>(data.indices.size());

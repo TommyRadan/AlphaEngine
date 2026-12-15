@@ -55,6 +55,8 @@ target_sources(alpha_render PRIVATE
     view.hpp
     view_resources.cpp
     view_resources.hpp
+    wireframe_edges.cpp
+    wireframe_edges.hpp
 )
 
 add_subdirectory(camera)
