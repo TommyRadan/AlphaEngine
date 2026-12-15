@@ -3,6 +3,8 @@
 
 #include <rendering_engine/materials/pipeline_variant.hpp>
 
+#include <cassert>
+
 #include <rendering_engine/materials/material_parameters.hpp>
 
 namespace rendering_engine
@@ -124,6 +126,9 @@ namespace rendering_engine
 
     pipeline_variant_key edges_variant(const pipeline_variant_key& key)
     {
+        // The packed word holds edges in place of the polygon mode, so only
+        // a line key may draw edges.
+        assert(key.polygon == gpu::polygon_mode::line && "edges_variant: only a wireframe key draws edges");
         pipeline_variant_key edges = key;
         edges.edges = true;
         return edges;

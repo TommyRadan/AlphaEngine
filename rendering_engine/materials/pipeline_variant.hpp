@@ -495,9 +495,10 @@ namespace rendering_engine
         // The pipeline draws a wireframe as a line list over the edges of
         // its draw's triangles (@ref edges_variant), on a device that
         // rasterizes no polygon as lines (wireframe_edges.hpp); meaningful
-        // only with @c polygon line. A draw asks for it only when it has
-        // those edges, so every other draw of a wireframe keeps the
-        // triangle list.
+        // only with @c polygon line, which @ref pack leaves out of its word
+        // while @c edges is set (@ref edges_variant asserts the pair). A draw
+        // asks for it only when it has those edges, so every other draw of a
+        // wireframe keeps the triangle list.
         bool edges{false};
 
         // The key as one 64-bit word: the keyword mask in the low 49

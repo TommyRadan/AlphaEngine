@@ -11,7 +11,9 @@
 
 struct Params
 {
-    // The run's first index in the index buffer, and its whole triangles.
+    // The run's first index, counted from the start of the bound range of the
+    // index buffer (rendering_engine::plan_wireframe_edges), and its whole
+    // triangles.
     uint firstIndex;
     uint triangleCount;
     uint padding0;

@@ -21,14 +21,6 @@ namespace rendering_engine::gpu
         uint32_t uniform_buffers{0};
 
         friend constexpr bool operator==(const webgpu_stage_limits&, const webgpu_stage_limits&) = default;
-
-        /** @brief Whether every limit here is at least @p other's. */
-        constexpr bool covers(const webgpu_stage_limits& other) const noexcept
-        {
-            return sampled_textures >= other.sampled_textures && samplers >= other.samplers &&
-                   storage_buffers >= other.storage_buffers && storage_textures >= other.storage_textures &&
-                   uniform_buffers >= other.uniform_buffers;
-        }
     };
 
     /** @brief WebGPU's default per-stage limits: what any browser's WebGPU gives, a phone's included. */
