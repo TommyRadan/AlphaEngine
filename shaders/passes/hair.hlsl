@@ -18,7 +18,9 @@
 // strands blend in no order among themselves and write no depth, so every
 // pass after them that reads the scene depth or the motion vectors takes
 // their pixels for the background's: the transparent surfaces and the
-// particles draw over them, and the depth of field, the motion blur, the
+// particles draw over them, the temporal upscaler (temporal AA, FSR 2 and
+// its reactive mask) reprojects them by the background's motion, so a
+// moving strand trails, and the depth of field, the motion blur, the
 // volumetric fog and frame generation treat them as what lies behind. It is
 // lit through the hair shading model (include/hair_shading.hlsli) by the
 // view's ambient and directional lights and its clustered point and spot

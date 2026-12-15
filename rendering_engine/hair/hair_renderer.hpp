@@ -129,29 +129,30 @@ namespace rendering_engine
      * before for the hysteresis); the ribbons face the view's camera, are at
      * least a pixel wide, and cover their share of a pixel.
      *
-     * In the shadow stage a hair that casts shadows draws its depth into
-     * each active cascade of the directional light's shadow map, facing the
-     * light. In the scene stage, after the sky and the clouds, the hair
-     * writes the scene depth where a ribbon covers at least half of a pixel,
-     * then blends over the scene colour by the share of each pixel it covers,
-     * tested against that depth, so a strand thinner than a pixel keeps its
-     * coverage under temporal AA over the sky as over the scene, and the
-     * strands behind one that covers its pixels stay hidden; the thin strands
-     * blend in no order among themselves and write no depth, so every pass
-     * after them that reads the scene depth or the motion vectors takes their
+     * In the shadow stage a hair that casts shadows draws its depth into each
+     * active cascade of the directional light's shadow map, facing the light.
+     * In the scene stage, after the sky and the clouds, the hair writes the
+     * scene depth where a ribbon covers at least half of a pixel, then blends
+     * over the scene colour by the share of each pixel it covers, tested
+     * against that depth, so a strand thinner than a pixel keeps its coverage
+     * under temporal AA over the sky as over the scene, and the strands
+     * behind one that covers its pixels stay hidden; the thin strands blend
+     * in no order among themselves and write no depth, so every pass after
+     * them that reads the scene depth or the motion vectors takes their
      * pixels for the background's: the transparent surfaces and particles
-     * draw over them, the particles collide and fade against what lies
-     * behind them, and the depth of field, the motion blur, the volumetric
-     * fog and frame generation blur, fog and move them as the background
-     * (a target of the hair's own depth and motion for those passes is not
-     * drawn). While the view has a shadowing directional
-     * light (or else its first directional light), a hair draws its deep
-     * opacity map first: its front depth as the light sees it, then the
-     * opacity of the hair beyond that front in four layers, over a box that
-     * holds the hair; the scene draw then dims that light by the hair in
-     * front of each fragment and looks the cascades up where the light enters
-     * the hair. Strands stay out of the ray-tracing scene, the local lights'
-     * shadow atlas and the virtual shadow map.
+     * draw over them, the particles collide and fade against what lies behind
+     * them, the temporal upscaler (temporal AA, FSR 2 and its reactive mask)
+     * reprojects them by the background's motion, so a moving strand trails,
+     * and the depth of field, the motion blur, the volumetric fog and frame
+     * generation blur, fog and move them as the background (a target of the
+     * hair's own depth and motion for those passes is not drawn). While the
+     * view has a shadowing directional light (or else its first directional
+     * light), a hair draws its deep opacity map first: its front depth as the
+     * light sees it, then the opacity of the hair beyond that front in four
+     * layers, over a box that holds the hair; the scene draw then dims that
+     * light by the hair in front of each fragment and looks the cascades up
+     * where the light enters the hair. Strands stay out of the ray-tracing
+     * scene, the local lights' shadow atlas and the virtual shadow map.
      */
     class ALPHA_API hair_renderer
     {
