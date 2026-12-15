@@ -34,6 +34,7 @@
 #include <rendering_engine/gpu/surface.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/gpu/types.hpp>
+#include <rendering_engine/gpu/webgpu_limits.hpp>
 
 namespace core
 {
@@ -68,10 +69,9 @@ namespace rendering_engine::gpu
         // runner).
         bool software_adapter{false};
 
-        // Ask the WebGPU adapter for WebGPU's default limits and no optional
-        // feature, the tier every browser's WebGPU gives, instead of all it
-        // has.
-        bool core_limits{false};
+        // The limits the WebGPU device asks of its adapter: all it has, the
+        // desktop tier's, or WebGPU's defaults with no optional feature.
+        webgpu_tier webgpu_limits{webgpu_tier::adapter};
 
         debug_layer_mode debug_layer{debug_layer_mode::automatic};
     };

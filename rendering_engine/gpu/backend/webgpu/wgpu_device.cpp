@@ -89,7 +89,7 @@ namespace rendering_engine::gpu::backend::webgpu
     void wgpu_device::configure(const device_options& options)
     {
         m_software_adapter = options.software_adapter;
-        m_core_limits = options.core_limits;
+        m_tier = options.webgpu_limits;
     }
 
     bool wgpu_device::wait(const wgpu::Future& future)
@@ -215,6 +215,20 @@ namespace rendering_engine::gpu::backend::webgpu
                 to_string(adapter_info.description).c_str(),
                 static_cast<unsigned>(adapter_info.backendType));
 
+        wgpu::Limits supported{};
+        m_adapter.GetLimits(&supported);
+        const webgpu_tier tier = resolve_webgpu_tier(m_tier,
+                                                     webgpu_stage_limits{supported.maxSampledTexturesPerShaderStage,
+                                                                         supported.maxSamplersPerShaderStage,
+                                                                         supported.maxStorageBuffersPerShaderStage,
+                                                                         supported.maxStorageTexturesPerShaderStage,
+                                                                         supported.maxUniformBuffersPerShaderStage});
+        if (tier != m_tier)
+        {
+            LOG_WRN("webgpu: the adapter lacks the desktop tier's limits; the device asks for WebGPU's defaults");
+        }
+        const bool core = tier == webgpu_tier::core;
+
         // The optional features the engine uses where the adapter has them.
         std::vector<wgpu::FeatureName> features;
         // In the core tier none is asked for, as a browser may offer none.
@@ -228,23 +242,38 @@ namespace rendering_engine::gpu::backend::webgpu
                                                 // passes use.
                                                 wgpu::FeatureName::TextureFormatsTier2})
         {
-            if (!m_core_limits && m_adapter.HasFeature(feature))
+            if (!core && m_adapter.HasFeature(feature))
             {
                 features.push_back(feature);
             }
         }
-        m_float32_filterable = !m_core_limits && m_adapter.HasFeature(wgpu::FeatureName::Float32Filterable);
-        wgpu::Limits supported{};
-        m_adapter.GetLimits(&supported);
+        m_float32_filterable = !core && m_adapter.HasFeature(wgpu::FeatureName::Float32Filterable);
+        // The desktop tier: WebGPU's defaults (a limit left undefined) with
+        // its per-stage limits raised.
+        wgpu::Limits desktop{};
+        desktop.maxSampledTexturesPerShaderStage = webgpu_desktop_stage_limits.sampled_textures;
+        desktop.maxSamplersPerShaderStage = webgpu_desktop_stage_limits.samplers;
+        desktop.maxStorageBuffersPerShaderStage = webgpu_desktop_stage_limits.storage_buffers;
+        desktop.maxStorageTexturesPerShaderStage = webgpu_desktop_stage_limits.storage_textures;
+        desktop.maxUniformBuffersPerShaderStage = webgpu_desktop_stage_limits.uniform_buffers;
 
         wgpu::DeviceDescriptor descriptor{};
         descriptor.requiredFeatureCount = features.size();
         descriptor.requiredFeatures = features.data();
         // Without required limits the device gets WebGPU's defaults.
-        descriptor.requiredLimits = m_core_limits ? nullptr : &supported;
-        if (m_core_limits)
+        switch (tier)
         {
+        case webgpu_tier::adapter:
+            descriptor.requiredLimits = &supported;
+            break;
+        case webgpu_tier::desktop:
+            descriptor.requiredLimits = &desktop;
+            LOG_INF("webgpu: the device asks for the desktop tier's limits");
+            break;
+        case webgpu_tier::core:
+            descriptor.requiredLimits = nullptr;
             LOG_INF("webgpu: the device asks for WebGPU's default limits and no optional feature");
+            break;
         }
         descriptor.SetDeviceLostCallback(
             wgpu::CallbackMode::AllowSpontaneous,

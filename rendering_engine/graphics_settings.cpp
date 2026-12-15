@@ -69,6 +69,8 @@ namespace rendering_engine
         {
         case webgpu_limits::adapter:
             return "adapter";
+        case webgpu_limits::desktop:
+            return "desktop";
         case webgpu_limits::core:
             return "core";
         }

@@ -152,6 +152,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/gpu/surface.hpp
     rendering_engine/gpu/texture.hpp
     rendering_engine/gpu/types.hpp
+    rendering_engine/gpu/webgpu_limits.hpp
     rendering_engine/gpu_profiler.hpp
     rendering_engine/graphics_settings.hpp
     rendering_engine/hair/hair.hpp

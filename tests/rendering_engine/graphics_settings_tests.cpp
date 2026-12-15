@@ -144,12 +144,15 @@ TEST_CASE("graphics settings: the backend, the d3d12 adapter and the d3d12 debug
     }
 }
 
-TEST_CASE("graphics settings: the webgpu device asks for the adapter's limits, or the core tier")
+TEST_CASE("graphics settings: the webgpu device asks for the adapter's limits, the desktop tier or the core tier")
 {
     using rendering_engine::webgpu_limits;
 
     registered_graphics s;
     CHECK(s.graphics.webgpu_device_limits == webgpu_limits::adapter);
+    s.apply_command_line({"--webgpu-limits", "desktop"});
+    CHECK(s.graphics.webgpu_device_limits == webgpu_limits::desktop);
+    CHECK(std::string(webgpu_limits_name(webgpu_limits::desktop)) == "desktop");
     s.apply_command_line({"--webgpu-limits", "core"});
     CHECK(s.graphics.webgpu_device_limits == webgpu_limits::core);
     s.apply_command_line({"--webgpu-limits", "most"});

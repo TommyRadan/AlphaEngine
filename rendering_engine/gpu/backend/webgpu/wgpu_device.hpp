@@ -342,8 +342,8 @@ namespace rendering_engine::gpu::backend::webgpu
         wgpu::PresentMode m_present_mode{wgpu::PresentMode::Fifo};
         bool m_float32_filterable{false};
         bool m_software_adapter{false};
-        // WebGPU's default limits and no optional feature (device_options::core_limits).
-        bool m_core_limits{false};
+        // The limits the device asks of its adapter (device_options::webgpu_limits).
+        webgpu_tier m_tier{webgpu_tier::adapter};
         bool m_lost{false};
         // A read-back of a buffer in the browser (read_buffer): the bytes of
         // the last copy that mapped, from `begin` in the buffer, and whether

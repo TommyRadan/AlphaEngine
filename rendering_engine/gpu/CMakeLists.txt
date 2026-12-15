@@ -67,6 +67,7 @@ target_sources(alpha_rhi PRIVATE
     vertex_input.cpp
     vertex_input.hpp
     wgsl.cpp
+    webgpu_limits.hpp
     wgsl.hpp
 )
 
