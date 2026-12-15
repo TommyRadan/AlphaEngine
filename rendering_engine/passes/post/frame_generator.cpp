@@ -66,6 +66,22 @@ namespace rendering_engine
         return first_is_whole ? frame_generation_views::whole : frame_generation_views::part;
     }
 
+    const char* frame_generation_views_problem(frame_generation_views views) noexcept
+    {
+        switch (views)
+        {
+        case frame_generation_views::whole:
+            return "";
+        case frame_generation_views::none_on_swapchain:
+            return "with no view on the swapchain";
+        case frame_generation_views::several:
+            return "with several views on the swapchain";
+        case frame_generation_views::part:
+            return "whose one view draws part of the swapchain";
+        }
+        return "";
+    }
+
     frame_generator::frame_generator(gpu::device& device) : m_device(&device) {}
 
     frame_generator::~frame_generator()

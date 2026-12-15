@@ -127,6 +127,12 @@ namespace rendering_engine
     ALPHA_API frame_generation_views frame_generation_views_of(size_t swapchain_views, bool first_is_whole) noexcept;
 
     /**
+     * @brief The frames @p views keeps frame generation from, as the renderer's warning names them ("with no view
+     *        on it", ...); empty for @ref frame_generation_views::whole. Device-free.
+     */
+    ALPHA_API const char* frame_generation_views_problem(frame_generation_views views) noexcept;
+
+    /**
      * @brief The frame generator pass interface: an image between the
      *        frame before and this one.
      *

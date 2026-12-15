@@ -95,4 +95,11 @@ TEST_CASE("frame generation runs with one view drawing the whole swapchain")
     CHECK(re::frame_generation_views_of(0, false) == re::frame_generation_views::none_on_swapchain);
     CHECK(re::frame_generation_views_of(2, true) == re::frame_generation_views::several);
     CHECK(re::frame_generation_views_of(1, false) == re::frame_generation_views::part);
+    CHECK(std::string(re::frame_generation_views_problem(re::frame_generation_views::whole)).empty());
+    CHECK(std::string(re::frame_generation_views_problem(re::frame_generation_views::none_on_swapchain)) ==
+          "with no view on the swapchain");
+    CHECK(std::string(re::frame_generation_views_problem(re::frame_generation_views::several)) ==
+          "with several views on the swapchain");
+    CHECK(std::string(re::frame_generation_views_problem(re::frame_generation_views::part)) ==
+          "whose one view draws part of the swapchain");
 }
