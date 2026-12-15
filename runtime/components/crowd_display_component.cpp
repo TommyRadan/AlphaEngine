@@ -235,6 +235,9 @@ void runtime::crowd_display_component::extract(node& owner)
     bool animated = sync_animated(owner);
     if (animated)
     {
+        // Loaded and its draws made first, so a model that loads but cannot be drawn hands the band back to the mesh
+        // in this frame.
+        m_animated->prepare(owner);
         resolve_gaits();
         animated = m_animated->can_draw() && !m_gait_clips.empty();
     }

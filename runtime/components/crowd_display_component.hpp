@@ -163,7 +163,13 @@ namespace runtime
                               std::shared_ptr<const rendering_engine::gltf_model> model,
                               std::string_view reference = {});
 
-        /** @brief The copies the near band animates, or null while it draws @ref near_mesh. */
+        /**
+         * @brief The copies the near band animates: present while a near model
+         *        and texture are set (@ref near_model and @ref near_animation,
+         *        or @ref set_near_sources), even while @ref near_mesh draws in
+         *        their place because they have not loaded or cannot draw;
+         *        null without them.
+         */
         const animated_instances_component* near_instances() const noexcept;
 
         /**
@@ -206,7 +212,8 @@ namespace runtime
         static void destroy_proxy(rendering_engine::render_world* world, band_draw& draw);
 
         // Makes, keeps or drops the near band's animated copies by the
-        // fields and the sources given; true while it animates.
+        // fields and the sources given; true while copies are wanted, whether
+        // or not they can draw yet.
         bool sync_animated(node& owner);
         // Reads the gaits against the texture once it has loaded.
         void resolve_gaits();

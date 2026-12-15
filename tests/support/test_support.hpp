@@ -10,6 +10,7 @@
 #pragma once
 
 #include <filesystem>
+#include <locale>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -82,6 +83,28 @@ namespace tests
     private:
         core::logging::verbosity m_previous;
     };
+    /**
+     * @brief Replaces the global C++ locale for its lifetime with one that
+     *        writes and reads numbers with a decimal comma, and switches the C
+     *        numeric locale to a decimal-comma one when the system has one
+     *        installed (many build machines have none, so the C++ locale is
+     *        what every run can rely on); restores both after.
+     */
+    struct decimal_comma_locale
+    {
+        decimal_comma_locale();
+        ~decimal_comma_locale();
+
+        decimal_comma_locale(const decimal_comma_locale&) = delete;
+        decimal_comma_locale& operator=(const decimal_comma_locale&) = delete;
+        decimal_comma_locale(decimal_comma_locale&&) = delete;
+        decimal_comma_locale& operator=(decimal_comma_locale&&) = delete;
+
+    private:
+        std::locale m_previous;
+        std::string m_previous_c;
+    };
+
     /**
      * @brief The type key of a type with internal linkage in another
      *        translation unit (support/type_key_probe.cpp), whose name a type

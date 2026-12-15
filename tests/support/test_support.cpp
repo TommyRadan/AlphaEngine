@@ -3,13 +3,16 @@
 
 #include <tests/support/test_support.hpp>
 
+#include <clocale>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <locale>
 #include <random>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <system_error>
 
 #include <core/os/os.hpp>
@@ -94,4 +97,46 @@ tests::scoped_log_level::scoped_log_level(core::logging::verbosity level) : m_pr
 tests::scoped_log_level::~scoped_log_level()
 {
     core::logging::set_level(m_previous);
+}
+
+namespace
+{
+    // Numbers with a decimal comma and a full stop between groups of three digits.
+    struct comma_numpunct : std::numpunct<char>
+    {
+    protected:
+        char do_decimal_point() const override
+        {
+            return ',';
+        }
+
+        char do_thousands_sep() const override
+        {
+            return '.';
+        }
+
+        std::string do_grouping() const override
+        {
+            return "\3";
+        }
+    };
+} // namespace
+
+tests::decimal_comma_locale::decimal_comma_locale()
+    : m_previous{std::locale::global(std::locale{std::locale::classic(), new comma_numpunct})},
+      m_previous_c{std::setlocale(LC_NUMERIC, nullptr)}
+{
+    for (const char* name : {"de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8", "fr_FR.utf8", "German_Germany.1252"})
+    {
+        if (std::setlocale(LC_NUMERIC, name) != nullptr)
+        {
+            break;
+        }
+    }
+}
+
+tests::decimal_comma_locale::~decimal_comma_locale()
+{
+    std::locale::global(m_previous);
+    std::setlocale(LC_NUMERIC, m_previous_c.c_str());
 }

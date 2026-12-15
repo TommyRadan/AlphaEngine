@@ -1132,6 +1132,17 @@ namespace runtime
         s.records_dirty = true;
     }
 
+    void animated_instances_component::prepare(node& owner)
+    {
+        if (!m_state->active || m_state->world == nullptr)
+        {
+            return;
+        }
+        const engine_services* services = services_of(owner);
+        load_sources(services);
+        make_draws(services);
+    }
+
     void animated_instances_component::extract(node& owner)
     {
         state& s = *m_state;
@@ -1139,9 +1150,7 @@ namespace runtime
         {
             return;
         }
-        const engine_services* services = services_of(owner);
-        load_sources(services);
-        make_draws(services);
+        prepare(owner);
         if (s.draws.empty())
         {
             return;

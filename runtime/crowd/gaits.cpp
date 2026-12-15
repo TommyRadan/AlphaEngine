@@ -13,23 +13,6 @@
 #include <core/log.hpp>
 #include <core/settings_parse.hpp>
 
-namespace
-{
-    std::string_view trim(std::string_view text)
-    {
-        const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
-        while (!text.empty() && space(text.front()))
-        {
-            text.remove_prefix(1);
-        }
-        while (!text.empty() && space(text.back()))
-        {
-            text.remove_suffix(1);
-        }
-        return text;
-    }
-} // namespace
-
 std::vector<runtime::crowd::gait> runtime::crowd::parse_gaits(std::string_view text)
 {
     std::vector<gait> gaits;
@@ -39,28 +22,28 @@ std::vector<runtime::crowd::gait> runtime::crowd::parse_gaits(std::string_view t
         const std::string_view entry = text.substr(0, comma);
         text = comma == std::string_view::npos ? std::string_view{} : text.substr(comma + 1);
         const std::size_t equals = entry.find('=');
-        const std::string_view clip = trim(entry.substr(0, equals));
+        const std::string_view clip = core::trim(entry.substr(0, equals));
         if (clip.empty())
         {
-            if (!trim(entry).empty())
+            if (!core::trim(entry).empty())
             {
                 LOG_WRN("crowd gaits: '%.*s' names no clip, left out",
-                        static_cast<int>(trim(entry).size()),
-                        trim(entry).data());
+                        static_cast<int>(core::trim(entry).size()),
+                        core::trim(entry).data());
             }
             continue;
         }
         gait parsed{.clip = std::string{clip}};
         if (equals != std::string_view::npos)
         {
-            const std::string_view number = trim(entry.substr(equals + 1));
+            const std::string_view number = core::trim(entry.substr(equals + 1));
             // Read in the C locale whatever locale the game set, as the settings read their numbers.
             const std::optional<float> speed = core::parse_float(number, 0.0f, std::numeric_limits<float>::max());
             if (!speed.has_value())
             {
                 LOG_WRN("crowd gaits: '%.*s' has no speed of zero or more after its '=', left out",
-                        static_cast<int>(trim(entry).size()),
-                        trim(entry).data());
+                        static_cast<int>(core::trim(entry).size()),
+                        core::trim(entry).data());
                 continue;
             }
             parsed.speed = speed;
