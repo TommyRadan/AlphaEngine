@@ -51,6 +51,8 @@ namespace rendering_engine
             depth_fragment,
             opacity_vertex,
             opacity_fragment,
+            scene_depth_vertex,
+            scene_depth_fragment,
         };
 
         float hash_unit(std::uint32_t value)
@@ -106,7 +108,7 @@ namespace rendering_engine
     std::vector<math::vec4> pack_hair_point_info(const assets::strand_asset& strands, bool cards)
     {
         const assets::strand_set& set = cards ? strands.guides : strands.render;
-        const float card_half_width = 0.5f * hair_guide_spacing(strands);
+        const float card_half_width = 0.5f * hair_card_width * hair_guide_spacing(strands);
         std::vector<math::vec4> info;
         info.reserve(set.points.size());
         for (std::size_t s = 0; s < set.count(); ++s)
@@ -123,6 +125,31 @@ namespace rendering_engine
             }
         }
         return info;
+    }
+
+    float hair_card_coverage(const assets::strand_asset& strands, float width_scale)
+    {
+        const float spacing = hair_guide_spacing(strands);
+        const std::size_t guides = strands.guides.count();
+        if (!(spacing > 0.0f) || guides == 0 || strands.render.radii.empty())
+        {
+            return 1.0f;
+        }
+        double width = 0.0;
+        for (std::size_t s = 0; s < strands.render.count(); ++s)
+        {
+            const std::size_t first = strands.render.offsets[s];
+            const std::size_t last = std::min<std::size_t>(strands.render.offsets[s + 1], strands.render.radii.size());
+            double sum = 0.0;
+            for (std::size_t p = first; p < last; ++p)
+            {
+                sum += strands.render.radii[p];
+            }
+            width += last > first ? 2.0 * sum / static_cast<double>(last - first) : 0.0;
+        }
+        const double share =
+            width * std::max(width_scale, 0.0f) / (static_cast<double>(guides) * hair_card_width * spacing);
+        return static_cast<float>(std::clamp(share, 0.0, 1.0));
     }
 
     math::mat4 hair_opacity_view_projection(const math::aabb& bounds,
@@ -174,6 +201,9 @@ namespace rendering_engine
         std::array<gpu::bind_group, 2> groups{};
         std::array<std::uint32_t, 2> point_counts{};
         float guide_spacing{0.0f};
+        float card_coverage{1.0f};
+        // The width scale @ref card_coverage was worked out for.
+        float coverage_scale{-1.0f};
         hair_level level{hair_level::strands};
         math::aabb bounds{};
         // The deep opacity map: its front depth, its layers and the groups the opacity and scene draws read.
@@ -246,6 +276,8 @@ namespace rendering_engine
             m_shaders[depth_fragment] = shader("1", gpu::shader_stage::fragment);
             m_shaders[opacity_vertex] = shader("2", gpu::shader_stage::vertex);
             m_shaders[opacity_fragment] = shader("2", gpu::shader_stage::fragment);
+            m_shaders[scene_depth_vertex] = shader("3", gpu::shader_stage::vertex);
+            m_shaders[scene_depth_fragment] = shader("3", gpu::shader_stage::fragment);
             for (const gpu::shader_module& module : m_shaders)
             {
                 if (!module.valid())
@@ -259,10 +291,25 @@ namespace rendering_engine
             scene.fragment_shader = m_shaders[scene_fragment];
             scene.rasterizer.cull = gpu::cull_mode::none;
             scene.depth.compare = gpu::compare_function::less_equal;
+            scene.depth.write_enabled = false;
+            scene.blend.enabled = true;
+            scene.blend.src = gpu::blend_factor::src_alpha;
+            scene.blend.dst = gpu::blend_factor::one_minus_src_alpha;
+            scene.blend.write_mask = gpu::color_write_red | gpu::color_write_green | gpu::color_write_blue;
             scene.attachments = {
                 gpu::attachment_formats::single_color(view_scene_color_format, true, view_scene_depth_format)};
             scene.bind_group_layouts = {m_frame_layout, m_data_layout, m_opacity_layout};
             m_scene_pipeline = device.create_pipeline(scene);
+
+            // The depth of what covers at least half of a pixel, in the same pass, writing no colour.
+            gpu::pipeline_descriptor scene_depth{};
+            scene_depth.vertex_shader = m_shaders[scene_depth_vertex];
+            scene_depth.fragment_shader = m_shaders[scene_depth_fragment];
+            scene_depth.rasterizer.cull = gpu::cull_mode::none;
+            scene_depth.blend.write_mask = 0;
+            scene_depth.attachments = scene.attachments;
+            scene_depth.bind_group_layouts = {m_frame_layout, m_data_layout};
+            m_scene_depth_pipeline = device.create_pipeline(scene_depth);
 
             gpu::pipeline_descriptor depth{};
             depth.vertex_shader = m_shaders[depth_vertex];
@@ -291,7 +338,8 @@ namespace rendering_engine
             LOG_WRN("hair: the hair's shaders could not be built (%s); no hair is drawn", error.what());
             return;
         }
-        m_supported = m_scene_pipeline.valid() && m_depth_pipeline.valid() && m_opacity_pipeline.valid();
+        m_supported = m_scene_pipeline.valid() && m_scene_depth_pipeline.valid() && m_depth_pipeline.valid() &&
+                      m_opacity_pipeline.valid();
     }
 
     hair_renderer::~hair_renderer()
@@ -306,6 +354,7 @@ namespace rendering_engine
             destroy_handle(device, target);
         }
         destroy_handle(device, m_scene_pipeline);
+        destroy_handle(device, m_scene_depth_pipeline);
         destroy_handle(device, m_depth_pipeline);
         destroy_handle(device, m_opacity_pipeline);
         for (gpu::shader_module& module : m_shaders)
@@ -352,6 +401,7 @@ namespace rendering_engine
         state.rest_guides =
             make_storage(*m_device, strands.guides.points.size() * sizeof(math::vec4), nullptr, "hair rest guides");
         state.guide_spacing = hair_guide_spacing(strands);
+        state.coverage_scale = -1.0f;
         return state.strand_info.valid() && state.guide_info.valid() && state.rest_guides.valid();
     }
 
@@ -483,6 +533,11 @@ namespace rendering_engine
                     LOG_WRN("hair: the buffers of a hair of %zu strands could not be made; it is not drawn",
                             proxy->strands->render.count());
                 }
+            }
+            if (state.coverage_scale != proxy->appearance.width_scale)
+            {
+                state.coverage_scale = proxy->appearance.width_scale;
+                state.card_coverage = hair_card_coverage(*proxy->strands, state.coverage_scale);
             }
             const assets::strand_set& guides = proxy->strands->guides;
             if (state.failed || proxy->frames.size() < guides.count())
@@ -631,6 +686,7 @@ namespace rendering_engine
                                static_cast<float>(ctx.frame_index % 64),
                                0.0f};
                 draw.counts = {static_cast<float>(points), 0.0f, 1.0f, 0.0f};
+                draw.cards = {state->card_coverage, 0.0f, 0.0f, 0.0f};
                 const std::uint32_t offset = gpu::upload(device, &draw, sizeof(draw)).dynamic_offset();
                 if (!open)
                 {
@@ -716,6 +772,7 @@ namespace rendering_engine
             params.light = {
                 -light_direction.x, -light_direction.y, -light_direction.z, static_cast<float>(light_index)};
             params.counts = {static_cast<float>(points), 0.0f, orthographic ? 1.0f : 0.0f, view_pixels};
+            params.cards = {state->card_coverage, 0.0f, 0.0f, 0.0f};
 
             draw.opacity_map =
                 light_index >= 0 && state->bounds.min.x <= state->bounds.max.x && make_opacity_map(*state);
@@ -803,6 +860,13 @@ namespace rendering_engine
         if (pass == nullptr)
         {
             return;
+        }
+        pass->set_pipeline(m_scene_depth_pipeline);
+        pass->set_bind_group(0, m_view_frame_group, m_view_frame_offsets);
+        for (const view_draw& draw : m_view)
+        {
+            pass->set_bind_group(1, draw.group, {&draw.scene_offset, 1});
+            pass->draw(draw.vertices);
         }
         pass->set_pipeline(m_scene_pipeline);
         pass->set_bind_group(0, m_view_frame_group, m_view_frame_offsets);

@@ -229,10 +229,27 @@ TEST_CASE("hair drawing: each point carries its radius, its share of its strand 
     }
     // A strand's points share its hash.
     CHECK(info[0].w == info[3].w);
-    // The cards over the guides are half the guides' spacing wide each way.
+    // The cards over the guides are their share of the guides' spacing wide.
     const std::vector<math::vec4> cards = re::pack_hair_point_info(strands, true);
     REQUIRE(cards.size() == strands.guides.points.size());
-    CHECK(cards[0].x == doctest::Approx(0.5f * re::hair_guide_spacing(strands)));
+    CHECK(cards[0].x == doctest::Approx(0.5f * re::hair_card_width * re::hair_guide_spacing(strands)));
+}
+
+TEST_CASE("hair drawing: a card covers the share of its width the strands it stands for would")
+{
+    // Three strands 2 mm across over two guides 5 cm apart: 3 mm of strands to a card of 3.5 cm.
+    const assets::strand_asset strands = assets::make_strand_asset(row_of_strands(3, 4), 2);
+    const float spacing = re::hair_guide_spacing(strands);
+    REQUIRE(spacing == doctest::Approx(0.1f));
+    const float expected = 3.0f * 0.002f / (2.0f * re::hair_card_width * spacing);
+    CHECK(re::hair_card_coverage(strands, 1.0f) == doctest::Approx(expected));
+    // Wider strands cover more of it, up to all of it.
+    CHECK(re::hair_card_coverage(strands, 2.0f) == doctest::Approx(2.0f * expected));
+    CHECK(re::hair_card_coverage(strands, 1000.0f) == 1.0f);
+    // Strands without radii, or a single guide, cover their cards whole.
+    assets::strand_set bare;
+    bare.add(std::vector<math::vec3>{math::vec3{0.0f, 0.0f, 0.0f}, math::vec3{0.0f, 0.0f, 0.1f}});
+    CHECK(re::hair_card_coverage(assets::make_strand_asset(bare, 1), 1.0f) == 1.0f);
 }
 
 TEST_CASE("hair drawing: the opacity map's box holds the hair, its front toward the light")
