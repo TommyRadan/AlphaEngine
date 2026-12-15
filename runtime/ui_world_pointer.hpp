@@ -57,12 +57,17 @@ namespace runtime
                                                          const core::math::vec2& drawable);
 
     /**
-     * @brief The camera ray of @p world's active camera through @p point
-     *        (@ref camera_ray); none without an active camera.
+     * @brief The camera ray (@ref camera_ray) through @p point of the screen,
+     *        @p drawable pixels large, of the camera whose view holds it: of
+     *        @p world's enabled cameras that draw into a rectangle of the
+     *        screen (a split screen's, an inset's), the highest priority one
+     *        whose rectangle holds the point, the last created on a tie,
+     *        through the point in its rectangle; else the active camera
+     *        across the whole screen. None where no camera's view holds it.
      */
-    ALPHA_API std::optional<core::math::dray> active_camera_ray(const rendering_engine::render_world& world,
-                                                                const core::math::vec2& point,
-                                                                const core::math::vec2& drawable);
+    ALPHA_API std::optional<core::math::dray> screen_ray(const rendering_engine::render_world& world,
+                                                         const core::math::vec2& point,
+                                                         const core::math::vec2& drawable);
 
     /** @brief Where a ray meets a world panel's quad. */
     struct ui_panel_hit

@@ -520,7 +520,8 @@ namespace runtime
                 }
             }
         }
-        each_document(scenes, [&keep](ui_document_state& document) { document.close_dropdowns(keep); });
+        // Every surface's open dropdowns close, the screen's and the world panels'.
+        each_document(scenes, [&keep](ui_document_state& document) { document.close_dropdowns(keep); }, true);
         // A press on a text field gives it the keyboard and places its caret; anywhere else takes the keyboard.
         auto [pressed_document, pressed_entry] = resolve(m_pressed);
         if (pressed_entry != nullptr && pressed_entry->edit != nullptr)
@@ -756,9 +757,16 @@ namespace runtime
     ui_pointer::claims(scene_manager& scenes, const math::vec2& screen_point, const math::vec2& screen_drawable) const
     {
         const located at = locate_point(scenes, screen_point, screen_drawable);
+        if (!at.on_surface)
+        {
+            return false;
+        }
         const surface_scope scope{*this, at.surface};
-        const math::vec2& point = at.point;
-        const math::vec2& drawable = at.drawable;
+        return takes_press(scenes, at.point, at.drawable);
+    }
+
+    bool ui_pointer::takes_press(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable) const
+    {
         const node_handle over = topmost_where(
             scenes, point, drawable, [](const ui_document_state::widget_entry& entry) { return !entry.name.empty(); });
         auto [document, index] = locate(over);
@@ -780,6 +788,7 @@ namespace runtime
 
     void ui_pointer::update(scene_manager& scenes, float seconds)
     {
+        forget_gone_surfaces();
         // A focused field disabled, hidden or destroyed gives the keyboard back.
         if (auto [document, entry] = resolve(m_focused);
             m_focused.get() != nullptr && (entry == nullptr || (entry->states & ui::widget_state::disabled) != 0 ||
@@ -936,6 +945,7 @@ namespace runtime
 
     bool ui_pointer::navigate(scene_manager& scenes, const math::vec2& direction)
     {
+        forget_gone_surfaces();
         const surface_scope scope{*this, m_navigation_surface};
         const std::vector<focus_candidate> candidates = focusables(scenes);
         const auto current =
@@ -1003,6 +1013,7 @@ namespace runtime
 
     bool ui_pointer::focus_next(scene_manager& scenes, bool forward)
     {
+        forget_gone_surfaces();
         const surface_scope scope{*this, m_navigation_surface};
         const std::vector<focus_candidate> candidates = focusables(scenes);
         if (candidates.empty())
@@ -1054,6 +1065,7 @@ namespace runtime
 
     bool ui_pointer::cancel(scene_manager& scenes)
     {
+        forget_gone_surfaces();
         const surface_scope scope{*this, m_navigation_surface};
         ui_input backed = input_of(ui_input_type::cancel, m_last_point, 0);
         dispatch(m_focused, backed);
@@ -1097,6 +1109,7 @@ namespace runtime
         }
         return had;
     }
+
     ui_pointer::surface_scope::surface_scope(const ui_pointer& in_owner, const node_handle& surface)
         : owner{in_owner}, saved{in_owner.m_surface}
     {
@@ -1113,7 +1126,8 @@ namespace runtime
         // A world panel's documents take the pointer on that panel alone, the screen's on the screen alone.
         if (document.canvas)
         {
-            return m_surface.get() == &holder;
+            // A modal screen holds the world's panels as it holds the screen's documents under it.
+            return m_surface.get() == &holder && (!m_document_filter || m_document_filter(document));
         }
         // A hidden anchored document takes nothing.
         if (document.anchor && !document.anchor->shown)
@@ -1138,41 +1152,61 @@ namespace runtime
         const math::vec2 through = m_world_pointer == ui_world_pointer_mode::crosshair
                                        ? math::vec2{drawable.x * 0.5f, drawable.y * 0.5f}
                                        : point;
-        return active_camera_ray(*world, through, drawable);
+        return screen_ray(*world, through, drawable);
+    }
+
+    bool ui_pointer::panel_takes_pointer(const node_handle& root) const
+    {
+        node* widgets = root.get();
+        const auto* component = widgets != nullptr ? widgets->get_component<ui_document_component>() : nullptr;
+        if (component == nullptr)
+        {
+            return false;
+        }
+        const surface_scope scope{*this, root};
+        return std::any_of(component->documents.begin(),
+                           component->documents.end(),
+                           [this, widgets](const std::shared_ptr<ui_document_state>& document)
+                           { return !document->closed && takes_document(*widgets, *document); });
+    }
+
+    ui_pointer::located ui_pointer::held(const std::optional<math::dray>& ray) const
+    {
+        // A press on the screen stays on the screen; one on a world panel follows the ray on the panel's plane.
+        if (m_capture_surface.get() != nullptr && ray)
+        {
+            if (const std::optional<ui_world_target> on = project_onto_panel(m_capture_surface, *ray))
+            {
+                return located{m_capture_surface, on->point, on->drawable};
+            }
+        }
+        return located{m_capture_surface, m_last_point, m_capture_drawable};
     }
 
     ui_pointer::located
     ui_pointer::locate_point(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable) const
     {
         const located screen{node_handle{}, point, drawable};
-        // A press on a world panel holds the pointer there, following it on the panel's plane.
-        if (m_down && m_capture_surface.get() != nullptr)
+        if (m_held)
         {
-            if (const std::optional<math::dray> ray = world_ray(scenes, point, drawable))
+            if (m_capture_surface.get() == nullptr)
             {
-                if (const std::optional<ui_world_target> on = project_onto_panel(m_capture_surface, *ray))
-                {
-                    return located{m_capture_surface, on->point, on->drawable};
-                }
+                return screen;
             }
-            return located{m_capture_surface, m_last_point, m_capture_drawable};
+            return held(world_ray(scenes, point, drawable));
         }
-        // A widget of the screen's over the world wins.
+        // A widget of the screen's that takes the press there wins over the world behind it.
         {
             const surface_scope scope{*this, node_handle{}};
-            const node_handle over =
-                topmost_where(scenes,
-                              point,
-                              drawable,
-                              [](const ui_document_state::widget_entry& entry) { return !entry.name.empty(); });
-            if (over.get() != nullptr)
+            if (takes_press(scenes, point, drawable))
             {
                 return screen;
             }
         }
         if (const std::optional<math::dray> ray = world_ray(scenes, point, drawable))
         {
-            if (const std::optional<ui_world_target> hit = pick_world_panel(scenes, *ray))
+            if (const std::optional<ui_world_target> hit = pick_world_panel(scenes, *ray);
+                hit && panel_takes_pointer(hit->root))
             {
                 return located{hit->root, hit->point, hit->drawable};
             }
@@ -1182,20 +1216,19 @@ namespace runtime
 
     ui_pointer::located ui_pointer::locate_ray(scene_manager& scenes, const math::dray& ray) const
     {
-        if (m_down && m_capture_surface.get() != nullptr)
+        if (m_held)
         {
-            if (const std::optional<ui_world_target> on = project_onto_panel(m_capture_surface, ray))
-            {
-                return located{m_capture_surface, on->point, on->drawable};
-            }
-            return located{m_capture_surface, m_last_point, m_capture_drawable};
+            return held(ray);
         }
-        if (const std::optional<ui_world_target> hit = pick_world_panel(scenes, ray))
+        if (const std::optional<ui_world_target> hit = pick_world_panel(scenes, ray);
+            hit && panel_takes_pointer(hit->root))
         {
             return located{hit->root, hit->point, hit->drawable};
         }
-        // Off every panel: a point of the screen no widget lies under, so the pointer leaves what it was over.
-        return located{node_handle{}, math::vec2{-1.0f, -1.0f}, math::vec2{1.0f, 1.0f}};
+        // Off every panel: on no surface, so the pointer leaves what it was over and presses nothing.
+        located nowhere{node_handle{}, math::vec2{-1.0f, -1.0f}, math::vec2{1.0f, 1.0f}};
+        nowhere.on_surface = false;
+        return nowhere;
     }
 
     void ui_pointer::enter(const located& at)
@@ -1208,9 +1241,42 @@ namespace runtime
         }
     }
 
+    void ui_pointer::hold(const located& at)
+    {
+        m_held = true;
+        m_capture_surface = at.surface;
+        m_capture_drawable = at.drawable;
+    }
+
+    void ui_pointer::let_go()
+    {
+        m_held = false;
+        m_capture_surface = node_handle{};
+    }
+
+    void ui_pointer::forget_gone_surfaces()
+    {
+        // A panel destroyed, rebuilt or hidden holds neither the navigation nor the pointer.
+        const auto gone = [](const node_handle& surface)
+        { return surface != node_handle{} && (surface.get() == nullptr || !surface.get()->is_effective_active()); };
+        if (gone(m_navigation_surface))
+        {
+            m_navigation_surface = node_handle{};
+        }
+        if (gone(m_pointer_surface))
+        {
+            m_pointer_surface = node_handle{};
+        }
+        if (gone(m_capture_surface))
+        {
+            let_go();
+        }
+    }
+
     void
     ui_pointer::move(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable, std::uint64_t pointer)
     {
+        forget_gone_surfaces();
         const located at = locate_point(scenes, point, drawable);
         enter(at);
         const surface_scope scope{*this, at.surface};
@@ -1223,12 +1289,12 @@ namespace runtime
                            core::mouse_key_code button,
                            std::uint64_t pointer)
     {
+        forget_gone_surfaces();
         const located at = locate_point(scenes, point, drawable);
         enter(at);
         const surface_scope scope{*this, at.surface};
         press_at(scenes, at.point, at.drawable, button, pointer);
-        m_capture_surface = at.surface;
-        m_capture_drawable = at.drawable;
+        hold(at);
     }
 
     void ui_pointer::release(scene_manager& scenes,
@@ -1237,15 +1303,17 @@ namespace runtime
                              core::mouse_key_code button,
                              std::uint64_t pointer)
     {
+        forget_gone_surfaces();
         const located at = locate_point(scenes, point, drawable);
         enter(at);
         const surface_scope scope{*this, at.surface};
         release_at(scenes, at.point, at.drawable, button, pointer);
-        m_capture_surface = node_handle{};
+        let_go();
     }
 
     void ui_pointer::move_ray(scene_manager& scenes, const math::dray& ray, std::uint64_t pointer)
     {
+        forget_gone_surfaces();
         const located at = locate_ray(scenes, ray);
         enter(at);
         const surface_scope scope{*this, at.surface};
@@ -1257,12 +1325,18 @@ namespace runtime
                                core::mouse_key_code button,
                                std::uint64_t pointer)
     {
+        forget_gone_surfaces();
         const located at = locate_ray(scenes, ray);
         enter(at);
         const surface_scope scope{*this, at.surface};
+        if (!at.on_surface)
+        {
+            // A ray that meets no panel presses nothing: it only leaves what the pointer was over.
+            move_at(scenes, at.point, at.drawable, pointer);
+            return;
+        }
         press_at(scenes, at.point, at.drawable, button, pointer);
-        m_capture_surface = at.surface;
-        m_capture_drawable = at.drawable;
+        hold(at);
     }
 
     void ui_pointer::release_ray(scene_manager& scenes,
@@ -1270,15 +1344,22 @@ namespace runtime
                                  core::mouse_key_code button,
                                  std::uint64_t pointer)
     {
+        forget_gone_surfaces();
         const located at = locate_ray(scenes, ray);
         enter(at);
         const surface_scope scope{*this, at.surface};
+        if (!at.on_surface)
+        {
+            move_at(scenes, at.point, at.drawable, pointer);
+            return;
+        }
         release_at(scenes, at.point, at.drawable, button, pointer);
-        m_capture_surface = node_handle{};
+        let_go();
     }
 
     void ui_pointer::activate_panel(scene_manager& scenes, const node_handle& root)
     {
+        forget_gone_surfaces();
         if (root == m_navigation_surface)
         {
             return;

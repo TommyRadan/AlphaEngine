@@ -65,14 +65,20 @@ namespace runtime
      * (runtime/components/ui_panel_component.hpp), whose documents take it
      * in the pixels they are laid out in while the screen's pass it by, and
      * the other way round. A point of the screen is the screen's where a
-     * screen widget lies under it; elsewhere the active camera's ray through
-     * it (@ref world_pointer: or through the screen's centre, a
-     * crosshair's) goes to the nearest world panel it meets, at the point of
-     * its document it meets it (runtime/ui_world_pointer.hpp). A press on a
-     * panel holds the pointer on that panel until it ends, the ray followed
-     * on the panel's plane off its quad. The focus and the navigation move
-     * among the screen's widgets, or, while a panel is active
-     * (@ref activate_panel), among that panel's alone.
+     * screen widget takes a press there (@ref claims: a control, a scrolling
+     * view, a dialog or a press listener); elsewhere the ray of the camera
+     * whose view holds it (@c runtime::screen_ray: an inset's or a split
+     * screen's own, else the active camera's) through it goes to the nearest
+     * world panel it meets, at the point of its document it meets it
+     * (runtime/ui_world_pointer.hpp). With a crosshair (@ref world_pointer)
+     * that ray goes through the screen's centre while the screen's widgets
+     * still take the cursor's point, so a game that locks the cursor at the
+     * centre gets both there. A press holds the pointer on the surface it
+     * began on until it ends, a panel's following the ray on its plane off
+     * its quad. A modal screen (@ref set_document_filter) holds the world's
+     * panels as it holds the screen's documents under it. The focus and the
+     * navigation move among the screen's widgets, or, while a panel is
+     * active (@ref activate_panel), among that panel's alone.
      *
      * Attached to an engine (@ref attach), it hears the mouse on the event
      * bus and converts its window points to the drawable's pixels; the
@@ -160,7 +166,11 @@ namespace runtime
             return m_world_pointer;
         }
 
-        /** @brief The node of the world panel's widgets the pointer is on; empty on the screen. */
+        /**
+         * @brief The node of the world panel's widgets the pointer is on;
+         *        empty on the screen, and once the panel is destroyed,
+         *        rebuilt or hidden.
+         */
         const node_handle& pointer_panel() const noexcept
         {
             return m_pointer_surface;
@@ -177,7 +187,12 @@ namespace runtime
          */
         void activate_panel(scene_manager& scenes, const node_handle& root);
 
-        /** @brief The node of the active world panel's widgets; empty while the screen has the navigation. */
+        /**
+         * @brief The node of the active world panel's widgets; empty while
+         *        the screen has the navigation, and once the panel is
+         *        destroyed, rebuilt or hidden, which gives it back to the
+         *        screen at the next update.
+         */
         const node_handle& active_panel() const noexcept
         {
             return m_navigation_surface;
@@ -314,6 +329,8 @@ namespace runtime
             node_handle surface;
             core::math::vec2 point{0.0f, 0.0f};
             core::math::vec2 drawable{0.0f, 0.0f};
+            // False for a ray that meets no panel: on no surface at all.
+            bool on_surface{true};
         };
 
         // Sets the surface whose documents the pointer and the focus see while it lives.
@@ -336,6 +353,17 @@ namespace runtime
         // The active camera's ray through @p point, or the screen's centre for a crosshair.
         std::optional<core::math::dray>
         world_ray(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable) const;
+        // The surface a held press stays on, and where on it @p ray puts the pointer.
+        located held(const std::optional<core::math::dray>& ray) const;
+        // Whether a press at @p point, in the pixels of the surface seen now, is the UI's (@ref claims).
+        bool takes_press(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable) const;
+        // Whether the world panel whose widgets are under @p root has a document that takes the pointer now.
+        bool panel_takes_pointer(const node_handle& root) const;
+        // Holds the pointer on @p at's surface until the press ends, and lets go of it.
+        void hold(const located& at);
+        void let_go();
+        // Forgets the panels destroyed, rebuilt or hidden: as the active one, the pointer's and a press's.
+        void forget_gone_surfaces();
         // Whether the documents held by @p holder take the pointer and the focus on the surface they see now.
         bool takes_document(const node& holder, const ui_document_state& document) const;
         // Takes the pointer onto @p at's surface, where a move starts afresh.
@@ -449,6 +477,7 @@ namespace runtime
         // on with that surface's pixels, the one the navigation moves in, and what the world's ray follows.
         mutable node_handle m_surface;
         node_handle m_pointer_surface;
+        bool m_held{false};
         node_handle m_capture_surface;
         core::math::vec2 m_capture_drawable{0.0f, 0.0f};
         node_handle m_navigation_surface;
