@@ -1036,8 +1036,10 @@ namespace runtime::navigation
         // regions, the portals where the mesh crosses between two of them
         // (a crossing's links within a tile's width of one another make one
         // portal, at the crossing nearest their middle) and the length of
-        // the path between every two portals of a region.
-        assets::navmesh::coarse_graph make_graph(const mesh_layer& layer) const
+        // the path between every two portals of a region. It writes the
+        // flags of @p layer's polygons while it costs the links, and puts
+        // every one back before it returns, or throws.
+        assets::navmesh::coarse_graph make_graph(mesh_layer& layer)
         {
             assets::navmesh::coarse_graph graph;
             if (cells.empty() || !layer.mesh || !layer.query)
@@ -1143,65 +1145,79 @@ namespace runtime::navigation
                 }
             }
             // The cost of walking between two portals of a region, over that
-            // region's tiles alone: the polygons of every other tile have
-            // their flags cleared while the region's links are costed, so no
-            // query of the layer's filter passes them, and get them back
-            // after. Two portals both between the same two regions get a
-            // link through each region a path within it joins them through.
+            // region's tiles alone: every polygon's flags are cleared, so no
+            // query of the layer's filter passes it, and each region's given
+            // back while its links are costed, then cleared again; the guard
+            // gives every polygon its flags back however this ends. Two
+            // portals both between the same two regions get a link through
+            // each region a path within it joins them through.
             int unjoined = 0;
             dtNavMesh& mesh_of_layer = *layer.mesh;
-            std::vector<unsigned short> flags_of;
-            const auto each_poly = [&](auto&& visit)
+            std::vector<std::vector<std::pair<dtPolyRef, unsigned short>>> polys_of(graph.regions.size());
+            for (int z = 0; z < layer.layout.tiles_z; ++z)
             {
-                for (int z = 0; z < layer.layout.tiles_z; ++z)
+                for (int x = 0; x < layer.layout.tiles_x; ++x)
                 {
-                    for (int x = 0; x < layer.layout.tiles_x; ++x)
+                    const dtMeshTile* tile = mesh_of_layer.getTileAt(x, z, 0);
+                    if (tile == nullptr || tile->header == nullptr)
                     {
-                        const dtMeshTile* tile = mesh_of_layer.getTileAt(x, z, 0);
-                        if (tile == nullptr || tile->header == nullptr)
-                        {
-                            continue;
-                        }
-                        const dtPolyRef base = mesh_of_layer.getPolyRefBase(tile);
-                        const std::uint32_t region = tile_region[assets::navmesh::tile_index(layer.layout, x, z)];
-                        for (int p = 0; p < tile->header->polyCount; ++p)
-                        {
-                            visit(base | static_cast<dtPolyRef>(p), region);
-                        }
+                        continue;
                     }
+                    const dtPolyRef base = mesh_of_layer.getPolyRefBase(tile);
+                    std::vector<std::pair<dtPolyRef, unsigned short>>& polys =
+                        polys_of[tile_region[assets::navmesh::tile_index(layer.layout, x, z)]];
+                    for (int p = 0; p < tile->header->polyCount; ++p)
+                    {
+                        polys.emplace_back(base | static_cast<dtPolyRef>(p), tile->polys[p].flags);
+                    }
+                }
+            }
+            std::vector<std::vector<std::uint32_t>> around(graph.regions.size());
+            for (std::uint32_t portal = 0; portal < graph.portals.size(); ++portal)
+            {
+                around[graph.portals[portal].from].push_back(portal);
+                around[graph.portals[portal].to].push_back(portal);
+            }
+            const auto set_flags = [&](std::uint32_t region, bool given)
+            {
+                for (const auto& [ref, flags] : polys_of[region])
+                {
+                    mesh_of_layer.setPolyFlags(ref, given ? flags : 0);
                 }
             };
-            each_poly(
-                [&](dtPolyRef ref, std::uint32_t)
+            struct restore_flags
+            {
+                std::function<void()> restore;
+                explicit restore_flags(std::function<void()> made) : restore{std::move(made)} {}
+                restore_flags(const restore_flags&) = delete;
+                restore_flags& operator=(const restore_flags&) = delete;
+                ~restore_flags()
                 {
-                    unsigned short flags = 0;
-                    mesh_of_layer.getPolyFlags(ref, &flags);
-                    flags_of.push_back(flags);
-                });
+                    restore();
+                }
+            };
             for (std::uint32_t region = 0; region < graph.regions.size(); ++region)
             {
-                std::vector<std::uint32_t> around;
-                for (std::uint32_t portal = 0; portal < graph.portals.size(); ++portal)
-                {
-                    if (graph.portals[portal].from == region || graph.portals[portal].to == region)
-                    {
-                        around.push_back(portal);
-                    }
-                }
-                if (around.size() < 2)
+                set_flags(region, false);
+            }
+            const restore_flags guard{[&]
+                                      {
+                                          for (std::uint32_t region = 0; region < graph.regions.size(); ++region)
+                                          {
+                                              set_flags(region, true);
+                                          }
+                                      }};
+            for (std::uint32_t region = 0; region < graph.regions.size(); ++region)
+            {
+                const std::vector<std::uint32_t>& portals = around[region];
+                if (portals.size() < 2)
                 {
                     continue;
                 }
-                std::size_t at = 0;
-                each_poly(
-                    [&](dtPolyRef ref, std::uint32_t in)
-                    {
-                        mesh_of_layer.setPolyFlags(ref, in == region ? flags_of[at] : 0);
-                        ++at;
-                    });
-                for (std::size_t i = 0; i < around.size(); ++i)
+                set_flags(region, true);
+                for (std::size_t i = 0; i < portals.size(); ++i)
                 {
-                    for (std::size_t j = i + 1; j < around.size(); ++j)
+                    for (std::size_t j = i + 1; j < portals.size(); ++j)
                     {
                         dtPolyRef start_ref = 0;
                         dtPolyRef end_ref = 0;
@@ -1212,10 +1228,10 @@ namespace runtime::navigation
                         if (!snap(layer,
                                   layer.filter,
                                   origin,
-                                  origin + graph.portals[around[i]].point,
+                                  origin + graph.portals[portals[i]].point,
                                   start_ref,
                                   start) ||
-                            !snap(layer, layer.filter, origin, origin + graph.portals[around[j]].point, end_ref, end))
+                            !snap(layer, layer.filter, origin, origin + graph.portals[portals[j]].point, end_ref, end))
                         {
                             continue;
                         }
@@ -1224,7 +1240,7 @@ namespace runtime::navigation
                                 path_length(layer, layer.filter, start_ref, start, end_ref, end, &limited))
                         {
                             graph.links.push_back(assets::navmesh::coarse_link{
-                                .from = around[i], .to = around[j], .region = region, .cost = *cost});
+                                .from = portals[i], .to = portals[j], .region = region, .cost = *cost});
                         }
                         else if (limited)
                         {
@@ -1232,14 +1248,8 @@ namespace runtime::navigation
                         }
                     }
                 }
+                set_flags(region, false);
             }
-            std::size_t at = 0;
-            each_poly(
-                [&](dtPolyRef ref, std::uint32_t)
-                {
-                    mesh_of_layer.setPolyFlags(ref, flags_of[at]);
-                    ++at;
-                });
             if (unjoined > 0)
             {
                 // Two portals of a region the search could not join within
@@ -2921,7 +2931,7 @@ namespace runtime::navigation
         // removes them in the order its cells stream, so its bake builds
         // the whole mesh again, in tile order.
         const bool replan = self.cells.empty() ? self.settle() : self.build_all();
-        const mesh_layer& layer = self.base();
+        mesh_layer& layer = self.base();
         if (!layer.mesh)
         {
             return std::nullopt;

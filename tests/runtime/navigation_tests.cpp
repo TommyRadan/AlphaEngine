@@ -1685,7 +1685,11 @@ TEST_CASE("navigation: a coarse link is walked through the region it runs throug
         assets::navmesh::coarse_portal{.from = 1, .to = 2, .point = math::vec3{18.0f, -8.0f, 0.0f}},
         assets::navmesh::coarse_portal{.from = 1, .to = 2, .point = math::vec3{5.0f, 6.0f, 0.0f}},
     };
-    graph.links = {assets::navmesh::coarse_link{.from = 0, .to = 1, .region = 2, .cost = 1.0f}};
+    // A cheaper link through the west cell, which is out, and a dearer one
+    // through the east cell: the route takes the cheaper, and is walked on
+    // through the loaded east.
+    graph.links = {assets::navmesh::coarse_link{.from = 0, .to = 1, .region = 1, .cost = 0.5f},
+                   assets::navmesh::coarse_link{.from = 0, .to = 1, .region = 2, .cost = 1.0f}};
     const auto baked = std::make_shared<const runtime::baked_navmesh>(runtime::baked_navmesh{"room.navmesh", *made});
 
     streamed_fixture fixture;
