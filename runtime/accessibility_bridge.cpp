@@ -253,7 +253,7 @@ namespace runtime
     {
         if (bridge != nullptr)
         {
-            m_bridges.push_back({std::move(bridge), false});
+            m_bridges.push_back({std::move(bridge), false, ++m_next_entry});
         }
     }
 
@@ -294,23 +294,29 @@ namespace runtime
             return;
         }
         ++m_frame;
-        // The bridges as they are now, walked from a copy, so a bridge's call
-        // may add or remove one: a bridge added waits for the next update, and
-        // one removed hears nothing more of this one.
+        // The bridges as they are now, walked from a copy that keeps them
+        // alive, so a bridge's call may add or remove one, itself too: a bridge
+        // added waits for the next update, and one removed hears nothing more
+        // of this one. An entry is known by its serial, so a bridge removed and
+        // added again in one walk is a new entry, primed at the next update.
         std::vector<bridge_entry> walk = m_bridges;
         for (bridge_entry& entry : m_bridges)
         {
             entry.primed = true;
         }
-        const auto held = [this](const accessibility_bridge* bridge)
+        const auto held = [this](const bridge_entry& walked)
         {
             return std::any_of(m_bridges.begin(),
                                m_bridges.end(),
-                               [bridge](const bridge_entry& entry) { return entry.bridge.get() == bridge; });
+                               [&walked](const bridge_entry& entry) { return entry.serial == walked.serial; });
         };
+        // Taken out of the queue first, so an announcement made from any of a
+        // bridge's calls, begin_frame's among them, waits for the next update.
+        std::vector<std::pair<std::string, accessibility_politeness>> announcements;
+        announcements.swap(m_announcements);
         for (const bridge_entry& entry : walk)
         {
-            if (held(entry.bridge.get()))
+            if (held(entry))
             {
                 entry.bridge->begin_frame(m_frame);
             }
@@ -324,9 +330,6 @@ namespace runtime
         update.focused = focused_id(tree);
         update.focus_moved = update.focused != m_focused;
         // The engine's own announcement of a move of the focus, ahead of what was queued this frame.
-        // Taken out of the queue first, so an announcement made from a bridge's call waits for the next update.
-        std::vector<std::pair<std::string, accessibility_politeness>> announcements;
-        announcements.swap(m_announcements);
         if (update.focus_moved && update.focused != 0)
         {
             announcements.insert(
@@ -341,7 +344,7 @@ namespace runtime
         std::optional<accessibility_update> whole;
         for (const bridge_entry& entry : walk)
         {
-            if (!held(entry.bridge.get()))
+            if (!held(entry))
             {
                 continue;
             }
@@ -365,7 +368,7 @@ namespace runtime
             }
             for (const auto& [text, politeness] : announcements)
             {
-                if (!held(entry.bridge.get()))
+                if (!held(entry))
                 {
                     break;
                 }
@@ -376,7 +379,7 @@ namespace runtime
         std::vector<accessibility_action> actions;
         for (const bridge_entry& entry : walk)
         {
-            if (held(entry.bridge.get()))
+            if (held(entry))
             {
                 entry.bridge->take_actions(actions);
             }

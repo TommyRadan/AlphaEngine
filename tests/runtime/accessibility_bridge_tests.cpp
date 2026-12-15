@@ -455,6 +455,117 @@ TEST_CASE("accessibility bridge: a bridge's call may announce, add a bridge and 
     CHECK(test.bridge->announcements.back().first == "From inside");
 }
 
+TEST_CASE("accessibility bridge: a bridge the service alone owns may remove itself from its own call")
+{
+    // What the bridge did, kept outside it, since it is gone once it removes itself.
+    struct record
+    {
+        int updates{0};
+        int actions_asked{0};
+    };
+    class leaving_bridge final : public runtime::accessibility_bridge
+    {
+    public:
+        leaving_bridge(runtime::accessibility_service& service, record& seen) : m_service(service), m_seen(seen) {}
+
+        void begin_frame(std::uint64_t frame) override
+        {
+            (void)frame;
+            m_service.announce("Leaving");
+        }
+
+        void update(const accessibility_update& update) override
+        {
+            (void)update;
+            ++m_seen.updates;
+            m_service.remove_bridge(this);
+        }
+
+        void announce(std::string_view text, accessibility_politeness politeness) override
+        {
+            (void)text;
+            (void)politeness;
+        }
+
+        void take_actions(std::vector<accessibility_action>& out) override
+        {
+            (void)out;
+            ++m_seen.actions_asked;
+        }
+
+    private:
+        runtime::accessibility_service& m_service;
+        record& m_seen;
+    };
+
+    fixture test;
+    record seen;
+    std::weak_ptr<leaving_bridge> watch;
+    {
+        auto leaving = std::make_shared<leaving_bridge>(test.service, seen);
+        watch = leaving;
+        test.service.add_bridge(std::move(leaving));
+    }
+    test.frame();
+    // It ran to the end of its call, heard nothing more and is gone with the update.
+    CHECK(seen.updates == 1);
+    CHECK(seen.actions_asked == 0);
+    CHECK(watch.expired());
+    CHECK(test.service.bridge_count() == 1);
+    // What it announced from begin_frame waited for the next update.
+    CHECK(test.bridge->announcements.empty());
+    test.frame();
+    REQUIRE(test.bridge->announcements.size() == 1);
+    CHECK(test.bridge->announcements[0].first == "Leaving");
+}
+
+TEST_CASE("accessibility bridge: a bridge removed and added again in one update gets the whole tree once, at the next")
+{
+    // A bridge that, on its first update, takes another out and puts it back.
+    class juggling_bridge final : public runtime::accessibility_bridge
+    {
+    public:
+        juggling_bridge(runtime::accessibility_service& service, std::shared_ptr<recording_bridge> other)
+            : m_service(service), m_other(std::move(other))
+        {
+        }
+
+        void update(const accessibility_update& update) override
+        {
+            (void)update;
+            if (!m_done)
+            {
+                m_done = true;
+                m_service.remove_bridge(m_other.get());
+                m_service.add_bridge(m_other);
+            }
+        }
+
+        void announce(std::string_view text, accessibility_politeness politeness) override
+        {
+            (void)text;
+            (void)politeness;
+        }
+
+    private:
+        runtime::accessibility_service& m_service;
+        std::shared_ptr<recording_bridge> m_other;
+        bool m_done{false};
+    };
+
+    fixture test;
+    auto other = std::make_shared<recording_bridge>();
+    test.service.add_bridge(std::make_shared<juggling_bridge>(test.service, other));
+    test.service.add_bridge(other);
+    test.frame();
+    CHECK(other->updates.empty());
+    test.frame();
+    REQUIRE(other->updates.size() == 1);
+    CHECK(other->updates[0].added.size() == test.service.tree().nodes.size());
+    test.frame();
+    CHECK(other->updates.size() == 1);
+}
+
 TEST_CASE("accessibility bridge: an announcement reaches every bridge at the next update, with its politeness")
 {
     fixture test;

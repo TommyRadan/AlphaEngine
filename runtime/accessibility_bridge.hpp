@@ -186,9 +186,9 @@ namespace runtime
     /**
      * @brief What changed from @p before to @p after, as an update with no
      *        focus move: the nodes of @p after whose id @p before lacks, those
-     *        whose content differs, and the ids @p before held and @p after
-     *        does not. A node's place among the indices (its parent's and
-     *        children's indices) is no change in itself.
+     *        whose content differs or whose parent's id or children's ids
+     *        (their order too) differ, and the ids @p before held and @p after
+     *        does not. A node's place among the indices is no change in itself.
      */
     ALPHA_API accessibility_update diff_accessibility_trees(const accessibility_tree& before,
                                                             const accessibility_tree& after);
@@ -245,9 +245,10 @@ namespace runtime
 
         /**
          * @brief Removes @p bridge; nothing for one it does not hold. From
-         *        inside a bridge's own call too: the removed bridge hears
-         *        nothing more of that update, and one added there waits for the
-         *        next.
+         *        inside a bridge's own call too, itself among them: the removed
+         *        bridge hears nothing more of that update, and one added there,
+         *        the same bridge added again included, gets the whole tree at
+         *        the next.
          */
         void remove_bridge(const accessibility_bridge* bridge);
 
@@ -263,8 +264,8 @@ namespace runtime
 
         /**
          * @brief Queues @p text for every bridge to announce at the next update;
-         *        nothing without a bridge; from a bridge's own call, at the update
-         *        after. At most @ref max_announcements wait,
+         *        nothing without a bridge; from any of a bridge's own calls, at the
+         *        update after. At most @ref max_announcements wait,
          *        the oldest dropped first, so the lines queued while no frame is
          *        drawn (a minimised window, a headless run) do not pile up.
          */
@@ -300,11 +301,14 @@ namespace runtime
             std::shared_ptr<accessibility_bridge> bridge;
             // Whether it has had the whole tree yet.
             bool primed{false};
+            // Which addition it is, unique for the service's life.
+            std::uint64_t serial{0};
         };
 
         void apply(const accessibility_action& action, ui_pointer* pointer);
 
         std::vector<bridge_entry> m_bridges;
+        std::uint64_t m_next_entry{0};
         std::vector<std::pair<std::string, accessibility_politeness>> m_announcements;
         accessibility_tree m_tree;
         std::vector<accessibility_target> m_targets;
