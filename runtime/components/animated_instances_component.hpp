@@ -285,7 +285,10 @@ namespace runtime
          * @brief Loads the sources and makes the draws, once it can: what
          *        @ref extract does before it writes the instances, so code that
          *        asks @ref can_draw before drawing learns of a draw that cannot
-         *        be made in the same frame.
+         *        be made in the same frame. It belongs to the render
+         *        extraction, as @ref extract does: a component that draws the
+         *        instances itself (the crowd display) calls it there, and game
+         *        code has no need to.
          */
         void prepare(node& owner);
 

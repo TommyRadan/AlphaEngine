@@ -3,8 +3,9 @@
 
 /**
  * @file test_support.hpp
- * @brief Helpers the unit tests share: a scratch directory, a scoped environment variable and a scoped log
- *        level, each undone when it goes out of scope so no test leaks state into the next.
+ * @brief Helpers the unit tests share: a scratch directory, a scoped environment variable, a scoped log
+ *        level and a scoped decimal-comma locale, each undone when it goes out of scope so no test leaks state
+ *        into the next.
  */
 
 #pragma once
@@ -83,6 +84,7 @@ namespace tests
     private:
         core::logging::verbosity m_previous;
     };
+
     /**
      * @brief Replaces the global C++ locale for its lifetime with one that
      *        writes and reads numbers with a decimal comma, and switches the C
