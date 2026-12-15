@@ -1241,7 +1241,8 @@ namespace assets
             std::vector<unsigned char> locked = merged.locked;
             locked.resize(vertices.size(), 0);
             // The tile's part goes first, towards its share of the target by its triangles, and the rest takes
-            // what the tile's part left of the target, so the cell stays within it where the rest can.
+            // what the tile's part left of the target, no less than its own share, so the cell stays within it
+            // where the tile's part can.
             const std::size_t tile_target =
                 tile_part.empty()
                     ? 0
@@ -1250,7 +1251,11 @@ namespace assets
                 tile_part.empty() ? std::vector<std::uint32_t>{} : simplify_part(tile_part, tile_target, locked.data());
             if (!rest_part.empty())
             {
-                const std::size_t rest_target = target > simplified.size() + 3 ? target - simplified.size() : 3;
+                // At least the rest's own share, should the tile's part not get down to its own.
+                const std::size_t rest_share =
+                    std::max<std::size_t>(1, target / 3 * (rest_part.size() / 3) / source_triangles) * 3;
+                const std::size_t rest_target =
+                    target > simplified.size() + rest_share ? target - simplified.size() : rest_share;
                 const std::vector<std::uint32_t> rest = simplify_part(rest_part, rest_target, nullptr);
                 simplified.insert(simplified.end(), rest.begin(), rest.end());
             }

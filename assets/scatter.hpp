@@ -182,6 +182,19 @@ namespace assets
     /** @brief The copies @p rule places over the whole of @p surface (@ref scatter_cells over every cell). */
     ALPHA_API std::vector<scatter_placement> scatter(const scatter_surface& surface, const scatter_rule& rule);
 
+    /** @brief The cells along each side of a chunk, the part of the grid a scatter component places again at the least.
+     */
+    inline constexpr uint32_t scatter_chunk_cells = 16;
+
+    /**
+     * @brief The copies @p rule places over the whole of @p surface, chunk
+     * by chunk (@ref scatter_chunk_cells cells a side, the chunks row by
+     * row, each one's cells row by row): the order a scatter component
+     * draws them in, so its first @c max_instances are the ones it draws.
+     */
+    ALPHA_API std::vector<scatter_placement> scatter_by_chunks(const scatter_surface& surface,
+                                                               const scatter_rule& rule);
+
     /**
      * @brief The matrix that places a copy at @p placement, in the
      *        terrain's space: scaled, turned by its yaw about its up axis,

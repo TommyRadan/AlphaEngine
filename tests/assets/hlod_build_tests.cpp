@@ -903,7 +903,7 @@ TEST_CASE("hlod cook: a streamed terrain's tiles are built again when the height
     CHECK(first.hlods_reused == 0);
     CHECK(cook_world_through(source, scratch.path() / "second", cache).hlods_reused == 4);
 
-    // The tiles' scenes name the same paths, but what is cut from the heightmap is no longer the same bytes:
+    // The tiles' scenes name the same paths, but what is cut from the changed heightmap differs:
     // the tiles' HLODs, cooked models, are built again from it.
     write_heights(40000);
     const assets::cook_report raised = cook_world_through(source, scratch.path() / "raised", cache);
