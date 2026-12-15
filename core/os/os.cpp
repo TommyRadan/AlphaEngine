@@ -3,10 +3,13 @@
 
 #include <core/os/os.hpp>
 
+#include <atomic>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <random>
 #include <system_error>
 
 #if defined(_WIN32)
@@ -228,8 +231,19 @@ namespace core::os
 
     bool replace_file(const std::filesystem::path& path, const void* data, std::size_t size, std::string* error)
     {
+        // A name of its own, so two processes replacing the same file (two games saving into the preference
+        // directory they share) never write into each other's temporary file.
+        static std::atomic<std::uint64_t> counter{0};
+        std::random_device entropy;
+        char tag[40];
+        std::snprintf(tag,
+                      sizeof(tag),
+                      ".%08x%08x%llx.tmp",
+                      static_cast<unsigned int>(entropy()),
+                      static_cast<unsigned int>(entropy()),
+                      static_cast<unsigned long long>(counter.fetch_add(1)));
         std::filesystem::path temporary = path;
-        temporary += ".tmp";
+        temporary += tag;
         std::error_code removed;
         if (!write_file(temporary, data, size, error))
         {

@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -50,7 +51,18 @@ TEST_CASE("os: replace_file swaps a file's bytes in one step and leaves no tempo
     const std::string text = "new and longer";
     REQUIRE(core::os::replace_file(file, text.data(), text.size()));
     CHECK(tests::read_file(file) == text);
-    CHECK_FALSE(std::filesystem::exists(directory.path() / "settings.json.tmp"));
+    // No temporary file is left beside it.
+    const auto files_in = [&directory]
+    {
+        std::vector<std::string> names;
+        for (const auto& entry : std::filesystem::directory_iterator{directory.path()})
+        {
+            names.push_back(entry.path().filename().string());
+        }
+        std::sort(names.begin(), names.end());
+        return names;
+    };
+    CHECK(files_in() == std::vector<std::string>{"settings.json"});
 
     // A target it cannot replace (a directory in the way) keeps what was there, and no temporary file.
     std::filesystem::create_directories(directory.path() / "taken" / "inside");
@@ -58,7 +70,7 @@ TEST_CASE("os: replace_file swaps a file's bytes in one step and leaves no tempo
     CHECK_FALSE(core::os::replace_file(directory.path() / "taken", text.data(), text.size(), &error));
     CHECK_FALSE(error.empty());
     CHECK(std::filesystem::is_directory(directory.path() / "taken" / "inside"));
-    CHECK_FALSE(std::filesystem::exists(directory.path() / "taken.tmp"));
+    CHECK(files_in() == std::vector<std::string>{"settings.json", "taken"});
 }
 
 TEST_CASE("os: the directory watcher reports a non-ASCII file by a path that names it")

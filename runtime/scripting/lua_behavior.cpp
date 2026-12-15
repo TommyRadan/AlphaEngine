@@ -185,6 +185,11 @@ void runtime::script_host::state::invoke(lua_behavior& behavior,
 void runtime::script_host::state::fail(lua_behavior& behavior, const char* what, const std::string& error)
 {
     behavior.m_instance->failed = true;
+    // A stopped behaviour lets go of what it pressed through input.simulate: nothing of it runs to let go later.
+    if (script_host::state* host = behavior.m_instance->host; host != nullptr && host->input_simulator != nullptr)
+    {
+        host->input_simulator->release(reinterpret_cast<core::input_simulator::owner_id>(&behavior));
+    }
     const core::string_id& name = behavior.owner().name();
     LOG_ERR("lua_behavior on node '%s': %s of script '%s' failed; the behaviour is stopped: %s",
             name.empty() ? "<unnamed>" : name.c_str(),

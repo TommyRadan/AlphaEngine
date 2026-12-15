@@ -69,10 +69,12 @@ void runtime::scripting::bind_input_simulation(script_host::state& host)
     core::input_simulator* const simulator = host.input_simulator.get();
     const script_host::state* owner = &host;
     // Every call is made for the behaviour running it, which holds what it presses until it lets go or goes
-    // (script_host::state::drop_listeners).
+    // (script_host::state::drop_listeners), or else for the caller running it (a behaviour tree's Lua leaf, which
+    // lets go as it goes); what nothing owns (a utility input's call) is let go of as the host quits.
     const auto simulator_for = [simulator, owner]() -> core::input_simulator&
     {
-        simulator->set_owner(reinterpret_cast<core::input_simulator::owner_id>(owner->running));
+        const void* holder = owner->running != nullptr ? static_cast<const void*>(owner->running) : owner->caller;
+        simulator->set_owner(reinterpret_cast<core::input_simulator::owner_id>(holder));
         return *simulator;
     };
     const auto finite = [](const char* call, std::initializer_list<float> values)

@@ -41,6 +41,40 @@ namespace
     constexpr std::array<std::string_view, 7> k_script_sections{
         "audio", "graphics", "localization", "post", "shadows", "ui", "window"};
 
+    // The developer's switches of those sections, which an options screen does not offer: the device and its
+    // debugging, the reference renderers, the debug views and the engine's own tuning.
+    constexpr std::array<std::string_view, 17> k_hidden_fields{
+        "graphics.backend",
+        "graphics.d3d12_adapter",
+        "graphics.d3d12_debug_layer",
+        "graphics.webgpu_limits",
+        "graphics.ground_grid",
+        "graphics.distance_field_debug",
+        "graphics.surface_cache_debug",
+        "graphics.variable_rate_shading_overlay",
+        "graphics.surface_target",
+        "graphics.path_tracer",
+        "graphics.path_tracer_traversal",
+        "graphics.path_tracer_map_array",
+        "graphics.screen_probes_distance_field",
+        "graphics.headless_frame_rate",
+        "graphics.parallel_draw_threshold",
+        "graphics.split_submit",
+        "graphics.async_compute",
+    };
+
+    bool hidden_field(std::string_view key)
+    {
+        for (const std::string_view name : k_hidden_fields)
+        {
+            if (name == key)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool script_section(std::string_view section)
     {
         for (const std::string_view name : k_script_sections)
@@ -130,10 +164,10 @@ void runtime::scripting::bind_settings(script_host::state& host)
     const auto reach = [api](const char* call, const std::string& key)
     {
         const std::size_t dot = key.find('.');
-        if (dot == std::string::npos || !script_section(std::string_view{key}.substr(0, dot)))
+        if (dot == std::string::npos || !script_section(std::string_view{key}.substr(0, dot)) || hidden_field(key))
         {
-            raise(std::string{"settings."} + call + ": '" + key + "' is in no section scripts reach (" +
-                  script_sections() + ")");
+            raise(std::string{"settings."} + call + ": '" + key + "' is no setting scripts reach (those of " +
+                  script_sections() + ", but for the developer's switches)");
         }
         std::optional<nlohmann::json> value = api->registry.value(key);
         if (!value)

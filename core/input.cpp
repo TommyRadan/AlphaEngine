@@ -1008,7 +1008,9 @@ namespace core
         for (auto& [player, pending] : m_pending_user_bindings)
         {
             const auto it = pending.actions.find(name);
-            if (it == pending.actions.end() || !valid_player(player))
+            // A rebind made since the file was read is newer than the file's.
+            if (it == pending.actions.end() || !valid_player(player) ||
+                m_players[static_cast<std::size_t>(player)].rebound_actions.contains(id))
             {
                 continue;
             }
@@ -1057,7 +1059,8 @@ namespace core
         for (auto& [player, pending] : m_pending_user_bindings)
         {
             const auto it = pending.axes.find(name);
-            if (it == pending.axes.end() || !valid_player(player))
+            if (it == pending.axes.end() || !valid_player(player) ||
+                m_players[static_cast<std::size_t>(player)].rebound_axes.contains(id))
             {
                 continue;
             }
@@ -1110,9 +1113,14 @@ namespace core
     {
         const core::string_id id{name};
         const action_state state = build_action_state(name, bindings);
+        // A player's own rebind of the name stays: binding it again (a level loaded again) changes the bindings
+        // every player shares, not the one a player chose.
         for (player_data& player : m_players)
         {
-            player.actions[id] = state;
+            if (!player.rebound_actions.contains(id))
+            {
+                player.actions[id] = state;
+            }
         }
         m_default_actions[id] = state;
         apply_pending_action_rebind(id, name);
@@ -1200,7 +1208,10 @@ namespace core
         const axis_state state = build_axis_state(name, bindings);
         for (player_data& player : m_players)
         {
-            player.axes[id] = state;
+            if (!player.rebound_axes.contains(id))
+            {
+                player.axes[id] = state;
+            }
         }
         m_default_axes[id] = state;
         apply_pending_axis_rebind(id, name);
@@ -1741,6 +1752,20 @@ namespace core
 
     bool input::save_user_bindings(const std::filesystem::path& path) const
     {
+        // A file that is there but does not read as bindings is the player's to mend, and is left as it is: a
+        // save over it would lose whatever it held.
+        if (os::file_exists(path))
+        {
+            std::string existing;
+            const nlohmann::json document =
+                os::read_text_file(path, existing) ? nlohmann::json::parse(existing, nullptr, false) : nlohmann::json{};
+            if (!document.is_object() || !document.contains("players") || !document["players"].is_object())
+            {
+                LOG_WRN("input: %s does not read as user bindings; it is left as it is and nothing is saved",
+                        os::path_to_utf8(path).c_str());
+                return false;
+            }
+        }
         // Each player's rebinds by name: the ones in effect, then those read from the file whose action or axis
         // is not bound yet (a level's, bound when it loads), so a save keeps them.
         std::map<int, std::pair<nlohmann::json, nlohmann::json>> by_player;

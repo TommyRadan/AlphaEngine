@@ -175,6 +175,11 @@ namespace
 
         ~script_leaf() override
         {
+            // What the leaf pressed through input.simulate goes with it.
+            if (host != nullptr && host->input_simulator != nullptr)
+            {
+                host->input_simulator->release(reinterpret_cast<core::input_simulator::owner_id>(this));
+            }
             if (script != nullptr)
             {
                 std::erase(script->users, static_cast<runtime::scripting::script_user*>(this));
@@ -237,7 +242,12 @@ namespace
             std::array<sol::object, 3> results;
             std::string error;
             const std::size_t passed = delta_seconds != nullptr ? 5 : 4;
-            if (!host->call_function(caller, std::span<const sol::object>{args.data(), passed}, error, results))
+            const void* previous_caller = host->caller;
+            host->caller = this;
+            const bool called =
+                host->call_function(caller, std::span<const sol::object>{args.data(), passed}, error, results);
+            host->caller = previous_caller;
+            if (!called)
             {
                 LOG_ERR("behaviour tree of '%s': %s of '%s' failed: %s",
                         task.owner.name().c_str(),

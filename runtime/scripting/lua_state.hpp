@@ -721,6 +721,15 @@ namespace runtime
 
         /** @brief The behaviour whose hook (or listener) is running, or @c nullptr outside one. */
         lua_behavior* running{nullptr};
+        /**
+         * @brief What runs Lua outside a behaviour's hook and holds what it presses through
+         *        @c input.simulate until it goes (a behaviour tree's Lua leaf), or @c nullptr; @ref running
+         *        comes first.
+         */
+        const void* caller{nullptr};
+
+        /** @brief Whether @p behavior runs a script of this host, so it has not gone. */
+        bool runs(const lua_behavior* behavior) const;
         /** @brief The listeners, by event name, in the order they subscribed. */
         std::map<std::string, std::vector<listener>, std::less<>> listeners;
         std::uint64_t next_listener_id{1};

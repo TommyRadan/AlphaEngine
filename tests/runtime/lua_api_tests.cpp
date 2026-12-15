@@ -1579,6 +1579,7 @@ function options:on_start()
     -- What an options screen does not offer is out of reach, read or written.
     self.hidden = problem_of(settings.get, "networking.key") .. "|"
         .. problem_of(settings.set, "diagnostics.frame_limit", 1) .. "|"
+        .. problem_of(settings.set, "graphics.backend", "null") .. "|"
         .. problem_of(settings.set, "scripting.instruction_budget", 1000000000) .. "|"
         .. problem_of(settings.save, "diagnostics") .. "|"
         .. problem_of(settings.save, "no_such_section")
@@ -1618,6 +1619,7 @@ return options
     const std::string hidden = text(*options, "hidden");
     for (const char* refused : {"networking.key",
                                 "diagnostics.frame_limit",
+                                "graphics.backend",
                                 "scripting.instruction_budget",
                                 "'diagnostics' is no section",
                                 "'no_such_section' is no section"})
@@ -1669,6 +1671,29 @@ return director
     fixture.engine.events->flush();
     CHECK_FALSE(fixture.engine.input->is_action_down("jump"));
     CHECK_FALSE(fixture.engine.input->player_gamepad(0).has_value());
+    fixture.engine.input->quit();
+}
+
+TEST_CASE("lua: what a script presses is let go of when an error stops it")
+{
+    engine_fixture fixture;
+    fixture.engine.input->init(*fixture.engine.events, core::input_settings{});
+    fixture.engine.input->bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    runtime::lua_behavior* faulty = fixture.attach("faulty", "faulty.lua", R"(
+local faulty = {}
+function faulty:on_start()
+    input.simulate.press("key:space")
+end
+function faulty:on_update(dt)
+    error("broken")
+end
+return faulty
+)");
+    REQUIRE(faulty != nullptr);
+    fixture.frame();
+    fixture.engine.events->flush();
+    CHECK(faulty->has_failed());
+    CHECK_FALSE(fixture.engine.input->is_action_down("jump"));
     fixture.engine.input->quit();
 }
 
