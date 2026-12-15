@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
-# Runs, on Linux, the checks CI runs on a pull request and prints a
+# Runs the local Linux checks and prints a
 # pass / fail summary: the SPDX lines, clang-format, the build (with
 # compiler warnings as errors), clang-tidy, the unit tests when the tree
 # has them, the cook of the minimal game fixture (frozen, from its meta
