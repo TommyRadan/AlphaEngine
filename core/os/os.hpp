@@ -131,9 +131,10 @@ namespace core::os
     write_file(const std::filesystem::path& path, const void* data, std::size_t size, std::string* error = nullptr);
 
     /**
-     * @brief Replaces @p path with @p size bytes from @p data as one step: writes them to a temporary file beside it
-     *        (@c <name>.tmp) and renames that over @p path, so a write cut short leaves the old file as it was
-     *        (the parent directory must exist).
+     * @brief Replaces @p path with @p size bytes from @p data as one step: writes them to a temporary file of a
+     *        name of its own beside it (@c <name>.<random>.tmp) and renames that over @p path, so a process that
+     *        stops mid-write leaves the old file as it was (the parent directory must exist). The bytes are not
+     *        forced to the disk before the rename, so a loss of power can still leave either file short.
      * @return false, the temporary file removed and @p path untouched, when it cannot be written or renamed.
      */
     ALPHA_API bool

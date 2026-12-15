@@ -2027,7 +2027,8 @@ function physics.layers_collide(a, b) end
 -------------------------------------------------------------------------------
 
 --- The engine's settings an options screen offers, by key, "<section>.<field>" as the settings file nests them
---- ("graphics.render_scale"), in the sections audio, graphics, localization, post, shadows, ui and window alone. A
+--- ("graphics.render_scale"), in the sections audio, graphics, localization, post, shadows, ui and window alone, but for
+--- the developer's switches among them (the graphics backend and its debug layer, the path tracer, the debug views). A
 --- change reaches what reads the settings as it runs; what reads them as it starts (the renderer's scale, the window's
 --- size, the audio's buses: audio.save_settings saves those) takes it at the next start.
 settings = {}
@@ -3085,7 +3086,8 @@ function input.simulate.press(control, gamepad) end
 ---@param gamepad integer?
 ---@return boolean queued
 function input.simulate.release(control, gamepad) end
---- Moves an axis of a virtual gamepad, clamped to [-1, 1] (a trigger to [0, 1]).
+--- Moves an axis of a virtual gamepad, clamped to [-1, 1] (a trigger to [0, 1]); a value that is not a finite number is
+--- an error.
 ---@param axis string "gamepad_axis:left_x"
 ---@param value number
 ---@param gamepad integer
@@ -3094,11 +3096,13 @@ function input.simulate.axis(axis, value, gamepad) end
 --- Types text as the keyboard or an input method commits it.
 ---@param text string
 function input.simulate.text(text) end
---- Moves the mouse to a point of the drawable, in pixels, as ui.click takes it.
+--- Moves the mouse to a point of the drawable, in pixels, as ui.click takes it. Its motion reaches input.mouse_delta a
+--- frame after a device's would; a value that is not a finite number is an error.
 ---@param x number
 ---@param y number
 function input.simulate.mouse_move(x, y) end
---- Turns the mouse wheel at the pointer's place (positive y away from the user).
+--- Turns the mouse wheel at the pointer's place (positive y away from the user); it reaches input.mouse_wheel_delta a
+--- frame after a device's would, and a value that is not a finite number is an error.
 ---@param dx number
 ---@param dy number
 function input.simulate.wheel(dx, dy) end

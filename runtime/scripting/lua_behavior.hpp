@@ -700,12 +700,16 @@
  *   whether it is down, the UI's navigation among them), @c axis(axis,
  *   value, gamepad) (@c "gamepad_axis:left_x"), @c text(utf8),
  *   @c mouse_move(x, y) (a point of the drawable, in pixels, as @c ui.click
- *   takes it), @c wheel(dx, dy), @c connect_gamepad([family]) (a virtual
+ *   takes it; its motion, and the wheel's, reach @c mouse_delta() and
+ *   @c mouse_wheel_delta() a frame after a device's), @c wheel(dx, dy), @c connect_gamepad([family]) (a virtual
  *   gamepad, @c "xbox" by default, which the first player without a pad
  *   takes; returns its id) and @c disconnect_gamepad(id); a value that is
  *   not a finite number is an error. What a script pressed and has not let
  *   go of, and the gamepads it connected, are let go of when it goes (its
- *   node destroyed, its scene unloaded), so nothing stays held after it.
+ *   node destroyed, its scene unloaded) or an error stops it, so nothing
+ *   stays held after it; a document's animation handlers press as the
+ *   behaviour that played the animation, and a behaviour tree's Lua leaf as
+ *   itself, let go of as its tree goes.
  * - @c physics — @c raycast(origin, direction, max_distance[, layer_mask[,
  *   include_triggers]]) (a table with @c node, @c point, @c normal,
  *   @c distance and @c trigger for the closest body hit, or @c nil);
@@ -1025,9 +1029,12 @@
  * - @c settings — the engine's settings an options screen offers by key,
  *   @c "<section>.<field>" as the settings file nests them
  *   (@c "graphics.render_scale"), in the sections @c audio, @c graphics,
- *   @c localization, @c post, @c shadows, @c ui and @c window alone (the
- *   rest, the diagnostics' files, the scripts' own limits, the content root
- *   and the network key among them, stay out of a script's reach):
+ *   @c localization, @c post, @c shadows, @c ui and @c window alone, but
+ *   for the developer's switches among them (the graphics backend and its
+ *   debug layer, the path tracer, the debug views, the engine's own tuning;
+ *   the other sections, the diagnostics' files, the scripts' own limits,
+ *   the content root and the network key among them, stay out of a
+ *   script's reach too):
  *   @c get(key) (a boolean, a number or a string; an error for an unknown
  *   key or one of another section), @c set(key, value) (held to the field's
  *   type and range as a settings file's value is; false, logged, when

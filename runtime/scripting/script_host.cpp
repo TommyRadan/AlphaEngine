@@ -884,6 +884,18 @@ bool runtime::script_host::state::unsubscribe(std::uint64_t id)
     return false;
 }
 
+bool runtime::script_host::state::runs(const lua_behavior* behavior) const
+{
+    for (const auto& [path, script] : scripts)
+    {
+        if (std::find(script->behaviors.begin(), script->behaviors.end(), behavior) != script->behaviors.end())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void runtime::script_host::state::drop_listeners(const lua_behavior& owner)
 {
     // What the behaviour pressed through input.simulate and still holds is let go of with it.

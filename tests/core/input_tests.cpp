@@ -751,7 +751,45 @@ TEST_CASE("input: a save keeps the saved rebinds whose action is not bound yet")
     CHECK(player["axes"]["look"][0]["scale"] == 2.0);
     // A player past this game's count keeps its rebinds too: the file is shared.
     CHECK(saved["players"]["5"]["actions"]["jump"] == nlohmann::json{"key:k"});
-    CHECK_FALSE(std::filesystem::exists(directory.path() / "bindings.json.tmp"));
+    CHECK(std::distance(std::filesystem::directory_iterator{directory.path()}, std::filesystem::directory_iterator{}) ==
+          1);
+}
+
+TEST_CASE("input: a player's rebind outlives the action bound again, and a save keeps it")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file =
+        directory.write_file("bindings.json", R"({"players": {"0": {"actions": {"jump": ["key:a"]}}}})");
+    input_fixture fixture{1};
+    core::input& input = fixture.input;
+    REQUIRE(input.load_user_bindings(file));
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    CHECK(input.prompt(0, "jump") == "key_a");
+    // The player rebinds jump in a menu and saves; the level is loaded again and binds jump again.
+    input.rebind_action(0, "jump", {core::action_binding::from_key(core::key_code::b)});
+    REQUIRE(input.save_user_bindings(file));
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    CHECK(input.prompt(0, "jump") == "key_b");
+    REQUIRE(input.save_user_bindings(file));
+    const nlohmann::json saved = nlohmann::json::parse(tests::read_file(file));
+    CHECK(saved["players"]["0"]["actions"]["jump"] == nlohmann::json{"key:b"});
+    // A reset goes back to the shared bindings, which a later bind keeps.
+    input.reset_bindings(0);
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    CHECK(input.prompt(0, "jump") == "key_space");
+}
+
+TEST_CASE("input: a bindings file that does not read is left as it is by a save")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.write_file("bindings.json", "{ not json");
+    input_fixture fixture{1};
+    core::input& input = fixture.input;
+    CHECK_FALSE(input.load_user_bindings(file));
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    input.rebind_action(0, "jump", {core::action_binding::from_key(core::key_code::b)});
+    CHECK_FALSE(input.save_user_bindings(file));
+    CHECK(tests::read_file(file) == "{ not json");
 }
 
 TEST_CASE("input: resetting an action rebound but never bound drops it")

@@ -335,7 +335,9 @@ namespace core
          *                 @ref was_action_released.
          * @param bindings The physical controls that drive it. A rebind from @ref input_settings::bindings
          *                 replaces this list entirely rather than adding to it; a per-player rebind from @ref
-         *                 load_user_bindings is then applied on top for the player(s) it names.
+         *                 load_user_bindings is then applied on top for the player(s) it names. A player who
+         *                 has rebound the name (@ref rebind_action) keeps that rebind: binding a name again (a
+         *                 level loaded again) changes the bindings every player shares, not a player's own.
          */
         void bind_action(const std::string& name, std::initializer_list<action_binding> bindings);
 
@@ -536,7 +538,8 @@ namespace core
          *        `"binding"` and beside it `"threshold"` (a gamepad-axis action), `"dead_zone"` (a gamepad-axis
          *        axis) and `"scale"` (any axis), so a load restores every field; @ref load_user_bindings reads
          *        both forms. A binding the grammar cannot spell (none in this version) is left out of its list.
-         * @return false, logged, when @p path cannot be written.
+         * @return false, logged, when @p path cannot be written, or is there but does not read as bindings,
+         *         which is left as it is.
          */
         bool save_user_bindings(const std::filesystem::path& path) const;
 

@@ -446,13 +446,14 @@ namespace
      * @brief A Lua function a document calls back (an animation's event or
      *        end), held while the Lua state is open and let go of without
      *        touching it once it has closed; called under the host's budget,
-     *        an error logged.
+     *        an error logged, as the behaviour that set it while that one
+     *        runs, so what it presses through @c input.simulate goes with it.
      */
     class lua_handler
     {
     public:
         lua_handler(runtime::script_host::state& host, sol::protected_function function)
-            : m_host{&host}, m_function{std::move(function)}, m_alive{host.alive}
+            : m_host{&host}, m_function{std::move(function)}, m_alive{host.alive}, m_creator{host.running}
         {
         }
 
@@ -481,7 +482,14 @@ namespace
                 args.push_back(sol::make_object(m_host->lua, *argument));
             }
             std::string error;
-            if (!m_host->call_function(m_function, args, error))
+            runtime::lua_behavior* previous = m_host->running;
+            if (m_creator != nullptr && m_host->runs(m_creator))
+            {
+                m_host->running = m_creator;
+            }
+            const bool called = m_host->call_function(m_function, args, error);
+            m_host->running = previous;
+            if (!called)
             {
                 LOG_ERR("%s failed: %s", what, error.c_str());
             }
@@ -491,6 +499,7 @@ namespace
         runtime::script_host::state* m_host;
         sol::protected_function m_function;
         std::weak_ptr<int> m_alive;
+        runtime::lua_behavior* m_creator;
     };
 
     /** @brief What a Lua view model's proxy keeps of it: the model the documents share. */
