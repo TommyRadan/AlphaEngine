@@ -1636,6 +1636,42 @@ return options
     fixture.engine.input->quit();
 }
 
+TEST_CASE("lua: what a script presses is let go of when it goes, and a value that is not finite is refused")
+{
+    engine_fixture fixture;
+    fixture.engine.input->init(*fixture.engine.events, core::input_settings{});
+    fixture.engine.input->bind_action("jump",
+                                      {core::action_binding::from_key(core::key_code::space),
+                                       core::action_binding::from_gamepad_button(core::gamepad_button_code::south)});
+    runtime::lua_behavior* director = fixture.attach("director", "director.lua", R"(
+local director = { properties = { nan = "" } }
+function director:on_start()
+    local pad = input.simulate.connect_gamepad("xbox")
+    input.simulate.press("gamepad_button:south", pad)
+    input.simulate.press("key:space")
+    local ok, problem = pcall(input.simulate.mouse_move, 0 / 0, 10)
+    self.nan = ok and "" or tostring(problem)
+end
+return director
+)");
+    REQUIRE(director != nullptr);
+    fixture.frame();
+    fixture.engine.events->flush();
+    CHECK_FALSE(director->has_failed());
+    CHECK(text(*director, "nan").find("not a finite number") != std::string::npos);
+    CHECK(fixture.engine.input->is_action_down("jump"));
+    CHECK(fixture.engine.input->player_gamepad(0).has_value());
+
+    // The director goes mid-press, as a scene load takes it: the key and the button are let go of, and its pad
+    // leaves player 0 for a real one.
+    fixture.scene().destroy_node(director->owner());
+    fixture.engine.scenes->apply_deferred();
+    fixture.engine.events->flush();
+    CHECK_FALSE(fixture.engine.input->is_action_down("jump"));
+    CHECK_FALSE(fixture.engine.input->player_gamepad(0).has_value());
+    fixture.engine.input->quit();
+}
+
 TEST_CASE("lua: input.touches lists the fingers of the last frame, and touch can stop driving the mouse")
 {
     engine_fixture fixture;
@@ -2076,8 +2112,9 @@ namespace
         const std::string text =
             tests::read_file(std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "runtime" / "scripting" / "api.lua");
         declared_api api;
-        const std::regex function_line{R"(^function (\w+)([.:])(\w+)\()"};
-        const std::regex field_line{R"(^(\w+)\.(\w+) =)"};
+        // A table's dotted path (input.simulate) is its owner: function input.simulate.press( declares press of it.
+        const std::regex function_line{R"(^function ((?:\w+\.)*\w+)([.:])(\w+)\()"};
+        const std::regex field_line{R"(^((?:\w+\.)*\w+)\.(\w+) =)"};
         std::istringstream lines{text};
         std::string line;
         std::smatch match;
@@ -2123,7 +2160,7 @@ local checker = { properties = { problems = "" } }
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
                        "assets", "materials", "log", "localization", "content", "world", "perception", "gameplay", "net",
                        "ai", "smart_objects", "ui", "music", "crowd",
-                       "dialogue", "window", "settings" }
+                       "dialogue", "window", "settings", "input.simulate" }
 
 function checker:on_start()
     local problems = {}
@@ -2135,19 +2172,34 @@ function checker:on_start()
                       gameplay = gameplay,
                       net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music, crowd = crowd,
                       dialogue = dialogue, window = window, settings = settings }
+    -- A dotted owner names a table inside a global one.
+    local function resolve(owner)
+        local table = nil
+        for part in owner:gmatch("[^.]+") do
+            if table == nil then
+                table = globals[part]
+            else
+                table = table[part]
+            end
+            if table == nil then
+                return nil
+            end
+        end
+        return table
+    end
     local known = {}
     -- The net table exists with the engine's networking alone.
     local optional = { net = true }
     for _, entry in ipairs(declared_functions) do
         local owner, name = entry[1], entry[2]
         known[owner .. "." .. name] = true
-        local table = globals[owner]
+        local table = resolve(owner)
         if (table == nil and not optional[owner]) or (table ~= nil and table[name] == nil) then
             problems[#problems + 1] = "declared but not bound: " .. owner .. "." .. name
         end
     end
     for _, owner in ipairs(plain_tables) do
-        for name in pairs(globals[owner] or {}) do
+        for name in pairs(resolve(owner) or {}) do
             if not known[owner .. "." .. name] then
                 problems[#problems + 1] = "bound but not declared: " .. owner .. "." .. name
             end

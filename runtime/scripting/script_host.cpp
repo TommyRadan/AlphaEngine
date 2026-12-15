@@ -886,6 +886,11 @@ bool runtime::script_host::state::unsubscribe(std::uint64_t id)
 
 void runtime::script_host::state::drop_listeners(const lua_behavior& owner)
 {
+    // What the behaviour pressed through input.simulate and still holds is let go of with it.
+    if (input_simulator != nullptr)
+    {
+        input_simulator->release(reinterpret_cast<core::input_simulator::owner_id>(&owner));
+    }
     for (auto& [name, list] : listeners)
     {
         std::erase_if(list, [&owner](const listener& entry) { return entry.owner == &owner; });
@@ -1198,6 +1203,10 @@ void runtime::script_host::quit()
     }
     m_state->bus_subscriptions.clear();
     scripting::forget_utility_inputs(*m_state);
+    if (m_state->input_simulator != nullptr)
+    {
+        m_state->input_simulator->release_all();
+    }
     if (m_state->environment != nullptr)
     {
         if (m_state->services != nullptr && m_state->services->renderer != nullptr)
