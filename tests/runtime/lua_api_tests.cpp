@@ -83,6 +83,7 @@
 #include <runtime/scene_serializer.hpp>
 #include <runtime/scripting/lua_behavior.hpp>
 #include <runtime/scripting/script_host.hpp>
+#include <runtime/scripting/settings_bindings.hpp>
 #include <tests/support/test_support.hpp>
 
 // The Lua API scripts see. Each case writes its scripts to a temporary directory and runs them on a

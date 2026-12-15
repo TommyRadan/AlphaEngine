@@ -11,6 +11,7 @@
 #define LOG_CATEGORY "script"
 
 #include <runtime/scripting/lua_state.hpp>
+#include <runtime/scripting/settings_bindings.hpp>
 
 #include <array>
 #include <cmath>

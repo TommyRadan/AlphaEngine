@@ -460,6 +460,9 @@ namespace
             if (host.running != nullptr)
             {
                 m_owner = std::make_shared<runtime::lua_behavior*>(host.running);
+                // The slots of the handlers gone go first, so a document played every frame keeps none of them.
+                std::erase_if(host.handler_owners,
+                              [](const std::weak_ptr<runtime::lua_behavior*>& slot) { return slot.expired(); });
                 host.handler_owners.push_back(m_owner);
             }
         }
@@ -479,7 +482,7 @@ namespace
 
         void call(const char* what, const std::string* argument) const
         {
-            if (m_alive.expired())
+            if (m_alive.expired() || (m_owner != nullptr && (*m_owner == nullptr || (*m_owner)->has_failed())))
             {
                 return;
             }
@@ -487,10 +490,6 @@ namespace
             if (argument != nullptr)
             {
                 args.push_back(sol::make_object(m_host->lua, *argument));
-            }
-            if (m_owner != nullptr && (*m_owner == nullptr || (*m_owner)->has_failed()))
-            {
-                return;
             }
             std::string error;
             runtime::lua_behavior* previous = m_host->running;
