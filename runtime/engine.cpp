@@ -997,14 +997,14 @@ namespace runtime
                 }
             });
         // A log of what a screen reader would be told, for a smoke run to check.
-        if (!settings->accessibility.log_path.empty() && m_headless)
-        {
-            // A headless run draws no frame, so the accessibility system never runs.
-            LOG_WRN("accessibility: a headless run draws no frame, so the log '%s' stays empty",
-                    settings->accessibility.log_path.c_str());
-        }
         if (!settings->accessibility.log_path.empty())
         {
+            if (m_headless)
+            {
+                // A headless run draws no frame, so the accessibility system never runs.
+                LOG_WRN("accessibility: a headless run draws no frame, so the log '%s' stays empty",
+                        settings->accessibility.log_path.c_str());
+            }
             auto log = std::make_shared<runtime::accessibility_log_bridge>(settings->accessibility.log_path);
             if (log->is_open())
             {

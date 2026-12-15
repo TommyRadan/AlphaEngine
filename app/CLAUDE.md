@@ -200,7 +200,7 @@ The middleware lives in the executable, never in a game module library.
   With the shared engine, in a tools build, rebuilding the library while the game runs reloads it: the objects of its types keep their registered fields across the reload,
   so a module keeps its state in the fields of its registered components and behaviours, and its systems, listeners and render passes in what they own,
   which let them go as they are taken out and take them again as they come back.
-  A reload that finds the old build's code still held elsewhere (an event listener, a system, a render pass, a material or a mesh source, or a shared material whose `std::shared_ptr` its code made; `runtime::code_left_in_image`) is refused: the old build stays loaded and running,
+  A reload that finds the old build's code still held elsewhere (an event listener, a system, a render pass, a screen-reader bridge, a material or a mesh source, or a shared material whose `std::shared_ptr` its code made; `runtime::code_left_in_image`) is refused: the old build stays loaded and running,
   and the log says what held it.
   A module takes shared materials from the engine (`material_library::create_shared_material`),
   and makes engine objects with virtual functions (a light, a camera, a UI element, a mesh source) through their `create()` factories,
