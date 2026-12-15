@@ -1433,9 +1433,19 @@ void rendering_engine::renderer::render()
         }
         else if ((m_warned_generation_views & views_bit) == 0)
         {
-            LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames %s are "
-                    "presented as rendered",
-                    frame_generation_views_problem(views));
+            if (views == frame_generation_views::several)
+            {
+                LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames %s, %d "
+                        "this frame, are presented as rendered",
+                        frame_generation_views_problem(views),
+                        static_cast<int>(swapchain_views));
+            }
+            else
+            {
+                LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames %s are "
+                        "presented as rendered",
+                        frame_generation_views_problem(views));
+            }
             m_warned_generation_views = static_cast<uint8_t>(m_warned_generation_views | views_bit);
         }
     }
@@ -1662,6 +1672,12 @@ void rendering_engine::renderer::set_frame_generator(std::unique_ptr<frame_gener
     m_frame_generator_offered = true;
     std::string problem;
     bool placed = false;
+    // Once a generator is set, the reason FSR 3 could not run no longer
+    // says why none runs: a game that removes its own has none registered.
+    if (generator != nullptr)
+    {
+        m_default_generator_problem.clear();
+    }
     if (generator != nullptr && m_services.device != nullptr)
     {
         problem = generator->device_problem(*m_services.device);
@@ -1671,8 +1687,9 @@ void rendering_engine::renderer::set_frame_generator(std::unique_ptr<frame_gener
         m_services.device != nullptr && m_services.device->features().intermediate_present;
     frame_generation_selection selection =
         select_frame_generation(m_frame_generation_asked, placed, intermediate_present, problem);
-    // Without a generator, the reason FSR 3, the one init would have set,
-    // could not run says more than that none is registered.
+    // Without a generator, while none was ever set, the reason FSR 3, the
+    // one init would have set, could not run says more than that none is
+    // registered.
     if (!placed && !selection.runs && !m_default_generator_problem.empty())
     {
         selection.fallback_reason = m_default_generator_problem;
