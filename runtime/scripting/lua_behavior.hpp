@@ -702,7 +702,10 @@
  *   @c mouse_move(x, y) (a point of the drawable, in pixels, as @c ui.click
  *   takes it), @c wheel(dx, dy), @c connect_gamepad([family]) (a virtual
  *   gamepad, @c "xbox" by default, which the first player without a pad
- *   takes; returns its id) and @c disconnect_gamepad(id).
+ *   takes; returns its id) and @c disconnect_gamepad(id); a value that is
+ *   not a finite number is an error. What a script pressed and has not let
+ *   go of, and the gamepads it connected, are let go of when it goes (its
+ *   node destroyed, its scene unloaded), so nothing stays held after it.
  * - @c physics — @c raycast(origin, direction, max_distance[, layer_mask[,
  *   include_triggers]]) (a table with @c node, @c point, @c normal,
  *   @c distance and @c trigger for the closest body hit, or @c nil);

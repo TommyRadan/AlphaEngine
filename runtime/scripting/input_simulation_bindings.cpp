@@ -12,7 +12,9 @@
 
 #include <runtime/scripting/lua_state.hpp>
 
+#include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -64,36 +66,61 @@ void runtime::scripting::bind_input_simulation(script_host::state& host)
         return;
     }
     host.input_simulator = std::make_unique<core::input_simulator>(*host.events);
-    core::input_simulator* simulator = host.input_simulator.get();
+    core::input_simulator* const simulator = host.input_simulator.get();
     const script_host::state* owner = &host;
+    // Every call is made for the behaviour running it, which holds what it presses until it lets go or goes
+    // (script_host::state::drop_listeners).
+    const auto simulator_for = [simulator, owner]() -> core::input_simulator&
+    {
+        simulator->set_owner(reinterpret_cast<core::input_simulator::owner_id>(owner->running));
+        return *simulator;
+    };
+    const auto finite = [](const char* call, std::initializer_list<float> values)
+    {
+        for (const float value : values)
+        {
+            if (!std::isfinite(value))
+            {
+                raise(std::string{"input.simulate."} + call + ": a value is not a finite number");
+            }
+        }
+    };
     sol::table input = host.lua["input"];
     sol::table simulate = host.lua.create_table();
     input["simulate"] = simulate;
 
-    simulate["press"] = [simulator](const std::string& control, sol::optional<std::uint32_t> gamepad)
+    simulate["press"] = [simulator_for](const std::string& control, sol::optional<std::uint32_t> gamepad)
     {
-        return simulator->set_control(
+        return simulator_for().set_control(
             control_of("press", control), true, gamepad.has_value() ? *gamepad : std::optional<std::uint32_t>{});
     };
-    simulate["release"] = [simulator](const std::string& control, sol::optional<std::uint32_t> gamepad)
+    simulate["release"] = [simulator_for](const std::string& control, sol::optional<std::uint32_t> gamepad)
     {
-        return simulator->set_control(
+        return simulator_for().set_control(
             control_of("release", control), false, gamepad.has_value() ? *gamepad : std::optional<std::uint32_t>{});
     };
-    simulate["axis"] = [simulator](const std::string& axis, float value, std::uint32_t gamepad)
+    simulate["axis"] = [simulator_for, finite](const std::string& axis, float value, std::uint32_t gamepad)
     {
         std::optional<core::axis_binding> binding = core::parse_axis_binding(axis);
         if (!binding || binding->source != core::axis_source::gamepad_axis)
         {
             raise("input.simulate.axis: '" + axis + "' is not a gamepad axis such as \"gamepad_axis:left_x\"");
         }
-        return simulator->set_axis(gamepad, binding->gamepad_axis_value, value);
+        finite("axis", {value});
+        return simulator_for().set_axis(gamepad, binding->gamepad_axis_value, value);
     };
-    simulate["text"] = [simulator](const std::string& text) { simulator->type_text(text); };
-    simulate["mouse_move"] = [simulator, owner](float x, float y)
-    { simulator->move_mouse(window_point(owner->window, core::math::vec2{x, y})); };
-    simulate["wheel"] = [simulator](float dx, float dy) { simulator->turn_wheel(core::math::vec2{dx, dy}); };
-    simulate["connect_gamepad"] = [simulator](const sol::optional<std::string>& family)
+    simulate["text"] = [simulator_for](const std::string& text) { simulator_for().type_text(text); };
+    simulate["mouse_move"] = [simulator_for, owner, finite](float x, float y)
+    {
+        finite("mouse_move", {x, y});
+        simulator_for().move_mouse(window_point(owner->window, core::math::vec2{x, y}));
+    };
+    simulate["wheel"] = [simulator_for, finite](float dx, float dy)
+    {
+        finite("wheel", {dx, dy});
+        simulator_for().turn_wheel(core::math::vec2{dx, dy});
+    };
+    simulate["connect_gamepad"] = [simulator_for](const sol::optional<std::string>& family)
     {
         const std::string name = family.value_or("xbox");
         const std::optional<core::gamepad_family> parsed = core::parse_gamepad_family(name);
@@ -102,8 +129,8 @@ void runtime::scripting::bind_input_simulation(script_host::state& host)
             raise("input.simulate.connect_gamepad: '" + name +
                   "' is not a gamepad family: \"xbox\", \"playstation\", \"nintendo\" or \"gamepad\"");
         }
-        return simulator->connect_gamepad(*parsed);
+        return simulator_for().connect_gamepad(*parsed);
     };
-    simulate["disconnect_gamepad"] = [simulator](std::uint32_t gamepad)
-    { return simulator->disconnect_gamepad(gamepad); };
+    simulate["disconnect_gamepad"] = [simulator_for](std::uint32_t gamepad)
+    { return simulator_for().disconnect_gamepad(gamepad); };
 }

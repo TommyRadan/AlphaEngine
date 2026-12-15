@@ -3032,7 +3032,8 @@ function input.mouse_player() end
 function input.save_bindings() end
 
 --- Input pressed by a script as a player presses it: queued as the device's events, taken in the next frame's input
---- stage by the actions, the device used last, a pending listen and the UI.
+--- stage by the actions, the device used last, a pending listen and the UI. What a script pressed and has not let go
+--- of, and the gamepads it connected, are let go of when it goes (its node destroyed, its scene unloaded).
 input.simulate = {}
 --- Presses a control: a binding string naming a key, a mouse button (at the pointer's place) or a button or axis of a
 --- virtual gamepad. A control let go in the frame it was pressed reaches no reader that polls whether it is down (the

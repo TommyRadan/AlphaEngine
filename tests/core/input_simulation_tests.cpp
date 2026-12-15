@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -100,10 +101,10 @@ TEST_CASE("input simulation: a virtual gamepad drives the first player and its p
     CHECK_FALSE(fixture.input.player_gamepad(0).has_value());
     CHECK_FALSE(fixture.input.is_action_down("jump"));
 
-    // A second pad takes the next id; disconnect_all lets every one go.
+    // A second pad takes the next id; release_all lets every one go.
     const std::uint32_t second = simulator.connect_gamepad(core::gamepad_family::xbox);
     CHECK(second == pad + 1);
-    simulator.disconnect_all();
+    simulator.release_all();
     CHECK_FALSE(simulator.is_connected(second));
 }
 
@@ -159,4 +160,59 @@ TEST_CASE("input simulation: a family's name reads back as the family")
     {
         CHECK(core::parse_gamepad_family(core::gamepad_family_name(family)) == family);
     }
+}
+
+TEST_CASE("input simulation: what an owner holds is let go of when it is released, and no one else's")
+{
+    simulation_fixture fixture;
+    core::input_simulator& simulator = fixture.simulator;
+    fixture.input.bind_action("left", {core::action_binding::from_key(core::key_code::a)});
+    fixture.input.bind_action(
+        "aim",
+        {core::action_binding::from_gamepad_axis(core::gamepad_axis_code::left_trigger, core::axis_sign::positive)});
+
+    simulator.set_owner(1);
+    const std::uint32_t pad = simulator.connect_gamepad(core::gamepad_family::xbox);
+    simulator.set_control(binding("gamepad_button:south"), true, pad);
+    simulator.set_axis(pad, core::gamepad_axis_code::left_trigger, 1.0f);
+    simulator.set_control(binding("key:space"), true, std::nullopt);
+    simulator.set_owner(2);
+    simulator.set_control(binding("key:a"), true, std::nullopt);
+    fixture.bus.flush();
+    CHECK(fixture.input.is_action_down("jump"));
+    CHECK(fixture.input.is_action_down("aim"));
+    CHECK(fixture.input.is_action_down("left"));
+    CHECK(simulator.held_count() == 4);
+
+    // Owner 1 goes mid-press: its key, button and axis are let go of and its pad leaves player 0.
+    simulator.release(1);
+    fixture.bus.flush();
+    CHECK_FALSE(fixture.input.is_action_down("jump"));
+    CHECK_FALSE(fixture.input.is_action_down("aim"));
+    CHECK_FALSE(simulator.is_connected(pad));
+    CHECK_FALSE(fixture.input.player_gamepad(0).has_value());
+    CHECK(fixture.input.is_action_down("left"));
+    CHECK(simulator.held_count() == 1);
+
+    // A control let go of is no longer held; release_all lets go of the rest.
+    simulator.set_control(binding("key:a"), false, std::nullopt);
+    CHECK(simulator.held_count() == 0);
+    simulator.set_control(binding("key:a"), true, std::nullopt);
+    simulator.release_all();
+    fixture.bus.flush();
+    CHECK_FALSE(fixture.input.is_action_down("left"));
+}
+
+TEST_CASE("input simulation: a value that is not finite queues nothing")
+{
+    simulation_fixture fixture;
+    core::input_simulator& simulator = fixture.simulator;
+    const std::uint32_t pad = simulator.connect_gamepad(core::gamepad_family::xbox);
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float infinity = std::numeric_limits<float>::infinity();
+    CHECK_FALSE(simulator.set_axis(pad, core::gamepad_axis_code::left_x, nan));
+    CHECK_FALSE(simulator.move_mouse({nan, 10.0f}));
+    CHECK_FALSE(simulator.turn_wheel({0.0f, infinity}));
+    CHECK(simulator.mouse_position() == core::math::vec2{0.0f, 0.0f});
+    CHECK(simulator.held_count() == 0);
 }
