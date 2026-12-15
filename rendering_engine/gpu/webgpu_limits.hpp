@@ -52,21 +52,24 @@ namespace rendering_engine::gpu
     enum class webgpu_tier
     {
         adapter, /**< Every limit the adapter has and the optional features the engine uses. */
-        desktop, /**< The desktop tier's limits and the optional features the engine uses. */
+        desktop, /**< The desktop tier's limits, each clamped to the adapter's, and the optional features. */
         core,    /**< WebGPU's default limits and no optional feature. */
     };
 
     /**
-     * @brief The tier a device asking for @p tier gets on an adapter with
-     *        @p adapter's limits: the desktop tier falls to the core tier on
-     *        an adapter that lacks one of its limits.
+     * @brief The per-stage limits a device asking for @p tier's asks of an
+     *        adapter with @p adapter's: each of @p tier's, or the adapter's
+     *        where it has less, so an adapter short of one limit gives up
+     *        that one alone. An adapter has at least WebGPU's defaults.
      */
-    constexpr webgpu_tier resolve_webgpu_tier(webgpu_tier tier, const webgpu_stage_limits& adapter) noexcept
+    constexpr webgpu_stage_limits clamp_to_adapter(const webgpu_stage_limits& tier,
+                                                   const webgpu_stage_limits& adapter) noexcept
     {
-        if (tier == webgpu_tier::desktop && !adapter.covers(webgpu_desktop_stage_limits))
-        {
-            return webgpu_tier::core;
-        }
-        return tier;
+        const auto least = [](uint32_t a, uint32_t b) { return a < b ? a : b; };
+        return webgpu_stage_limits{least(tier.sampled_textures, adapter.sampled_textures),
+                                   least(tier.samplers, adapter.samplers),
+                                   least(tier.storage_buffers, adapter.storage_buffers),
+                                   least(tier.storage_textures, adapter.storage_textures),
+                                   least(tier.uniform_buffers, adapter.uniform_buffers)};
     }
 } // namespace rendering_engine::gpu

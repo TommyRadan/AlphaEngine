@@ -8,10 +8,11 @@
 // has them (a run dependency); the backend then imports the device
 // (alpha_webgpu_import_device, rendering_engine/gpu/backend/webgpu/
 // wgpu_device.cpp). The device has the optional features the engine uses that
-// the adapter offers, and the desktop tier's limits where the adapter has them
-// (a desktop browser), else WebGPU's defaults (a phone's). Its uncaptured
-// errors and its loss reach the engine's log as [ERR] lines
-// (alpha_webgpu_report_error).
+// the adapter offers, and the desktop tier's limits, each clamped to the
+// adapter's: a desktop browser's gives the whole tier, a phone's WebGPU's
+// defaults or a little more, and the page logs the limits it gave up to the
+// browser's console. Its uncaptured errors and its loss reach the engine's log
+// as [ERR] lines (alpha_webgpu_report_error).
 //
 // Without WebGPU (no navigator.gpu, no adapter, a refused device) main() runs
 // all the same, and the backend fails with the reason.
@@ -59,14 +60,28 @@ addToLibrary({
                         alphaWebgpu.problem = 'the browser gave no WebGPU adapter';
                     } else {
                         const requiredFeatures = alphaWebgpu.features.filter((feature) => adapter.features.has(feature));
+                        // Each of the tier's limits, or the adapter's where it
+                        // has less (never below WebGPU's default).
                         const desktop = alphaWebgpu.desktopStageLimits;
-                        const hasDesktop = Object.keys(desktop).every((name) => adapter.limits[name] >= desktop[name]);
+                        const requiredLimits = {};
+                        const short = [];
+                        for (const name of Object.keys(desktop)) {
+                            requiredLimits[name] = Math.min(desktop[name], adapter.limits[name]);
+                            if (requiredLimits[name] < desktop[name]) {
+                                short.push(name + ' ' + requiredLimits[name] + ' of ' + desktop[name]);
+                            }
+                        }
+                        if (short.length > 0) {
+                            console.warn('AlphaEngine: the WebGPU adapter has less than the desktop tier: ' +
+                                         short.join(', '));
+                        }
                         try {
-                            alphaWebgpu.device = await adapter.requestDevice(
-                                hasDesktop ? { requiredFeatures, requiredLimits: desktop } : { requiredFeatures });
+                            alphaWebgpu.device = await adapter.requestDevice({ requiredFeatures, requiredLimits });
                         } catch (error) {
                             // A limit the browser lists but will not grant: the
                             // defaults instead.
+                            console.warn('AlphaEngine: the WebGPU device refused the desktop tier (' + error +
+                                         '); asking for WebGPU\'s default limits');
                             alphaWebgpu.device = await adapter.requestDevice({ requiredFeatures });
                         }
                     }

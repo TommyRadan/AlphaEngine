@@ -70,7 +70,8 @@ namespace rendering_engine::gpu
         bool software_adapter{false};
 
         // The limits the WebGPU device asks of its adapter: all it has, the
-        // desktop tier's, or WebGPU's defaults with no optional feature.
+        // desktop tier's (each clamped to the adapter's), or WebGPU's
+        // defaults with no optional feature.
         webgpu_tier webgpu_limits{webgpu_tier::adapter};
 
         debug_layer_mode debug_layer{debug_layer_mode::automatic};

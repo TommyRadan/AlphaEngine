@@ -217,17 +217,29 @@ namespace rendering_engine::gpu::backend::webgpu
 
         wgpu::Limits supported{};
         m_adapter.GetLimits(&supported);
-        const webgpu_tier tier = resolve_webgpu_tier(m_tier,
-                                                     webgpu_stage_limits{supported.maxSampledTexturesPerShaderStage,
-                                                                         supported.maxSamplersPerShaderStage,
-                                                                         supported.maxStorageBuffersPerShaderStage,
-                                                                         supported.maxStorageTexturesPerShaderStage,
-                                                                         supported.maxUniformBuffersPerShaderStage});
-        if (tier != m_tier)
+        const webgpu_stage_limits adapter_stage{supported.maxSampledTexturesPerShaderStage,
+                                                supported.maxSamplersPerShaderStage,
+                                                supported.maxStorageBuffersPerShaderStage,
+                                                supported.maxStorageTexturesPerShaderStage,
+                                                supported.maxUniformBuffersPerShaderStage};
+        const webgpu_stage_limits desktop_stage = clamp_to_adapter(webgpu_desktop_stage_limits, adapter_stage);
+        if (m_tier == webgpu_tier::desktop && desktop_stage != webgpu_desktop_stage_limits)
         {
-            LOG_WRN("webgpu: the adapter lacks the desktop tier's limits; the device asks for WebGPU's defaults");
+            LOG_WRN("webgpu: the adapter has less than the desktop tier's per-stage limits; the device asks for "
+                    "%u sampled textures, %u samplers, %u storage buffers, %u storage textures and %u uniform "
+                    "buffers (the tier's %u, %u, %u, %u and %u)",
+                    desktop_stage.sampled_textures,
+                    desktop_stage.samplers,
+                    desktop_stage.storage_buffers,
+                    desktop_stage.storage_textures,
+                    desktop_stage.uniform_buffers,
+                    webgpu_desktop_stage_limits.sampled_textures,
+                    webgpu_desktop_stage_limits.samplers,
+                    webgpu_desktop_stage_limits.storage_buffers,
+                    webgpu_desktop_stage_limits.storage_textures,
+                    webgpu_desktop_stage_limits.uniform_buffers);
         }
-        const bool core = tier == webgpu_tier::core;
+        const bool core = m_tier == webgpu_tier::core;
 
         // The optional features the engine uses where the adapter has them.
         std::vector<wgpu::FeatureName> features;
@@ -249,19 +261,20 @@ namespace rendering_engine::gpu::backend::webgpu
         }
         m_float32_filterable = !core && m_adapter.HasFeature(wgpu::FeatureName::Float32Filterable);
         // The desktop tier: WebGPU's defaults (a limit left undefined) with
-        // its per-stage limits raised.
+        // its per-stage limits raised, each to the tier's or the adapter's,
+        // whichever is less.
         wgpu::Limits desktop{};
-        desktop.maxSampledTexturesPerShaderStage = webgpu_desktop_stage_limits.sampled_textures;
-        desktop.maxSamplersPerShaderStage = webgpu_desktop_stage_limits.samplers;
-        desktop.maxStorageBuffersPerShaderStage = webgpu_desktop_stage_limits.storage_buffers;
-        desktop.maxStorageTexturesPerShaderStage = webgpu_desktop_stage_limits.storage_textures;
-        desktop.maxUniformBuffersPerShaderStage = webgpu_desktop_stage_limits.uniform_buffers;
+        desktop.maxSampledTexturesPerShaderStage = desktop_stage.sampled_textures;
+        desktop.maxSamplersPerShaderStage = desktop_stage.samplers;
+        desktop.maxStorageBuffersPerShaderStage = desktop_stage.storage_buffers;
+        desktop.maxStorageTexturesPerShaderStage = desktop_stage.storage_textures;
+        desktop.maxUniformBuffersPerShaderStage = desktop_stage.uniform_buffers;
 
         wgpu::DeviceDescriptor descriptor{};
         descriptor.requiredFeatureCount = features.size();
         descriptor.requiredFeatures = features.data();
         // Without required limits the device gets WebGPU's defaults.
-        switch (tier)
+        switch (m_tier)
         {
         case webgpu_tier::adapter:
             descriptor.requiredLimits = &supported;
