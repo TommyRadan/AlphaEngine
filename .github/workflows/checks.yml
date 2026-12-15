@@ -157,6 +157,7 @@ jobs:
               ./Binaries/alpha_cook --frozen --no-ddc --jobs 8 ${archive} "${twice}/elsewhere/${fixture}" "${twice}/${fixture}-${kind}-b"
               python3 scripts/compare_cook.py "${twice}/${fixture}-${kind}-a" "${twice}/${fixture}-${kind}-b"
             done
+          done
 
   build:
     needs: source
