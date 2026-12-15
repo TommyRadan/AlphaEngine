@@ -205,9 +205,9 @@ namespace runtime
         /**
          * @brief The node of the active world panel's widgets, also while a
          *        modal screen holds it and the navigation moves on the
-         *        screen; empty while the screen has the navigation, and once
-         *        the panel is destroyed, rebuilt or hidden, which gives it
-         *        back to the screen at the next update.
+         *        screen; empty while no panel is activated, and once the
+         *        panel is destroyed, rebuilt or hidden, which gives the
+         *        navigation back to the screen at the next update.
          */
         const node_handle& active_panel() const noexcept
         {
@@ -285,10 +285,13 @@ namespace runtime
         /**
          * @brief Gives the focus back after a modal screen goes: to @p saved
          *        when it lies where the navigation moves (the screen, or
-         *        the active world panel), else to the active panel's first
-         *        widget, or to none on the screen.
+         *        the active world panel); else to the first widget of a
+         *        panel activated since, one other than @p saved_panel (the
+         *        panel active as the screen put the focus away); else to none,
+         *        so a panel the player had backed the focus off stays
+         *        without it.
          */
-        void restore_focus(const node_handle& saved);
+        void restore_focus(const node_handle& saved, const node_handle& saved_panel = {});
 
         /** @brief Whether @p entry takes the focus: a control that is not disabled, whose node is active and whose
          * element shows. */
