@@ -977,7 +977,6 @@ namespace runtime::navigation
             // Its triangles are its vertices three by three, as add_triangle lays them out.
             const auto first = static_cast<std::uint32_t>(geometry->vertices.size());
             geometry->vertices.insert(geometry->vertices.end(), held.vertices.begin(), held.vertices.end());
-            geometry->indices.reserve(geometry->indices.size() + held.vertices.size());
             for (std::uint32_t i = 0; i < held.vertices.size(); ++i)
             {
                 geometry->indices.push_back(first + i);
@@ -985,27 +984,26 @@ namespace runtime::navigation
         }
 
         // The length of the path over @p layer from @p start to @p end, or
-        // none when no path reaches @p end.
-        // With @p middle, the point halfway along it as well.
+        // none when no path reaches @p end; @p limited, when given, says
+        // whether the search ran out of its nodes or of the path's polygons
+        // before it could tell.
         static std::optional<float> path_length(const mesh_layer& layer,
                                                 const dtQueryFilter& filter,
                                                 dtPolyRef start_ref,
                                                 const std::array<float, 3>& start,
                                                 dtPolyRef end_ref,
                                                 const std::array<float, 3>& end,
-                                                std::array<float, 3>* middle = nullptr)
+                                                bool* limited = nullptr)
         {
             std::array<dtPolyRef, k_max_path_polys> polys{};
             int poly_count = 0;
-            if (dtStatusFailed(layer.query->findPath(start_ref,
-                                                     end_ref,
-                                                     start.data(),
-                                                     end.data(),
-                                                     &filter,
-                                                     polys.data(),
-                                                     &poly_count,
-                                                     k_max_path_polys)) ||
-                poly_count == 0 || polys[static_cast<std::size_t>(poly_count - 1)] != end_ref)
+            const dtStatus status = layer.query->findPath(
+                start_ref, end_ref, start.data(), end.data(), &filter, polys.data(), &poly_count, k_max_path_polys);
+            if (limited != nullptr)
+            {
+                *limited = dtStatusDetail(status, DT_OUT_OF_NODES) || dtStatusDetail(status, DT_BUFFER_TOO_SMALL);
+            }
+            if (dtStatusFailed(status) || poly_count == 0 || polys[static_cast<std::size_t>(poly_count - 1)] != end_ref)
             {
                 return std::nullopt;
             }
@@ -1030,24 +1028,6 @@ namespace runtime::navigation
                 const float* a = &straight[static_cast<std::size_t>(i - 1) * 3];
                 const float* b = &straight[static_cast<std::size_t>(i) * 3];
                 length += dtVdist(a, b);
-            }
-            if (middle != nullptr)
-            {
-                dtVcopy(middle->data(), straight.data());
-                float left = length * 0.5f;
-                for (int i = 1; i < straight_count; ++i)
-                {
-                    const float* a = &straight[static_cast<std::size_t>(i - 1) * 3];
-                    const float* b = &straight[static_cast<std::size_t>(i) * 3];
-                    const float step = dtVdist(a, b);
-                    if (step >= left && step > 0.0f)
-                    {
-                        dtVlerp(middle->data(), a, b, left / step);
-                        break;
-                    }
-                    left -= step;
-                    dtVcopy(middle->data(), b);
-                }
             }
             return length;
         }
@@ -1162,62 +1142,115 @@ namespace runtime::navigation
                         assets::navmesh::coarse_portal{.from = pair.first, .to = pair.second, .point = *nearest});
                 }
             }
-            // The cost of walking between two portals of a region, once for
-            // each two: two portals both between the same two regions are
-            // joined through the one their path's middle lies in.
+            // The cost of walking between two portals of a region, over that
+            // region's tiles alone: the polygons of every other tile have
+            // their flags cleared while the region's links are costed, so no
+            // query of the layer's filter passes them, and get them back
+            // after. Two portals both between the same two regions get a
+            // link through each region a path within it joins them through.
             int unjoined = 0;
-            const auto shares = [&](const assets::navmesh::coarse_portal& a, std::uint32_t region)
-            { return a.from == region || a.to == region; };
-            for (std::uint32_t i = 0; i < graph.portals.size(); ++i)
+            dtNavMesh& mesh_of_layer = *layer.mesh;
+            std::vector<unsigned short> flags_of;
+            const auto each_poly = [&](auto&& visit)
             {
-                for (std::uint32_t j = i + 1; j < graph.portals.size(); ++j)
+                for (int z = 0; z < layer.layout.tiles_z; ++z)
                 {
-                    const assets::navmesh::coarse_portal& a = graph.portals[i];
-                    const assets::navmesh::coarse_portal& b = graph.portals[j];
-                    const bool first_shared = shares(b, a.from);
-                    const bool second_shared = shares(b, a.to);
-                    if (!first_shared && !second_shared)
+                    for (int x = 0; x < layer.layout.tiles_x; ++x)
                     {
-                        continue;
-                    }
-                    dtPolyRef start_ref = 0;
-                    dtPolyRef end_ref = 0;
-                    std::array<float, 3> start{};
-                    std::array<float, 3> end{};
-                    if (!snap(layer, layer.filter, origin, origin + a.point, start_ref, start) ||
-                        !snap(layer, layer.filter, origin, origin + b.point, end_ref, end))
-                    {
-                        continue;
-                    }
-                    std::array<float, 3> middle{};
-                    const std::optional<float> cost =
-                        path_length(layer, layer.filter, start_ref, start, end_ref, end, &middle);
-                    if (!cost.has_value())
-                    {
-                        ++unjoined;
-                        continue;
-                    }
-                    std::uint32_t region = first_shared ? a.from : a.to;
-                    if (first_shared && second_shared)
-                    {
-                        const std::optional<std::size_t> tile = tile_at(layer, origin + from_recast(middle.data()));
-                        if (tile.has_value() && *tile < tile_region.size() && tile_region[*tile] == a.to)
+                        const dtMeshTile* tile = mesh_of_layer.getTileAt(x, z, 0);
+                        if (tile == nullptr || tile->header == nullptr)
                         {
-                            region = a.to;
+                            continue;
+                        }
+                        const dtPolyRef base = mesh_of_layer.getPolyRefBase(tile);
+                        const std::uint32_t region = tile_region[assets::navmesh::tile_index(layer.layout, x, z)];
+                        for (int p = 0; p < tile->header->polyCount; ++p)
+                        {
+                            visit(base | static_cast<dtPolyRef>(p), region);
                         }
                     }
-                    graph.links.push_back(
-                        assets::navmesh::coarse_link{.from = i, .to = j, .region = region, .cost = *cost});
+                }
+            };
+            each_poly(
+                [&](dtPolyRef ref, std::uint32_t)
+                {
+                    unsigned short flags = 0;
+                    mesh_of_layer.getPolyFlags(ref, &flags);
+                    flags_of.push_back(flags);
+                });
+            for (std::uint32_t region = 0; region < graph.regions.size(); ++region)
+            {
+                std::vector<std::uint32_t> around;
+                for (std::uint32_t portal = 0; portal < graph.portals.size(); ++portal)
+                {
+                    if (graph.portals[portal].from == region || graph.portals[portal].to == region)
+                    {
+                        around.push_back(portal);
+                    }
+                }
+                if (around.size() < 2)
+                {
+                    continue;
+                }
+                std::size_t at = 0;
+                each_poly(
+                    [&](dtPolyRef ref, std::uint32_t in)
+                    {
+                        mesh_of_layer.setPolyFlags(ref, in == region ? flags_of[at] : 0);
+                        ++at;
+                    });
+                for (std::size_t i = 0; i < around.size(); ++i)
+                {
+                    for (std::size_t j = i + 1; j < around.size(); ++j)
+                    {
+                        dtPolyRef start_ref = 0;
+                        dtPolyRef end_ref = 0;
+                        std::array<float, 3> start{};
+                        std::array<float, 3> end{};
+                        // A portal whose side in this region has no ground
+                        // near it is joined through the other region alone.
+                        if (!snap(layer,
+                                  layer.filter,
+                                  origin,
+                                  origin + graph.portals[around[i]].point,
+                                  start_ref,
+                                  start) ||
+                            !snap(layer, layer.filter, origin, origin + graph.portals[around[j]].point, end_ref, end))
+                        {
+                            continue;
+                        }
+                        bool limited = false;
+                        if (const std::optional<float> cost =
+                                path_length(layer, layer.filter, start_ref, start, end_ref, end, &limited))
+                        {
+                            graph.links.push_back(assets::navmesh::coarse_link{
+                                .from = around[i], .to = around[j], .region = region, .cost = *cost});
+                        }
+                        else if (limited)
+                        {
+                            ++unjoined;
+                        }
+                    }
                 }
             }
+            std::size_t at = 0;
+            each_poly(
+                [&](dtPolyRef ref, std::uint32_t)
+                {
+                    mesh_of_layer.setPolyFlags(ref, flags_of[at]);
+                    ++at;
+                });
             if (unjoined > 0)
             {
-                // Two portals of a region no path joins, or none within the
-                // search's limits: a route cannot cross the region between them.
-                LOG_WRN("navigation: the coarse graph leaves out %d ways between two portals of a region that no "
-                        "path of at most %d polygons joins",
+                // Two portals of a region the search could not join within
+                // its limits: a route cannot cross the region between them,
+                // though a path might. Portals of a region no path within it
+                // joins are left unjoined, as they are.
+                LOG_WRN("navigation: the coarse graph leaves out %d ways between two portals of a region that the "
+                        "search's %d polygons and %d nodes could not join",
                         unjoined,
-                        k_max_path_polys);
+                        k_max_path_polys,
+                        k_max_query_nodes);
             }
             return graph;
         }
@@ -1349,8 +1382,6 @@ namespace runtime::navigation
             nearby.resize(considered);
             std::vector<float> cost(portals + 1, FLT_MAX);
             std::vector<std::size_t> previous(portals + 1, SIZE_MAX);
-            // The region the way to each portal ran through last.
-            std::vector<std::uint32_t> through(portals + 1, 0);
             std::size_t tried = 0;
             for (const auto& [distance, portal] : nearby)
             {
@@ -1397,27 +1428,23 @@ namespace runtime::navigation
                 }
                 done[next] = true;
                 const float here = cost[next];
-                const auto relax = [&cost, &previous, &through, &open, &done, here, next](
-                                       std::size_t node, float step, std::uint32_t region)
+                const auto relax = [&cost, &previous, &open, &done, here, next](std::size_t node, float step)
                 {
                     if (!done[node] && here + step < cost[node])
                     {
                         cost[node] = here + step;
                         previous[node] = next;
-                        through[node] = region;
                         open.emplace(cost[node], node);
                     }
                 };
                 for (const coarse_map::link& way : coarse.links[next])
                 {
-                    relax(way.to, way.cost, way.region);
+                    relax(way.to, way.cost);
                 }
                 if (coarse.regions[next].first == goal_region->second ||
                     coarse.regions[next].second == goal_region->second)
                 {
-                    relax(goal,
-                          static_cast<float>(math::length(math::vec3{to - coarse.points[next]})),
-                          goal_region->second);
+                    relax(goal, static_cast<float>(math::length(math::vec3{to - coarse.points[next]})));
                 }
             }
             if (cost[goal] == FLT_MAX)
@@ -1431,11 +1458,19 @@ namespace runtime::navigation
             }
             std::reverse(crossed.begin(), crossed.end());
             // The first portal was reached over the loaded mesh; each next one
-            // is too while the region the link to it runs through is loaded.
-            // A portal on loaded ground beyond a region that is not would
-            // snap, yet no path reaches it.
+            // is too while a link to it from the one before runs through a
+            // loaded region (two portals between the same two regions may be
+            // joined through either). A portal on loaded ground beyond a
+            // region that is not would snap, yet no path reaches it.
+            const auto reached_through_loaded = [&](std::size_t from_portal, std::size_t to_portal)
+            {
+                return std::any_of(coarse.links[from_portal].begin(),
+                                   coarse.links[from_portal].end(),
+                                   [&](const coarse_map::link& way)
+                                   { return way.to == to_portal && region_loaded(way.region); });
+            };
             loaded = crossed.empty() ? 0 : 1;
-            while (loaded < crossed.size() && region_loaded(through[crossed[loaded]]))
+            while (loaded < crossed.size() && reached_through_loaded(crossed[loaded - 1], crossed[loaded]))
             {
                 ++loaded;
             }
