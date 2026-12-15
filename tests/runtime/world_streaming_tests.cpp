@@ -1876,8 +1876,8 @@ TEST_CASE("world streaming: a cell activated beyond its loading reach and the ma
     REQUIRE(fixture.world().cells()[0].hlod == cell_state::unloaded);
 
     // 50 m from c0: past its loading reach and the margin, within its activation reach. stream_hlods does not read
-    // the HLOD of a cell it sees as staying activated, so the cell does not wait for one: it unloads, and its HLOD
-    // then draws in its place.
+    // the HLOD of a cell it sees as staying activated, so the cell waits a single update for one: it unloads, and
+    // its HLOD then draws in its place.
     fixture.move_to(core::math::vec3{-50.0f, 5.0f, 5.0f});
     wait_for(fixture, 0, cell_state::unloaded);
     for (int frame = 0; frame < 2000 && !hlod_shown(fixture, 0); ++frame)

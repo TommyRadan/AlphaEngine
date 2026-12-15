@@ -225,7 +225,7 @@ struct runtime::world_streamer::state
     // Per cell, whether neither its grid nor any source gives an activation range, so that it runs whenever it is
     // loaded, as every cell of a world without activation ranges does.
     std::vector<bool> activates_on_load;
-    // Per cell, whether it waited an update to unload for its HLOD, not yet read, so that it waits no longer: by
+    // Per cell, whether it waited an update to unload for its HLOD, not yet read, so that it waits only once: by
     // then stream_hlods has started that read, or will not.
     std::vector<bool> hlod_waited;
     core::string_id persistent_scene;

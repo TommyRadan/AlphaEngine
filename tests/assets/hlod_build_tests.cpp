@@ -1123,7 +1123,7 @@ TEST_CASE("hlod cook: a node over a cell whose prefab changed while the world co
     assets::derived_data_cache cache{scratch.path() / "ddc"};
     CHECK(cook_world_through(source, scratch.path() / "first", cache).hlods == 3);
 
-    // The prefab turns blue, and turns green again as the cook builds the first cell: that cell's HLOD is built
+    // The red prefab turns blue, then green as the cook builds the first cell: that cell's HLOD is built
     // from a file other than the one it was keyed on, so neither it nor the node over it is kept.
     source.write_file("content/prefabs/crate.prefab.json", coloured_prefab("[0, 0, 1, 1]"));
     miss_hook hook{[&source]
@@ -1139,6 +1139,58 @@ TEST_CASE("hlod cook: a node over a cell whose prefab changed while the world co
     const assets::cook_report settled = cook_world_through(source, scratch.path() / "settled", cache);
     CHECK(settled.hlods == 3);
     CHECK(settled.hlods_reused == 1);
+    CHECK(cook_world_through(source, scratch.path() / "again", cache).hlods_reused == 3);
+}
+
+TEST_CASE("hlod cook: a node built without a child that does not read back is not kept for later cooks")
+{
+    tests::temporary_directory source;
+    write_two_cell_world(source);
+    const auto write_world = [&source](const char* levels)
+    {
+        source.write_file("content/world/row.world.json",
+                          std::string{R"({"format": "alphaengine.world", "version": 2,
+            "streaming": {"hlod_distance": 100, "hlod_levels": [)"} +
+                              levels + R"(]},
+            "grids": [{"name": "main", "cell_size": 10}], "cells": [
+            {"name": "a", "scene": "world/a.scene.json", "bounds": {"min": [0, -2, -2], "max": [10, 2, 2]}},
+            {"name": "b", "scene": "world/b.scene.json", "bounds": {"min": [10, -2, -2], "max": [20, 2, 2]}}]})");
+    };
+    // The cells' HLODs alone first, so the cook with a level over them takes both from the cache.
+    write_world("");
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+    CHECK(cook_world_through(source, scratch.path() / "cells", cache).hlods == 2);
+    // Cell a's HLOD model, by the GUID its HLOD scene is named for, the same in every cook.
+    const nlohmann::json cooked_world =
+        nlohmann::json::parse(tests::read_file(scratch.path() / "cells/content/world/row.world.json"));
+    std::string guid;
+    for (const nlohmann::json& cell : cooked_world["cells"])
+    {
+        if (cell["name"] == "a")
+        {
+            guid = std::filesystem::path{cell["hlod"].get<std::string>()}.stem().stem().string();
+        }
+    }
+    REQUIRE_FALSE(guid.empty());
+
+    // With the level: the node's lookup is the cook's first miss, and the hook takes cell a's model away just
+    // before the node reads its children back, so the node is built over cell b alone and not kept.
+    write_world("400");
+    const std::filesystem::path model = scratch.path() / "level/content/cooked" / (guid + ".amodel");
+    bool removed = false;
+    miss_hook hook{[&] { removed = std::filesystem::remove(model); }};
+    cache.set_remote(&hook);
+    const assets::cook_report level = cook_world_through(source, scratch.path() / "level", cache);
+    cache.set_remote(nullptr);
+    CHECK(removed);
+    CHECK(level.hlods == 3);
+    CHECK(level.hlods_reused == 2);
+
+    // The next cook builds the node again over both cells, and keeps it; the one after takes all three.
+    const assets::cook_report rebuilt = cook_world_through(source, scratch.path() / "rebuilt", cache);
+    CHECK(rebuilt.hlods == 3);
+    CHECK(rebuilt.hlods_reused == 2);
     CHECK(cook_world_through(source, scratch.path() / "again", cache).hlods_reused == 3);
 }
 
