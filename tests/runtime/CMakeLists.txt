@@ -73,6 +73,7 @@ target_sources(alpha_tests PRIVATE
     ui_reload_tests.cpp
     ui_screens_tests.cpp
     ui_transitions_tests.cpp
+    ui_world_pointer_tests.cpp
     utility_tests.cpp
     volume_component_tests.cpp
     water_component_tests.cpp

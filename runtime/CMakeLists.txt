@@ -77,6 +77,8 @@ target_sources(alpha_world PRIVATE
     ui_reload.hpp
     ui_screens.cpp
     ui_screens.hpp
+    ui_world_pointer.cpp
+    ui_world_pointer.hpp
     world_streaming.cpp
     world_streaming.hpp
 )
