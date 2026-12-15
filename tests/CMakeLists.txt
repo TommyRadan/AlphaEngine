@@ -32,6 +32,10 @@ set_source_files_properties(module/linked_module_library.cpp TARGET_DIRECTORY al
 
 # The repository root, where a test finds the projects and test data under tests/.
 target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_compile_definitions(alpha_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
+if(MSVC)
+    target_compile_options(alpha_tests PRIVATE /utf-8)
+endif()
 
 # The web build's tests run under Node (node Binaries/alpha_tests.js), on the
 # build machine's file system, where they find the engine's test data and

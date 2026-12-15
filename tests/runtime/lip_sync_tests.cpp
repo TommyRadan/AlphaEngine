@@ -62,13 +62,13 @@ namespace
         return clip;
     }
 
-    // Half a second of @p channels channels: a voiced tone over its first
-    // quarter second, then silence.
-    std::shared_ptr<core::audio_clip> half_voiced_clip(std::uint32_t channels)
+    // The mixer stores mono sources as stereo and keeps all four ambisonic channels.
+    std::shared_ptr<core::audio_clip> half_voiced_clip(std::uint32_t source_channels)
     {
         auto clip = std::make_shared<core::audio_clip>();
+        const std::uint32_t channels = source_channels == 4 ? 4u : core::audio::k_mixer_channels;
         clip->channels = channels;
-        clip->source_channels = std::min(channels, 2u);
+        clip->source_channels = std::min(source_channels, 2u);
         clip->ambisonic = channels == 4;
         clip->frame_count = 24000;
         clip->samples.resize(static_cast<std::size_t>(clip->frame_count) * channels);
@@ -126,7 +126,7 @@ namespace
 
         std::shared_ptr<core::audio_clip> clip() const
         {
-            return channels != 0 ? half_voiced_clip(channels) : voiced_clip();
+            return source_channels != 0 ? half_voiced_clip(source_channels) : voiced_clip();
         }
 
         float jaw() const
@@ -142,8 +142,7 @@ namespace
         runtime::node* speaker{nullptr};
         runtime::animator_component* face{nullptr};
         std::set<std::string> loaded_tracks;
-        // The channels of the clip every line speaks: 0 for the stereo voiced_clip.
-        std::uint32_t channels{0};
+        std::uint32_t source_channels{0};
         runtime::dialogue_system dialogue{&mixer,
                                           &events,
                                           &strings,
@@ -231,13 +230,12 @@ TEST_CASE("lip sync: a line without a track moves the face from its voice, and a
 
 TEST_CASE("lip sync: a line's estimate reads its clip by the clip's own channels")
 {
-    // Read with another stride, the quarter second of tone would end at
-    // another time: twice as late for four channels, half as soon for one.
+    // Reading the ambisonic clip as stereo would double the duration of the tone.
     for (const std::uint32_t channels : {1u, 4u})
     {
         CAPTURE(channels);
         fixture f;
-        f.channels = channels;
+        f.source_channels = channels;
         runtime::dialogue_say_options options;
         options.speaker = f.speaker;
         f.dialogue.say("estimated", options);

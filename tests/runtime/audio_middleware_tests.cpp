@@ -307,14 +307,17 @@ TEST_CASE("audio middleware: an event plays one instance with its volume, parame
     CHECK(fixture.middleware.instances.empty());
 }
 
-TEST_CASE("audio middleware: an event the middleware lacks, or one with no middleware, plays nothing")
+TEST_CASE("audio middleware: an unknown event plays nothing")
 {
     middleware_fixture fixture;
     runtime::node& owner = fixture.scene().create_node(core::string_id{"missing"});
     runtime::audio_event_component& missing = *owner.add_component(event_of("event:/missing"));
     CHECK(missing.instance() == 0);
     CHECK_FALSE(missing.is_playing());
+}
 
+TEST_CASE("audio middleware: an event without middleware plays nothing")
+{
     middleware_fixture without{false};
     runtime::node& silent = without.scene().create_node(core::string_id{"silent"});
     runtime::audio_event_component& event = *silent.add_component(event_of("event:/Ambience/Country"));

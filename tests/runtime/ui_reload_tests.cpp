@@ -212,14 +212,15 @@ TEST_CASE("ui reload: a changed stylesheet restyles the documents that cascade i
     CHECK(instance.style("go")->border_radius == doctest::Approx(4.0f));
 
     directory.write_file("theme.uistyle", "panel { border-radius: 9px }");
-    const runtime::ui_reload_report report = runtime::reload_ui_file(scene, core::os::path_to_utf8(theme));
+    const std::string stylesheet = core::os::generic_path_to_utf8(theme);
+    const runtime::ui_reload_report report = runtime::reload_ui_file(scene, stylesheet);
     CHECK(report.stylesheets == 1);
     restyle(scene);
     CHECK(instance.style("go")->border_radius == doctest::Approx(9.0f));
 
     // A stylesheet that does not read reloads nothing.
     directory.write_file("theme.uistyle", "panel { border-radius: }");
-    CHECK(runtime::reload_ui_file(scene, core::os::path_to_utf8(theme)).applied() == 0);
+    CHECK(runtime::reload_ui_file(scene, stylesheet).applied() == 0);
     restyle(scene);
     CHECK(instance.style("go")->border_radius == doctest::Approx(9.0f));
     scene.quit();
