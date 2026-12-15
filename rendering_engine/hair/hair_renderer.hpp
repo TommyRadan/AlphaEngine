@@ -72,19 +72,38 @@ namespace rendering_engine
     };
     static_assert(sizeof(gpu_hair_draw) == 256, "gpu_hair_draw must match HairDraw in hair.hlsl");
 
+    /** @brief The radius a strand is drawn at where its strands carry none, in their units: a hair's. */
+    inline constexpr float hair_default_radius = 0.00004f;
+
+    /** @brief The least spacing a hair's cards are drawn at, in its strands' units. */
+    inline constexpr float hair_min_card_spacing = 0.002f;
+
+    /**
+     * @brief The spacing a hair's cards are drawn at: the spacing of its guides' roots (@ref hair_guide_spacing),
+     *        or, with fewer than two guides, the spread of its render strands' roots, at least
+     *        @ref hair_min_card_spacing.
+     */
+    ALPHA_API float hair_card_spacing(const assets::strand_asset& strands);
+
+    /** @brief The radius @p set's point @p point is drawn at: its own, or @ref hair_default_radius without one. */
+    ALPHA_API float hair_point_radius(const assets::strand_set& set, std::size_t point) noexcept;
+
     /**
      * @brief What @p strands' points carry beside their positions, as @c hair.hlsl reads them: per point its
-     *        radius (for @p cards, the guides', half of @ref hair_card_width of the spacing of the guides' roots), its
-     * share of its strand's length, 1 for its strand's last point, and a hash of its strand in [0, 1).
+     *        radius (@ref hair_point_radius; for @p cards, the guides', half of @ref hair_card_width of
+     *        @p spacing, @ref hair_card_spacing when 0), its share of its strand's length, 1 for its strand's
+     *        last point, and a hash of its strand in [0, 1).
      */
-    ALPHA_API std::vector<core::math::vec4> pack_hair_point_info(const assets::strand_asset& strands, bool cards);
+    ALPHA_API std::vector<core::math::vec4>
+    pack_hair_point_info(const assets::strand_asset& strands, bool cards, float spacing = 0.0f);
 
     /**
      * @brief The share of a card @p strands' render strands cover: the width of the strands a guide stands for,
-     *        laid side by side, each its mean diameter times @p width_scale, over the card's width, at most 1; so a
-     * hair covers as much drawn as cards as drawn as its strands.
+     *        laid side by side, each its mean diameter (@ref hair_point_radius) times @p width_scale, over the
+     *        card's width, at most 1; so a hair covers as much drawn as cards as drawn as its strands. @p spacing
+     *        is the cards' (@ref hair_card_spacing when 0).
      */
-    ALPHA_API float hair_card_coverage(const assets::strand_asset& strands, float width_scale);
+    ALPHA_API float hair_card_coverage(const assets::strand_asset& strands, float width_scale, float spacing = 0.0f);
 
     /**
      * @brief The view-projection of a deep opacity map over @p bounds (render space) seen from a directional
@@ -153,9 +172,17 @@ namespace rendering_engine
         /** @brief The level the drawn hair at @p index drew at last. */
         hair_level level(std::size_t index) const noexcept;
 
-        /** @brief Draws the casting hair's depth into @p shadow's active cascades. */
-        void
-        record_shadow(gpu::command_encoder& encoder, const frame_context& ctx, const directional_shadow_data& shadow);
+        /** @brief Writes the casting hair's draws into @p shadow's active cascades, for @ref record_shadow. */
+        void prepare_shadow(const frame_context& ctx, const directional_shadow_data& shadow);
+
+        /** @brief The draws the last @ref prepare_shadow wrote, a hair's per cascade, for a test to read. */
+        std::size_t shadow_draw_count() const noexcept
+        {
+            return m_shadow_draws.size();
+        }
+
+        /** @brief Draws the casting hair's depth into the cascades @ref prepare_shadow wrote the draws of. */
+        void record_shadow(gpu::command_encoder& encoder);
 
         /** @brief Picks each hair's level for the view and writes its draws; false when there is nothing to draw. */
         bool prepare_view(const frame_context& ctx);
@@ -166,6 +193,15 @@ namespace rendering_engine
     private:
         struct instance;
         struct view_draw;
+
+        // One hair's depth drawn into one cascade.
+        struct shadow_draw
+        {
+            std::uint32_t cascade{0};
+            gpu::bind_group group{};
+            std::uint32_t offset{0};
+            std::uint32_t vertices{0};
+        };
 
         void release_instance(instance& state);
         bool make_static(instance& state, const hair_proxy& proxy);
@@ -194,5 +230,6 @@ namespace rendering_engine
         // The cascades' layer targets over the published map, made again when it changes.
         gpu::texture m_shadow_map{};
         std::vector<gpu::render_target> m_shadow_targets;
+        std::vector<shadow_draw> m_shadow_draws;
     };
 } // namespace rendering_engine

@@ -41,7 +41,10 @@ namespace rendering_engine
         gpu::buffer offsets{};
         std::uint32_t point_count{0};
         std::uint32_t strand_count{0};
-        /** @brief One float4 per guide point, in render space, in the guides' order: the guides as they stepped. */
+        /**
+         * @brief One float4 per guide point, in render space, in the guides' order: the guides as they stepped,
+         *        carried into their roots' frames of this frame.
+         */
         gpu::buffer guide_points{};
         std::uint32_t guide_point_count{0};
     };
@@ -59,8 +62,9 @@ namespace rendering_engine
      * the first after a reset (its owner's, or a move of the render origin)
      * putting the guides at rest, a step of no time when none is due, then
      * one dispatch of a thread per render point that carries the render
-     * strands along, every frame, so they ride with their roots between
-     * steps. A hair whose buffers cannot be made is warned about once and not
+     * strands along and one of a thread per guide that carries the guides
+     * the cards are drawn over, every frame, so both ride with their roots
+     * between steps. A hair whose buffers cannot be made is warned about once and not
      * drawn until its strands change. A device without compute runs no hair
      * and publishes none (@ref render_feature::hair_simulation).
      */
@@ -102,9 +106,9 @@ namespace rendering_engine
 
         gpu::device* m_device{nullptr};
         bool m_supported{false};
-        std::array<gpu::shader_module, 2> m_shaders{};
+        std::array<gpu::shader_module, 3> m_shaders{};
         gpu::bind_group_layout m_layout{};
-        std::array<gpu::pipeline, 2> m_pipelines{};
+        std::array<gpu::pipeline, 3> m_pipelines{};
         std::vector<std::unique_ptr<instance>> m_instances;
         std::vector<const hair_proxy*> m_drawn;
         std::vector<hair_frame_entry> m_frame;

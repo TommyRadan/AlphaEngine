@@ -10,9 +10,12 @@
 //   1  one thread per render point: its rest point moved by how far its
 //      guides moved from rest in their frames at their last step, then
 //      placed through its guides' blended frames of this frame
+//   2  one thread per guide: its points as they stepped carried from its
+//      frame at its last step into its frame of this frame, the cards'
+//      guides, so between steps they ride with their roots
 // A dispatch wider than a row of groups runs in rows: the thread's index
 // is its x plus its y times a row's threads.
-// rendering_engine/hair/hair_simulation.hpp is the CPU twin of both.
+// rendering_engine/hair/hair_simulation.hpp is the CPU twin of them.
 
 struct HairParams
 {
@@ -48,6 +51,7 @@ struct HairWeights
 [[vk::binding(8, 0)]] StructuredBuffer<HairWeights> u_render_weights;
 [[vk::binding(9, 0)]] RWStructuredBuffer<float4> u_render_out;
 [[vk::binding(10, 0)]] StructuredBuffer<HairFrame> u_step_inverse;
+[[vk::binding(11, 0)]] RWStructuredBuffer<float4> u_guide_out;
 
 // The threads in a row of groups, 65535 groups of 64.
 static const uint k_row_threads = 65535u * 64u;
@@ -134,6 +138,23 @@ float3 push_out(float3 p, float3 a, float3 b, float radius)
         u_positions[p] = float4(placed, 1.0);
         leader = placed;
         leader_rest = target;
+    }
+}
+
+#elif HAIR_KERNEL == 2
+
+[numthreads(64, 1, 1)] void cs_main(uint3 id : SV_DispatchThreadID)
+{
+    uint guide = id.x + id.y * k_row_threads;
+    if (guide >= u_hair.counts.x)
+    {
+        return;
+    }
+    HairFrame frame = u_frames[guide];
+    HairFrame step_inverse = u_step_inverse[guide];
+    for (uint p = u_guide_offsets[guide]; p < u_guide_offsets[guide + 1]; ++p)
+    {
+        u_guide_out[p] = float4(frame_point(frame, frame_point(step_inverse, u_positions[p].xyz)), 1.0);
     }
 }
 

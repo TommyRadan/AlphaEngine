@@ -8,7 +8,8 @@
  *
  * The two levels are a mesh's levels of detail to @ref select_lod: the
  * strands with no error, the cards with the error they draw the strands
- * with, the spacing of the guides' roots unless the hair names another
+ * with, the spacing its cards are drawn at (@ref hair_card_spacing) unless
+ * the hair names another
  * (@ref hair_appearance::card_error), so a hair turns to cards once that
  * spacing covers fewer pixels than @ref graphics_settings::lod_error_pixels,
  * and back with the hysteresis a mesh's levels have.
@@ -32,7 +33,7 @@ namespace rendering_engine
     {
         /** @brief The render strands, as ribbons a strand wide. */
         strands = 0,
-        /** @brief Cards over the guides, as ribbons the spacing of the guides wide. */
+        /** @brief Cards over the guides, as ribbons a share of the guides' spacing wide (hair_renderer.hpp). */
         cards = 1,
     };
 

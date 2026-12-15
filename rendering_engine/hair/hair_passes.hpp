@@ -31,13 +31,12 @@ namespace rendering_engine
         void declare_io(pass_io_builder& io) const override
         {
             io.read_optional(frame_resources::hair_draws);
-            io.read(frame_resources::directional_shadow);
+            io.read_optional(frame_resources::directional_shadow);
             io.write(frame_resources::directional_shadow);
         }
 
     private:
         hair_renderer* m_renderer{nullptr};
-        const directional_shadow_data* m_shadow{nullptr};
     };
 
     /**
