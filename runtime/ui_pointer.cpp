@@ -21,6 +21,7 @@
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <rendering_engine/ui/widgets.hpp>
+#include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -501,6 +502,9 @@ namespace runtime
         dispatch(m_over, down);
         m_captured = down.captured().get() != nullptr ? down.captured() : m_over;
         m_down = true;
+        m_press_button = button;
+        m_press_pointer = pointer;
+        m_press_ended = false;
         m_press_prevented = down.default_prevented();
         if (button != core::mouse_key_code::left || m_press_prevented)
         {
@@ -562,7 +566,15 @@ namespace runtime
         move_at(scenes, point, drawable, pointer);
         ui_input up = input_of(ui_input_type::pointer_up, point, pointer);
         up.button = button;
-        dispatch(m_captured.get() != nullptr ? m_captured : m_over, up);
+        // A press that ended as its surface went heard its end then; its release goes to no widget.
+        if (m_press_ended)
+        {
+            m_press_ended = false;
+        }
+        else
+        {
+            dispatch(m_captured.get() != nullptr ? m_captured : m_over, up);
+        }
         m_captured = node_handle{};
         m_down = false;
         if (button != core::mouse_key_code::left)
@@ -1235,11 +1247,12 @@ namespace runtime
 
     void ui_pointer::enter(const located& at)
     {
-        if (at.surface != m_pointer_surface)
+        if (!m_pointer_surface_known || at.surface != m_pointer_surface)
         {
             // Points of two surfaces are no distance apart.
             m_last_point = at.point;
             m_pointer_surface = at.surface;
+            m_pointer_surface_known = true;
         }
     }
 
@@ -1268,10 +1281,19 @@ namespace runtime
         if (gone(m_pointer_surface))
         {
             m_pointer_surface = node_handle{};
+            m_pointer_surface_known = false;
         }
         if (gone(m_capture_surface))
         {
-            // The press on it ends there: its widgets hear no more of the pointer, and their release clicks nothing.
+            // The press on it ends there: the widget it captured hears its end, its widgets hear no more of the
+            // pointer, and their release clicks nothing.
+            if (m_down)
+            {
+                ui_input up = input_of(ui_input_type::pointer_up, m_last_point, m_press_pointer);
+                up.button = m_press_button;
+                dispatch(m_captured, up);
+                m_press_ended = true;
+            }
             set_state(m_pressed, ui::widget_state::pressed, false);
             m_pressed = node_handle{};
             m_captured = node_handle{};
@@ -1386,12 +1408,83 @@ namespace runtime
         {
             return true;
         }
-        focus(node_handle{});
+        const node_handle before = navigation_surface();
         m_navigation_surface = root;
-        if (root.get() != nullptr && panel_takes_pointer(root))
+        const node_handle after = navigation_surface();
+        // While a modal screen holds the panels the navigation stays on the screen and the focus with it; the
+        // screen stack's pop hands the focus on (restore_focus).
+        if (after == before)
+        {
+            return true;
+        }
+        focus(node_handle{});
+        if (after.get() != nullptr)
         {
             focus_next(scenes, true);
         }
         return true;
+    }
+
+    void ui_pointer::restore_focus(const node_handle& saved)
+    {
+        forget_gone_surfaces();
+        if (takes_focus_there(saved))
+        {
+            focus(saved);
+            return;
+        }
+        const node_handle surface = navigation_surface();
+        focus(surface.get() != nullptr ? first_focusable_on(surface) : node_handle{});
+    }
+
+    bool ui_pointer::takes_focus_there(const node_handle& widget) const
+    {
+        node* target = widget.get();
+        auto [document, entry] = resolve(widget);
+        if (entry == nullptr || !is_focusable(*entry) || target->scene() == nullptr)
+        {
+            return false;
+        }
+        // The node holding the widget's document, whose surface the document takes the focus on.
+        node* holder = nullptr;
+        target->scene()->each<ui_document_component>(
+            [&holder, document](node& candidate, ui_document_component& component)
+            {
+                for (const std::shared_ptr<ui_document_state>& held : component.documents)
+                {
+                    if (held.get() == document)
+                    {
+                        holder = &candidate;
+                    }
+                }
+            });
+        const surface_scope scope{*this, navigation_surface()};
+        return holder != nullptr && !document->closed && takes_document(*holder, *document);
+    }
+
+    node_handle ui_pointer::first_focusable_on(const node_handle& root) const
+    {
+        node* widgets = root.get();
+        const auto* component = widgets != nullptr ? widgets->get_component<ui_document_component>() : nullptr;
+        if (component == nullptr)
+        {
+            return node_handle{};
+        }
+        const surface_scope scope{*this, root};
+        for (const std::shared_ptr<ui_document_state>& document : component->documents)
+        {
+            if (document->closed || !takes_document(*widgets, *document))
+            {
+                continue;
+            }
+            for (const ui_document_state::widget_entry& entry : document->widgets)
+            {
+                if (is_focusable(entry))
+                {
+                    return entry.node;
+                }
+            }
+        }
+        return node_handle{};
     }
 } // namespace runtime

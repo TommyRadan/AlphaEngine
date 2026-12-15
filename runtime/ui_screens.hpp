@@ -11,7 +11,9 @@
  * (a pause menu, a dialog of its own) takes the input: while it is the top
  * modal screen, the pointer and the focus reach only it and the screens
  * pushed over it (@c ui_pointer::set_document_filter), the focus the
- * widgets had is put away and given back when it is popped, and an input
+ * widgets had is put away and given back when it is popped, where the
+ * navigation moves then (@c ui_pointer::restore_focus: a world panel
+ * activated or left under the screen takes it or gives it up), and an input
  * context of its own (@c core::input::push_context) holds the game's
  * actions but the UI's navigation (@c ui_up ... @c ui_cancel). An overlay
  * (a notification, a HUD layer) takes the pointer with everything else

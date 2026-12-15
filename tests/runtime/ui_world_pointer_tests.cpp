@@ -26,8 +26,10 @@
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/ui_events.hpp>
 #include <runtime/ui_instance.hpp>
 #include <runtime/ui_pointer.hpp>
+#include <runtime/ui_screens.hpp>
 #include <runtime/ui_world_pointer.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -54,13 +56,21 @@ namespace
         return camera;
     }
 
-    // A terminal of a button in the middle of a 400 x 200 texture, a 2 m wide quad.
+    // A terminal of a button in the middle of a 400 x 200 texture, a 2 m wide quad, another at its bottom and a
+    // slider along its top, from 100 to 300 px across and 10 to 30 px down.
     const char* const k_terminal = R"({
         "format": "alphaengine.ui", "version": 2,
         "widgets": [ { "name": "open", "type": "button", "text": "Open", "anchor": "center", "pivot": "center",
                        "size": [100, 50] },
                      { "name": "close", "type": "button", "text": "Close", "anchor": "bottom", "pivot": "bottom",
-                       "position": [0, -10], "size": [100, 30] } ] })";
+                       "position": [0, -10], "size": [100, 30] },
+                     { "name": "level", "type": "slider", "min": 0, "max": 10, "step": 1, "value": 0,
+                       "anchor": "top", "pivot": "top", "position": [0, 10], "size": [200, 20] } ] })";
+
+    // A modal dialog of one button.
+    const char* const k_dialog = R"({
+        "format": "alphaengine.ui", "version": 2,
+        "widgets": [ { "name": "yes", "type": "button", "text": "Yes", "position": [350, 280], "size": [100, 40] } ] })";
 
     const char* const k_hud = R"({
         "format": "alphaengine.ui", "version": 2,
@@ -152,6 +162,7 @@ namespace
         rendering_engine::render_world world;
         runtime::scene_manager scenes{world};
         runtime::ui_pointer pointer;
+        runtime::ui_screens screens;
         runtime::ui_panel_component* panel{nullptr};
         runtime::node* terminal{nullptr};
         std::vector<std::string> clicks;
@@ -172,26 +183,13 @@ namespace
             panel = terminal->add_component(std::move(made));
             REQUIRE(panel != nullptr);
             REQUIRE(panel->instance() != nullptr);
-            const runtime::ui_instance& instance = *panel->instance();
-            for (const runtime::ui_document_state::widget_entry& entry : instance.document->widgets)
-            {
-                if (entry.kind != ui::widget_kind::button)
-                {
-                    continue;
-                }
-                auto element = std::make_unique<ui::panel>(device, nullptr, math::vec2{0.0f, 0.0f});
-                element->set_rect(entry.rect);
-                entry.node.get()->add_component(runtime::ui_element_component{std::move(element)});
-                instance.on(entry.name,
-                            runtime::ui_event_type::click,
-                            [this](const runtime::ui_event& event) { clicks.push_back(event.widget); });
-            }
-            instance.document->restyle(nullptr, true);
+            draw(*panel->instance(), "");
             world.create_camera(camera_at(math::vec3{0.0f, 0.0f, 0.0f}));
         }
 
         ~fixture()
         {
+            screens.detach();
             scenes.quit();
         }
 
@@ -214,7 +212,30 @@ namespace
             REQUIRE_MESSAGE(doc.has_value(), error);
             runtime::node& holder = scenes.persistent_scene().create_node(core::string_id{"hud"});
             hud = runtime::instantiate_ui(scenes.persistent_scene(), &holder, *doc);
-            for (const runtime::ui_document_state::widget_entry& entry : hud.document->widgets)
+            draw(hud, "hud ");
+        }
+
+        // Pushes the dialog as a modal screen over everything, its button given an element.
+        std::shared_ptr<runtime::ui_instance> push_dialog()
+        {
+            if (screens.size() == 0)
+            {
+                screens.attach(scenes.persistent_scene(), &pointer, nullptr);
+            }
+            std::string error;
+            const std::optional<ui::document> doc = ui::parse_document(k_dialog, error);
+            REQUIRE_MESSAGE(doc.has_value(), error);
+            std::shared_ptr<runtime::ui_instance> dialog = screens.push(*doc, true);
+            REQUIRE(dialog != nullptr);
+            draw(*dialog, "dialog ");
+            return dialog;
+        }
+
+        // Gives each widget but a label or a group an element at its rect, as a running engine's instantiation
+        // does, and records its clicks after @p prefix.
+        void draw(const runtime::ui_instance& instance, const std::string& prefix)
+        {
+            for (const runtime::ui_document_state::widget_entry& entry : instance.document->widgets)
             {
                 if (entry.kind == ui::widget_kind::label || entry.kind == ui::widget_kind::group)
                 {
@@ -223,11 +244,12 @@ namespace
                 auto element = std::make_unique<ui::panel>(device, nullptr, math::vec2{0.0f, 0.0f});
                 element->set_rect(entry.rect);
                 entry.node.get()->add_component(runtime::ui_element_component{std::move(element)});
-                hud.on(entry.name,
-                       runtime::ui_event_type::click,
-                       [this](const runtime::ui_event& event) { clicks.push_back("hud " + event.widget); });
+                instance.on(entry.name,
+                            runtime::ui_event_type::click,
+                            [this, prefix](const runtime::ui_event& event)
+                            { clicks.push_back(prefix + event.widget); });
             }
-            hud.document->restyle(nullptr, true);
+            instance.document->restyle(nullptr, true);
         }
     };
 } // namespace
@@ -457,19 +479,118 @@ TEST_CASE("ui world pointer: a press on a panel hidden before its release ends t
 {
     fixture test;
     test.add_screen();
-    test.pointer.press(test.scenes, k_screen * 0.5f, k_screen);
-    REQUIRE(test.pointer.pressed().get() == test.widget("open"));
+    int level_ups = 0;
+    int menu_ups = 0;
+    test.panel->instance()->listen(
+        "level", runtime::ui_input_type::pointer_up, [&level_ups](runtime::ui_input&) { ++level_ups; });
+    test.hud.listen("menu", runtime::ui_input_type::pointer_up, [&menu_ups](runtime::ui_input&) { ++menu_ups; });
 
+    // A ray presses the terminal's slider near its left end: from the camera, the texture's left is +Y and its
+    // top +Z, 200 px to the metre.
+    const math::vec3 to_left = math::normalize(math::vec3{2.0f, 0.45f, 0.4f});
+    test.pointer.press_ray(test.scenes, math::dray{math::dvec3{}, to_left});
+    REQUIRE(test.pointer.captured().get() != nullptr);
+    const float pressed = test.panel->instance()->value("level");
+    CHECK(pressed < 2.0f);
+
+    // Hidden, the panel's press ends at the next event: the slider hears its end, and a move along the track's
+    // plane drags it no further.
     test.terminal->set_active(false);
-    // Over the screen's slider, the ended press drags nothing there, and its release clicks nothing.
-    test.pointer.move(test.scenes, math::vec2{400.0f, 510.0f}, k_screen);
+    const math::vec3 to_right = math::normalize(math::vec3{2.0f, -0.45f, 0.4f});
+    test.pointer.move_ray(test.scenes, math::dray{math::dvec3{}, to_right});
+    CHECK(level_ups == 1);
     CHECK(test.pointer.pressed().get() == nullptr);
     CHECK(test.pointer.captured().get() == nullptr);
-    CHECK(test.pointer.pointer_panel().get() == nullptr);
-    CHECK(test.hud.value("volume") == doctest::Approx(0.0f));
-    test.pointer.release(test.scenes, math::vec2{400.0f, 510.0f}, k_screen);
+    CHECK(test.panel->instance()->value("level") == doctest::Approx(pressed));
+
+    // Let go over the screen's button, the release reaches no widget and clicks nothing.
+    const math::vec2 menu{50.0f, 30.0f};
+    test.pointer.move(test.scenes, menu, k_screen);
+    test.pointer.release(test.scenes, menu, k_screen);
+    CHECK(level_ups == 1);
+    CHECK(menu_ups == 0);
     CHECK(test.clicks.empty());
-    CHECK((test.panel->instance()->states("open") & ui::widget_state::pressed) == 0);
+    CHECK((test.panel->instance()->states("level") & ui::widget_state::pressed) == 0);
+
+    // The next press and release on the screen are heard as ever.
+    test.pointer.press(test.scenes, menu, k_screen);
+    test.pointer.release(test.scenes, menu, k_screen);
+    CHECK(menu_ups == 1);
+    CHECK(test.clicks == std::vector<std::string>{"hud menu"});
+}
+
+TEST_CASE("ui world pointer: the first move on the screen after the pointer's panel goes moves by nothing")
+{
+    fixture test;
+    test.add_screen();
+    test.pointer.move(test.scenes, k_screen * 0.5f, k_screen);
+    REQUIRE(test.pointer.pointer_panel().get() == test.panel->widgets_root());
+
+    std::vector<math::vec2> deltas;
+    test.hud.listen("menu",
+                    runtime::ui_input_type::pointer_move,
+                    [&deltas](runtime::ui_input& event) { deltas.push_back(event.delta); });
+    test.terminal->set_active(false);
+    test.pointer.move(test.scenes, math::vec2{50.0f, 30.0f}, k_screen);
+    test.pointer.move(test.scenes, math::vec2{52.0f, 31.0f}, k_screen);
+    REQUIRE(deltas.size() == 2);
+    CHECK(deltas[0] == math::vec2{0.0f, 0.0f});
+    CHECK(deltas[1] == math::vec2{2.0f, 1.0f});
+}
+
+TEST_CASE("ui world pointer: a panel left under a modal screen does not take the focus back as it is popped")
+{
+    fixture test;
+    test.add_screen();
+    REQUIRE(test.pointer.activate_panel(test.scenes, test.panel->widgets_root()->handle()));
+    REQUIRE(test.pointer.navigate(test.scenes, math::vec2{0.0f, 1.0f}));
+    REQUIRE(test.pointer.focused().get() == test.widget("close"));
+
+    // The panel's button opens a dialog, whose button leaves the panel and closes the dialog.
+    const std::shared_ptr<runtime::ui_instance> dialog = test.push_dialog();
+    CHECK(test.pointer.focused().get() == nullptr);
+    CHECK(test.pointer.focus_next(test.scenes, true));
+    CHECK(test.pointer.focused().get() == dialog->find("yes"));
+    CHECK(test.pointer.activate_panel(test.scenes, runtime::node_handle{}));
+    CHECK(test.pointer.active_panel().get() == nullptr);
+    CHECK(test.pointer.focused().get() == dialog->find("yes"));
+    CHECK(test.screens.pop());
+
+    // The navigation is on the screen, and the panel's button keeps no focus for south to press again.
+    CHECK(test.pointer.focused().get() == nullptr);
+    CHECK_FALSE(test.pointer.submit());
+    CHECK(test.clicks.empty());
+    CHECK(test.pointer.focus_next(test.scenes, true));
+    CHECK(test.pointer.focused().get() == test.hud.find("menu"));
+}
+
+TEST_CASE("ui world pointer: a panel activated under a modal screen takes the focus as it is popped")
+{
+    fixture test;
+    test.add_screen();
+    test.pointer.focus(test.hud.find("menu")->handle());
+    REQUIRE(test.pointer.focused().get() == test.hud.find("menu"));
+
+    // A dialog's button activates the panel and closes the dialog; the focus stays on the dialog meanwhile.
+    const std::shared_ptr<runtime::ui_instance> dialog = test.push_dialog();
+    CHECK(test.pointer.focus_next(test.scenes, true));
+    CHECK(test.pointer.activate_panel(test.scenes, test.panel->widgets_root()->handle()));
+    CHECK(test.pointer.active_panel().get() == test.panel->widgets_root());
+    CHECK(test.pointer.focused().get() == dialog->find("yes"));
+    CHECK(test.screens.pop());
+
+    // The panel's first widget has the focus, not the screen's button the dialog put it away from.
+    CHECK(test.pointer.focused().get() == test.widget("open"));
+    CHECK(test.pointer.submit());
+    CHECK(test.clicks == std::vector<std::string>{"open"});
+
+    // A dialog over the active panel gives the panel's focus back as it is popped.
+    REQUIRE(test.pointer.navigate(test.scenes, math::vec2{0.0f, 1.0f}));
+    REQUIRE(test.pointer.focused().get() == test.widget("close"));
+    test.push_dialog();
+    CHECK(test.pointer.focused().get() == nullptr);
+    CHECK(test.screens.pop());
+    CHECK(test.pointer.focused().get() == test.widget("close"));
 }
 
 TEST_CASE("ui world pointer: a hidden panel is not activated")

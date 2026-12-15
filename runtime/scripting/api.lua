@@ -1479,7 +1479,7 @@ function ui_input:capture_pointer() end
 ---@field background vec4 the colour the texture is cleared to, linear (the quad is opaque)
 ---@field font string the font of a label the document gives none; "" for the engine's
 ---@field world_size vec2 the quad's width and height in metres (read-only)
----@field active boolean whether the focus and the navigation move among its widgets (read-only)
+---@field active boolean whether it is activated and shows: the focus and the navigation move among its widgets, or move on a modal screen over it until the screen goes (read-only)
 local ui_panel = {}
 --- The document the panel shows, its widgets by name; nil before it is built.
 ---@return ui_document?
@@ -1487,6 +1487,7 @@ function ui_panel:ui() end
 --- Builds the panel again from its settings as they are now.
 function ui_panel:rebuild() end
 --- Gives the focus and the navigation (a gamepad's) to the panel's widgets, its first focused; false for a hidden panel.
+--- Under a modal screen the focus stays on the screen, and the panel takes it as the screen is popped.
 ---@return boolean
 function ui_panel:activate() end
 --- Gives the focus and the navigation back to the screen's widgets.
