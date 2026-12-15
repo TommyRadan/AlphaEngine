@@ -1158,14 +1158,17 @@ namespace assets
             // What each file the HLODs' builds read held as this cook saw it, by kind and the path it is found at:
             // the digest of the bytes the loaders below read (a model's with every file it reads), or "missing" for
             // one that could not be read. Kept once per cook, so a file several cells read is hashed once, and an
-            // HLOD is keyed on the very bytes its build read, never on a second read after it.
+            // HLOD is keyed on the very bytes its build read, never on a second read after it. Without a cache there
+            // is nothing to key, and no digest is taken.
+            const bool caching = cache != nullptr;
             std::map<std::string, std::string> digests;
             constexpr std::string_view missing = "missing";
             // Set when a file's bytes as a loader reads them differ from those this cook saw of it before (a file
             // saved while the world cooks): the HLOD being built is not kept in the cache.
             bool changed_while_cooking = false;
-            // The models imported since the HLOD being built started.
-            std::vector<std::string> imported_now;
+            // The models whose files changed while their importer read them, whatever imported them (a cell's
+            // build or the partition): an HLOD built from one is not kept in the cache.
+            std::set<std::string> unsettled_models;
             const auto bytes_digest = [](std::span<const std::byte> bytes)
             {
                 core::sha256 hasher;
@@ -1181,6 +1184,10 @@ namespace assets
             // Records @p digest as what the file @p key names holds, as a loader read it.
             const auto note_digest = [&](const std::string& key, std::string digest)
             {
+                if (!caching)
+                {
+                    return;
+                }
                 auto [entry, made] = digests.try_emplace(key, digest);
                 if (!made && entry->second != digest)
                 {
@@ -1234,10 +1241,9 @@ namespace assets
                 const std::string fragment = reference.substr(hash);
                 if (imported.insert(model).second)
                 {
-                    // The importer reads the files itself: their digest as they are just before it does, checked
-                    // again once a cell's HLOD is built.
-                    note_digest("model:" + model, model_digest(model));
-                    imported_now.push_back(model);
+                    // The importer reads the files itself: their digest just before it does and just after, the
+                    // model unsettled when the two differ, since the importer read either or a mix of both.
+                    const std::string before = caching ? model_digest(model) : std::string{};
                     try
                     {
                         gltf_document document = import_gltf(source_of(model));
@@ -1256,6 +1262,15 @@ namespace assets
                                 label.c_str(),
                                 model.c_str(),
                                 failure.what());
+                    }
+                    if (caching)
+                    {
+                        std::string after = model_digest(model);
+                        if (after != before)
+                        {
+                            unsettled_models.insert(model);
+                        }
+                        note_digest("model:" + model, std::move(after));
                     }
                 }
                 const auto found = geometry.find(model + fragment);
@@ -1277,7 +1292,7 @@ namespace assets
                     std::vector<std::byte> bytes;
                     if (core::os::read_file(source_of(file), bytes))
                     {
-                        note_digest("file:" + file, bytes_digest(bytes));
+                        note_digest("file:" + file, caching ? bytes_digest(bytes) : std::string{});
                         entry->second = std::move(bytes);
                     }
                     else
@@ -1306,7 +1321,7 @@ namespace assets
                                 problem.c_str());
                         return nullptr;
                     }
-                    note_digest("texture:" + file, bytes_digest(bytes));
+                    note_digest("texture:" + file, caching ? bytes_digest(bytes) : std::string{});
                     try
                     {
                         decoded_texture decoded = decode_texture_bytes(bytes.data(),
@@ -1595,7 +1610,6 @@ namespace assets
                 {
                     std::vector<hlod_input> inputs;
                     changed_while_cooking = false;
-                    imported_now.clear();
                     reading = &inputs;
                     std::optional<cell_hlod> hlod = build_textured_cell_hlod(
                         *scene_text,
@@ -1638,11 +1652,9 @@ namespace assets
                         }
                         files->color = hlod->base_color;
                     }
-                    // A model is read by its importer, not by the loader: one saved while it was imported for this
-                    // HLOD reads apart from the digest taken just before.
-                    for (const std::string& path : imported_now)
+                    for (const hlod_input& input : inputs)
                     {
-                        if (digests.at("model:" + path) != model_digest(path))
+                        if (input.kind == "model" && unsettled_models.contains(current_path(input.path, input.guid)))
                         {
                             changed_while_cooking = true;
                         }
