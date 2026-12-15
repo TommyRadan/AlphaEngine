@@ -227,8 +227,11 @@ return s
         peak = std::max(peak, host.memory().bytes);
     }
     REQUIRE_FALSE(behavior.has_failed());
-    // The collector keeps up with the frames' garbage: the state never holds much more than what is live.
-    CHECK(peak < floor + 512 * 1024);
+    // The collector keeps up with the frames' garbage: the state never holds much more than what is live. A
+    // cycle starts once the frames' garbage and steps add up to about what is live, so the headroom is a share of
+    // what is live, the share the step keeps from the frames' garbage; paced by the allocations alone, the state
+    // would double before a cycle starts.
+    CHECK(peak < floor + floor * 3 / 4);
     // And none of it stays: what is live after the run is what was live before it.
     CHECK(collected_bytes(host) <= floor + 4 * 1024);
 }
