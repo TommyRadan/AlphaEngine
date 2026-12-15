@@ -89,7 +89,20 @@ The default run checks changed files for SPDX, formatting and static analysis, t
 `--all` extends file checks to the tree.
 `--samples` points to an AlphaSamples checkout and enables smoke runs against this engine.
 `--demos` expands those runs to all showcases and cooked examples.
-See `./scripts/check.sh --help` for flags and [CI](.github/workflows/ci.yml) for the platform matrix.
+See `./scripts/check.sh --help` for flags.
+
+## Continuous integration
+
+The [PR workflow](.github/workflows/checks.yml) validates local Markdown links on every PR.
+If only Markdown changed, no build runs.
+Other changes run formatting, licence and packaging checks, Linux Debug tests and a Windows Debug build with tests.
+[Platform paths](scripts/ci_scope.sh) select additional macOS, browser and desktop WebGPU jobs.
+Wait for the combined `PR checks` result before merging.
+
+[Full CI](.github/workflows/ci.yml) runs nightly at 02:17 UTC, when a release is published and on manual dispatch.
+Run it from the Actions tab on your branch when a change needs the full matrix before merge.
+
+## Rendering comparisons
 
 For rendering changes, keep the sample checkout, device and settings the same for both runs.
 Capture the base revision first.

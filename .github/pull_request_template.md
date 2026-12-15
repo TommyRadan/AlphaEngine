@@ -8,9 +8,9 @@ Closes #<!-- issue number, or use Refs #N for an intermediate PR -->
 
 <!-- Give commands and results. Explain skipped checks and report CI separately. -->
 
-- [ ] `./scripts/check.sh`
+- [ ] `./scripts/check.sh` for engine changes
 - [ ] `./scripts/check.sh --samples ../AlphaSamples --demos` for rendering, runtime, cook or showcase changes
-- [ ] CI passed, including Windows (MSVC)
+- [ ] `PR checks` passed
 
 ## Equivalence
 
