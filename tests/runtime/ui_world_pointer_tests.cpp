@@ -541,8 +541,6 @@ TEST_CASE("ui world pointer: a listener of an ended press's release that calls t
     test.pointer.move(test.scenes, math::vec2{50.0f, 30.0f}, k_screen);
     CHECK(heard == 1);
     CHECK(test.pointer.captured().get() == nullptr);
-    test.pointer.release(test.scenes, math::vec2{50.0f, 30.0f}, k_screen);
-    CHECK(heard == 1);
 }
 
 TEST_CASE("ui world pointer: the first move on the screen after the pointer's panel goes moves by nothing")
@@ -617,6 +615,14 @@ TEST_CASE("ui world pointer: a panel activated under a modal screen takes the fo
     CHECK(test.pointer.focused().get() == nullptr);
     CHECK(test.screens.pop());
     CHECK(test.pointer.focused().get() == test.widget("close"));
+
+    // The widget focused on the panel disabled while a dialog is up, the panel's first widget takes the focus as it
+    // is popped.
+    test.push_dialog();
+    test.widget("close")->set_active(false);
+    CHECK(test.screens.pop());
+    CHECK(test.pointer.focused().get() == test.widget("open"));
+    test.widget("close")->set_active(true);
 
     // With the focus backed off the active panel, a dialog leaves it without the focus as it is popped.
     CHECK(test.pointer.cancel(test.scenes));

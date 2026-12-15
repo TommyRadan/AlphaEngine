@@ -1436,10 +1436,11 @@ namespace runtime
             focus(saved);
             return;
         }
-        // A panel activated since the screen put the focus away takes it on its first widget; one the player had
-        // backed the focus off stays without it.
+        // A panel activated since the screen put the focus away takes it on its first widget, as does one whose
+        // focused widget went meanwhile; one the player had backed the focus off stays without it.
         const node_handle surface = navigation_surface();
-        focus(surface.get() != nullptr && surface != saved_panel ? first_focusable_on(surface) : node_handle{});
+        const bool backed_off = surface == saved_panel && saved == node_handle{};
+        focus(surface.get() != nullptr && !backed_off ? first_focusable_on(surface) : node_handle{});
     }
 
     bool ui_pointer::takes_focus_there(const node_handle& widget) const
