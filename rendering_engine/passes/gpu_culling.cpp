@@ -353,17 +353,11 @@ namespace rendering_engine
         m_slot_count = plan.record_count();
         m_frame_batches.assign(batches.begin(), batches.end());
         // A device that honours no first instance keeps each record at its
-        // slot, whose draw the pass names by the index of its member's draw:
-        // a member's slots follow one another, one per cluster, or one.
+        // slot, whose draw the pass names by the index of its member's draw.
         m_slot_draw_index.clear();
         if (m_fixed_slots)
         {
-            m_slot_draw_index.reserve(m_slot_count);
-            for (const gpu_cull_member& member : members)
-            {
-                m_slot_draw_index.insert(
-                    m_slot_draw_index.end(), std::max(member.cluster_count, 1u), member.draw_index);
-            }
+            cull_slot_draw_indices(members, m_slot_draw_index);
             for (gpu_cull_batch& batch : m_frame_batches)
             {
                 batch.fixed_slots = 1;
