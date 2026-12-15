@@ -285,11 +285,12 @@ namespace runtime
         /**
          * @brief Gives the focus back after a modal screen goes: to @p saved
          *        when it lies where the navigation moves (the screen, or
-         *        the active world panel); else to the first widget of a
-         *        panel activated since, one other than @p saved_panel (the
-         *        panel active as the screen put the focus away); else to none,
-         *        so a panel the player had backed the focus off stays
-         *        without it.
+         *        the active world panel); else to the active panel's
+         *        first widget, unless it is @p saved_panel (the panel active
+         *        as the screen put the focus away) and it saved nothing, so
+         *        a panel the player had backed the focus off stays without
+         *        it while one whose focused widget went takes it; else to
+         *        none.
          */
         void restore_focus(const node_handle& saved, const node_handle& saved_panel = {});
 
