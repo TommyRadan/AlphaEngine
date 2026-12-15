@@ -726,6 +726,45 @@ TEST_CASE("input: a player's rebinds reset to the shared bindings, and are no lo
     CHECK(saved["players"].contains("1"));
 }
 
+TEST_CASE("input: a save keeps the saved rebinds whose action is not bound yet")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file =
+        directory.write_file("bindings.json",
+                             R"({"players": {"0": {"actions": {"jump": ["key:j"], "pause": ["key:p"]},
+                              "axes": {"look": [{"binding": "gamepad_axis:right_x", "scale": 2.0}]}},
+                        "5": {"actions": {"jump": ["key:k"]}}}})");
+    input_fixture fixture{2};
+    core::input& input = fixture.input;
+    REQUIRE(input.load_user_bindings(file));
+    // A menu binds and rebinds pause and saves; jump and look are bound by a level not loaded yet.
+    input.bind_action("pause", {core::action_binding::from_key(core::key_code::escape)});
+    CHECK(input.prompt(0, "pause") == "key_p");
+    input.rebind_action(0, "pause", {core::action_binding::from_key(core::key_code::q)});
+    REQUIRE(input.save_user_bindings(file));
+
+    const nlohmann::json saved = nlohmann::json::parse(tests::read_file(file));
+    const nlohmann::json& player = saved["players"]["0"];
+    CHECK(player["actions"]["pause"] == nlohmann::json{"key:q"});
+    CHECK(player["actions"]["jump"] == nlohmann::json{"key:j"});
+    CHECK(player["axes"]["look"][0]["binding"] == "gamepad_axis:right_x");
+    CHECK(player["axes"]["look"][0]["scale"] == 2.0);
+    // A player past this game's count keeps its rebinds too: the file is shared.
+    CHECK(saved["players"]["5"]["actions"]["jump"] == nlohmann::json{"key:k"});
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "bindings.json.tmp"));
+}
+
+TEST_CASE("input: resetting an action rebound but never bound drops it")
+{
+    input_fixture fixture{1};
+    core::input& input = fixture.input;
+    input.rebind_action(0, "dash", {core::action_binding::from_key(core::key_code::d)});
+    fixture.press(core::key_code::d);
+    CHECK(input.is_action_down(0, "dash"));
+    input.reset_bindings(0);
+    CHECK_FALSE(input.is_action_down(0, "dash"));
+}
+
 TEST_CASE("input: a prompt shows the binding of the device the player used last, and follows a rebind")
 {
     input_fixture fixture;

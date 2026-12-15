@@ -1988,11 +1988,12 @@ function physics.layers_collide(a, b) end
 -- Localisation.
 -------------------------------------------------------------------------------
 
---- The engine's settings by key, "<section>.<field>" as the settings file nests them ("graphics.render_scale"). A
+--- The engine's settings an options screen offers, by key, "<section>.<field>" as the settings file nests them
+--- ("graphics.render_scale"), in the sections audio, graphics, localization, post, shadows, ui and window alone. A
 --- change reaches what reads the settings as it runs; what reads them as it starts (the renderer's scale, the window's
 --- size, the audio's buses: audio.save_settings saves those) takes it at the next start.
 settings = {}
---- The setting's value; an error for an unknown key.
+--- The setting's value; an error for an unknown key or one of another section.
 ---@param key string
 ---@return boolean|number|string
 function settings.get(key) end
@@ -3025,7 +3026,8 @@ function input.assign_mouse(player) end
 function input.keyboard_player() end
 ---@return integer
 function input.mouse_player() end
---- Writes every player's rebinds where the engine reads them back at start.
+--- Writes every player's rebinds where the engine reads them back at start, those read from there whose action is
+--- not bound yet among them.
 ---@return boolean saved
 function input.save_bindings() end
 

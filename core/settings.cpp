@@ -77,9 +77,15 @@ namespace core
             return failed("no settings file, no section or no values to write");
         }
         nlohmann::json document = nlohmann::json::object();
-        std::string text;
-        if (os::read_text_file(file, text))
+        // A file that is there is kept: one that does not read, or holds no object, is left as it is.
+        if (os::file_exists(file))
         {
+            std::string text;
+            std::string read_error;
+            if (!os::read_text_file(file, text, &read_error))
+            {
+                return failed(os::path_to_utf8(file) + " does not read (" + read_error + "); it is left as it is");
+            }
             document = nlohmann::json::parse(text, nullptr, false);
             if (!document.is_object())
             {
@@ -99,7 +105,7 @@ namespace core
         std::filesystem::create_directories(file.parent_path(), ec);
         const std::string written = document.dump(4) + "\n";
         std::string write_error;
-        if (!os::write_file(file, written.data(), written.size(), &write_error))
+        if (!os::replace_file(file, written.data(), written.size(), &write_error))
         {
             return failed(write_error);
         }

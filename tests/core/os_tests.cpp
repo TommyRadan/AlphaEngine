@@ -43,6 +43,24 @@ TEST_CASE("os: open_file writes and reads a file by a non-ASCII path")
     CHECK(core::os::open_file(directory.path() / "missing" / "file.txt", "r") == nullptr);
 }
 
+TEST_CASE("os: replace_file swaps a file's bytes in one step and leaves no temporary file")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.write_file("settings.json", "old");
+    const std::string text = "new and longer";
+    REQUIRE(core::os::replace_file(file, text.data(), text.size()));
+    CHECK(tests::read_file(file) == text);
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "settings.json.tmp"));
+
+    // A target it cannot replace (a directory in the way) keeps what was there, and no temporary file.
+    std::filesystem::create_directories(directory.path() / "taken" / "inside");
+    std::string error;
+    CHECK_FALSE(core::os::replace_file(directory.path() / "taken", text.data(), text.size(), &error));
+    CHECK_FALSE(error.empty());
+    CHECK(std::filesystem::is_directory(directory.path() / "taken" / "inside"));
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "taken.tmp"));
+}
+
 TEST_CASE("os: the directory watcher reports a non-ASCII file by a path that names it")
 {
     tests::temporary_directory directory;

@@ -526,8 +526,10 @@ namespace core
 
         /**
          * @brief Writes every player's rebinds — the ones @ref rebind_action / @ref rebind_axis (directly, or
-         *        through @ref listen_for_next_input or @ref load_user_bindings) have set, not the shared
-         *        defaults @ref bind_action / @ref bind_axis registered — to @p path as JSON:
+         *        through @ref listen_for_next_input or @ref load_user_bindings) have set, and those
+         *        @ref load_user_bindings read whose action or axis is not bound yet, not the shared
+         *        defaults @ref bind_action / @ref bind_axis registered — to @p path as JSON, replacing the file
+         *        in one step (@c os::replace_file):
          *        `{"players": {"<index>": {"actions": {"<name>": ["<binding string>", ...]}, "axes": {...}}}}`,
          *        the same binding-string grammar @ref input_settings::bindings uses. A binding whose tuning
          *        differs from the defaults is written as an object instead of a bare string, the string under

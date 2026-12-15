@@ -80,11 +80,13 @@ namespace core
     /**
      * @brief Writes @p values as the section @p section of the settings file @p file: the file is read (a
      *        missing one is a new, empty document), the section's object gets @p values' keys, every other
-     *        key and section is kept as it was, and the file is written back, its directory created if need
-     *        be. The next start reads them as the user's settings layer.
+     *        key and section is kept as it was, and the file is replaced in one step (@c os::replace_file), its
+     *        directory created if need be, so a write cut short leaves the old file. The next start reads them
+     *        as the user's settings layer.
      * @param values A JSON object of the section's keys and values, as `settings.json` holds them.
      * @param error  Receives a one-line reason on failure, when not null.
-     * @return false when @p file is empty, holds something other than a JSON object, or cannot be written.
+     * @return false, the file left as it was, when @p file is empty, is there but does not read, holds something
+     *         other than a JSON object, or cannot be written.
      */
     ALPHA_API bool write_settings_section(const std::filesystem::path& file,
                                           std::string_view section,
