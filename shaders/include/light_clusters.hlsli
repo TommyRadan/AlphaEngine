@@ -7,7 +7,8 @@
 // mapping from a view-space position to its cluster, shared by the
 // light cluster pass's compute kernel and the lit materials so the two
 // always agree. Every function here matches its C++ twin in
-// light_clusters.cpp.
+// light_clusters.cpp, but for light_cluster_probe_block, whose twin is
+// inline in light_clusters.hpp.
 #ifndef AE_LIGHT_CLUSTERS_HLSLI
 #define AE_LIGHT_CLUSTERS_HLSLI
 

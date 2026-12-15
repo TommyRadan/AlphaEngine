@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <vector>
@@ -130,4 +131,30 @@ TEST_CASE("cull plan: a draw with clusters takes a record slot per cluster")
     CHECK(member.world_rows[1].w == 4.0f);
     CHECK(member.world_rows[2].z == 2.0f);
     CHECK(plan.members()[0].cluster_count == 0);
+}
+
+TEST_CASE("cull plan: each record slot names the draw of the member it belongs to")
+{
+    cull_candidate clustered = eligible(1, 1);
+    clustered.cluster_count = 3;
+    const std::vector<cull_candidate> candidates{eligible(1, 0), clustered, eligible(1, 2), eligible(2, 3)};
+    cull_plan plan;
+    plan.add_view(candidates, 0);
+    plan.add_view(candidates, 1);
+
+    std::vector<uint32_t> slots{99u};
+    rendering_engine::cull_slot_draw_indices(plan.members(), slots);
+
+    const std::vector<uint32_t> expected{0u, 1u, 1u, 1u, 2u, 3u, 0u, 1u, 1u, 1u, 2u, 3u};
+    CHECK(slots == expected);
+    REQUIRE(slots.size() == plan.record_count());
+    for (const auto& member : plan.members())
+    {
+        const uint32_t first = std::bit_cast<uint32_t>(member.bounds_max.w);
+        const uint32_t count = std::max(member.cluster_count, 1u);
+        for (uint32_t slot = first; slot < first + count; ++slot)
+        {
+            CHECK(slots[slot] == member.draw_index);
+        }
+    }
 }

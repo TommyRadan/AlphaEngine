@@ -3,6 +3,7 @@
 
 #include <rendering_engine/passes/cull_plan.hpp>
 
+#include <algorithm>
 #include <bit>
 
 namespace rendering_engine
@@ -82,5 +83,14 @@ namespace rendering_engine
         added.count = m_segments.size() - added.first;
         m_walks.push_back(added);
         return m_walks.size() - 1;
+    }
+
+    void cull_slot_draw_indices(std::span<const gpu_cull_member> members, std::vector<uint32_t>& out)
+    {
+        out.clear();
+        for (const gpu_cull_member& member : members)
+        {
+            out.insert(out.end(), std::max(member.cluster_count, 1u), member.draw_index);
+        }
     }
 } // namespace rendering_engine

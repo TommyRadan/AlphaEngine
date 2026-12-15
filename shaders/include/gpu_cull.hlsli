@@ -123,7 +123,7 @@ struct CullBatch
     uint view;
     uint recordCount;
     uint vertexWords;
-    // 1 where the device ignores no first instance: each record lands at its
+    // 1 where the device honours no first instance: each record lands at its
     // own slot, a slot the culling dropped holding an empty record, and the
     // pass names each slot's draw by a pushed index (firstInstance 0).
     uint fixedSlots;

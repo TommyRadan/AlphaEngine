@@ -218,4 +218,12 @@ namespace rendering_engine
         std::vector<walk> m_walks;
         uint32_t m_record_count{0};
     };
+
+    /**
+     * @brief Writes into @p out the draw index of every record slot of
+     *        @p members, in slot order: a slot per member without clusters
+     *        and one per cluster of a member with them, each slot naming its
+     *        member's draw, so a batch's fixed slots push their draws' indices.
+     */
+    void cull_slot_draw_indices(std::span<const gpu_cull_member> members, std::vector<uint32_t>& out);
 } // namespace rendering_engine
