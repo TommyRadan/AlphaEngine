@@ -36,14 +36,16 @@
  * grid that holds it; a tile is loaded while its region's cells all are),
  * the portals where the mesh crosses from one region into another, each
  * with the two regions and a point of the mesh on the crossing, and the
- * links between two portals of the same region, each with the length of
- * the path between them over the whole mesh. A file with one is of
- * version 2 and holds it after the tiles: a @c u32 count and each cell's
- * name, a @c u32 count and each region as a @c u32 count of cell indices
- * and the indices, a @c u32 count and each portal as its two region
- * indices (@c u32) and its point (three @c f32, relative to the mesh's
- * origin as the tiles are), a @c u32 count and each link as its two portal
- * indices (@c u32) and its cost (@c f32). A mesh without one is written as
+ * links between two portals of the same region, each with the region the
+ * path between them runs through and its length over the whole mesh. A
+ * file with one is of version 3 and holds it after the tiles: a @c u32
+ * count and each cell's name, a @c u32 count and each region as a @c u32
+ * count of cell indices and the indices, a @c u32 count and each portal as
+ * its two region indices (@c u32) and its point (three @c f32, relative to
+ * the mesh's origin as the tiles are), a @c u32 count and each link as its
+ * two portal indices and its region (@c u32 each) and its cost (@c f32).
+ * Version 2, whose links name no region, is read with each link's region
+ * the lower one its two portals share. A mesh without one is written as
  * version 1, which has nothing after the tiles.
  *
  * The bytes depend on nothing but the mesh: the same scene baked with the
@@ -70,10 +72,14 @@ namespace assets::navmesh
 {
     /**
      * @brief The newest version of the baked-mesh file this build writes and
-     *        reads: version 2 for a mesh with a coarse graph, version 1 (also
-     *        read) for one without.
+     *        reads: version 3 for a mesh with a coarse graph, version 1 (also
+     *        read) for one without; version 2 is read as well (see the file
+     *        notes).
      */
-    inline constexpr std::uint32_t baked_mesh_version = 2;
+    inline constexpr std::uint32_t baked_mesh_version = 3;
+
+    /** @brief The version of the baked-mesh file whose coarse links name no region. */
+    inline constexpr std::uint32_t baked_mesh_version_without_link_regions = 2;
 
     /** @brief The version of the baked-mesh file without a coarse graph. */
     inline constexpr std::uint32_t baked_mesh_version_without_graph = 1;
@@ -93,6 +99,8 @@ namespace assets::navmesh
     {
         std::uint32_t from{0};
         std::uint32_t to{0};
+        /** @brief The region the path between the two portals runs through, one both touch. */
+        std::uint32_t region{0};
         float cost{0.0f};
     };
 

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -204,10 +205,11 @@ TEST_CASE("navmesh data: a streamed world's coarse graph reads back as written, 
     baked.graph.portals = {navmesh::coarse_portal{.from = 1, .to = 2, .point = math::vec3{0.0f, 2.0f, 0.0f}},
                            navmesh::coarse_portal{.from = 1, .to = 2, .point = math::vec3{0.0f, -6.0f, 0.0f}},
                            navmesh::coarse_portal{.from = 0, .to = 1, .point = math::vec3{-9.5f, 0.0f, 0.0f}}};
-    baked.graph.links = {navmesh::coarse_link{.from = 0, .to = 2, .cost = 9.75f},
-                         navmesh::coarse_link{.from = 1, .to = 2, .cost = 11.5f}};
+    baked.graph.links = {navmesh::coarse_link{.from = 0, .to = 2, .region = 1, .cost = 9.75f},
+                         navmesh::coarse_link{.from = 1, .to = 2, .region = 1, .cost = 11.5f},
+                         navmesh::coarse_link{.from = 0, .to = 1, .region = 2, .cost = 8.0f}};
     const std::vector<std::byte> bytes = navmesh::write_baked_mesh(baked);
-    CHECK(bytes[4] == std::byte{2});
+    CHECK(bytes[4] == std::byte{3});
     // The graph follows the tiles, which are written as they were.
     REQUIRE(bytes.size() > plain.size());
     CHECK(std::equal(plain.begin() + 8, plain.end(), bytes.begin() + 8));
@@ -221,14 +223,45 @@ TEST_CASE("navmesh data: a streamed world's coarse graph reads back as written, 
     CHECK(read->graph.portals[1].from == 1);
     CHECK(read->graph.portals[1].to == 2);
     CHECK(read->graph.portals[1].point.y == -6.0f);
-    REQUIRE(read->graph.links.size() == 2);
+    REQUIRE(read->graph.links.size() == 3);
     CHECK(read->graph.links[1].cost == 11.5f);
+    CHECK(read->graph.links[2].region == 2);
     CHECK(navmesh::write_baked_mesh(*read) == bytes);
+
+    // Version 2's links name no region: each is read with the lower region
+    // its two portals both touch.
+    std::vector<std::byte> older(bytes.begin(), bytes.end() - static_cast<std::ptrdiff_t>(3 * 16));
+    for (const navmesh::coarse_link& link : baked.graph.links)
+    {
+        for (const std::uint32_t value : {link.from, link.to})
+        {
+            for (int k = 0; k < 4; ++k)
+            {
+                older.push_back(static_cast<std::byte>((value >> (8 * k)) & 0xffu));
+            }
+        }
+        std::uint32_t bits = 0;
+        std::memcpy(&bits, &link.cost, sizeof(bits));
+        for (int k = 0; k < 4; ++k)
+        {
+            older.push_back(static_cast<std::byte>((bits >> (8 * k)) & 0xffu));
+        }
+    }
+    older[4] = std::byte{2};
+    const std::optional<navmesh::baked_mesh> old_read = navmesh::read_baked_mesh(older, error);
+    REQUIRE_MESSAGE(old_read.has_value(), error);
+    REQUIRE(old_read->graph.links.size() == 3);
+    CHECK(old_read->graph.links[0].region == 1);
+    CHECK(old_read->graph.links[2].region == 1);
+    CHECK(old_read->graph.links[2].cost == 8.0f);
 
     // An index past what the graph holds, and a graph cut short, are refused.
     navmesh::baked_mesh broken = baked;
     broken.graph.links[0].to = 7;
     CHECK(refusal(navmesh::write_baked_mesh(broken)).find("portal it lacks") != std::string::npos);
+    broken = baked;
+    broken.graph.links[0].region = 2;
+    CHECK(refusal(navmesh::write_baked_mesh(broken)).find("do not both touch") != std::string::npos);
     broken = baked;
     broken.graph.portals[0].to = 9;
     CHECK(refusal(navmesh::write_baked_mesh(broken)).find("region it lacks") != std::string::npos);

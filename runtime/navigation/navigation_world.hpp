@@ -479,6 +479,21 @@ namespace runtime::navigation
         std::uint64_t tiles_cached() const noexcept;
 
         /**
+         * @brief Triangles the updates have made or gathered to build tiles
+         *        from: the terrains triangulated as they changed and the
+         *        geometry gathered when a tile is to be built. An update that
+         *        builds no tile and finds no terrain changed adds none.
+         */
+        std::uint64_t triangles_collected() const noexcept;
+
+        /**
+         * @brief Times a terrain's surface was triangulated for the mesh: once
+         *        as it joins and again as its maps, an edit, its sizes or its
+         *        place change.
+         */
+        std::uint64_t terrains_triangulated() const noexcept;
+
+        /**
          * @brief Installs the derived data cache (assets/derived_data_cache.hpp)
          *        a full build keeps its tiles in (@c nullptr for none), each by
          *        its signature (@c assets::navmesh::tile_signatures), the build

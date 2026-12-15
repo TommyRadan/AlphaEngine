@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -225,10 +226,13 @@ TEST_CASE("navigation: a mesh covers a terrain's heightfield, and leaves out its
         CHECK((rim->x < 8.1 || rim->x > 15.9 || rim->y < 4.1 || rim->y > 11.9));
     }
 
-    // A terrain that does not change builds nothing again; new heights build the tiles over it.
+    // A terrain that does not change is neither triangulated again nor
+    // gathered, and builds nothing; new heights build the tiles over it.
     const std::uint64_t built = fixture.navigation.tiles_built();
+    const std::uint64_t collected = fixture.navigation.triangles_collected();
     fixture.step(4);
     CHECK(fixture.navigation.tiles_built() == built);
+    CHECK(fixture.navigation.triangles_collected() == collected);
     assets::heightmap flat;
     flat.resolution = 33;
     flat.samples.assign(33u * 33u, 32768);
@@ -237,9 +241,45 @@ TEST_CASE("navigation: a mesh covers a terrain's heightfield, and leaves out its
     editable->set_heightmap(std::move(flat));
     fixture.step(4);
     CHECK(fixture.navigation.tiles_built() > built);
+    CHECK(fixture.navigation.triangles_collected() > collected);
     const std::optional<math::dvec3> level = fixture.navigation.nearest_point(math::dvec3{-20.0, -20.0, 6.0});
     REQUIRE(level.has_value());
     CHECK(level->z == doctest::Approx(6.0).epsilon(0.05));
+}
+
+TEST_CASE("navigation: an update that builds no tile gathers no geometry, and a terrain of holes is made once")
+{
+    navigation_fixture fixture;
+    fixture.add_ground();
+    runtime::node& crate = fixture.add_box(math::vec3{3.0f, 3.0f, 0.5f}, math::vec3{0.5f, 0.5f, 0.5f}, "crate");
+    // A terrain whose splat map cuts every sample: its surface has no triangle.
+    assets::heightmap heights;
+    heights.resolution = 17;
+    heights.samples.assign(17u * 17u, 32768);
+    runtime::node& holes = fixture.scene().create_node(core::string_id{"holes"});
+    holes.transform.set_position(math::dvec3{30.0, 0.0, 0.0});
+    runtime::terrain_component terrain;
+    terrain.size = 16.0f;
+    terrain.height_scale = 4.0f;
+    terrain.set_heightmap(std::move(heights));
+    terrain.set_splat_map(assets::image{16, 16, assets::color{0, 0, 0, 0}});
+    holes.add_component(std::move(terrain));
+    runtime::physics::collider_settings shape;
+    shape.shape = runtime::physics::collider_shape::heightfield;
+    holes.add_component(runtime::collider_component{shape});
+    fixture.build();
+
+    const std::uint64_t collected = fixture.navigation.triangles_collected();
+    const std::uint64_t triangulated = fixture.navigation.terrains_triangulated();
+    CHECK(triangulated >= 1);
+    fixture.step(8);
+    CHECK(fixture.navigation.triangles_collected() == collected);
+    CHECK(fixture.navigation.terrains_triangulated() == triangulated);
+
+    // A crate that moves dirties tiles, and they are built from the geometry gathered.
+    crate.transform.set_position(math::dvec3{-3.0, -3.0, 0.5});
+    fixture.step(1);
+    CHECK(fixture.navigation.triangles_collected() > collected);
 }
 
 TEST_CASE("navigation: a path goes around an obstacle between its ends")
@@ -1411,8 +1451,64 @@ TEST_CASE("navigation: a bake made with a cell out holds that cell's tiles as ab
     // matches what the bake saw, yet it is built and walkable.
     crate_fixture fixture;
     fixture.build(baked);
+    CHECK(fixture.navigation.tiles_loaded() > 0);
     CHECK(fixture.navigation.nearest_point(math::dvec3{10.0, -5.0, 0.0}).has_value());
     CHECK(fixture.navigation.plan_path(math::dvec3{-15.0, -5.0, 0.0}, math::dvec3{10.0, -5.0, 0.0}).complete);
+}
+
+TEST_CASE("navigation: a coarse link is walked through the region it runs through, not the lower one its portals share")
+{
+    // Two portals between the same two regions, west and east: one by the
+    // east cell's far corner, which the agent reaches, and one in a closed
+    // room of the east cell, which only the link through the east cell
+    // reaches. The west cell, where the destination is, is out.
+    std::optional<assets::navmesh::baked_mesh> made;
+    {
+        streamed_fixture fixture;
+        for (const auto& [x, y, half_x, half_y] : std::array<std::array<float, 4>, 4>{{{2.0f, 6.0f, 0.25f, 3.5f},
+                                                                                       {8.0f, 6.0f, 0.25f, 3.5f},
+                                                                                       {5.0f, 2.5f, 3.25f, 0.25f},
+                                                                                       {5.0f, 9.5f, 3.25f, 0.25f}}})
+        {
+            runtime::node& wall = fixture.east->create_node(core::string_id{"wall"});
+            wall.transform.set_position(math::dvec3{x, y, 1.0});
+            wall.add_component(runtime::collider_component::box(math::vec3{half_x, half_y, 1.0f}));
+        }
+        fixture.build();
+        made = fixture.navigation.bake();
+        REQUIRE(made.has_value());
+    }
+    // The graph as the test wants it: regions in the order the cells'
+    // tiles make them, ground outside the cells first.
+    assets::navmesh::coarse_graph& graph = made->graph;
+    graph.cells = {"west", "east"};
+    graph.regions = {{}, {0}, {1}};
+    graph.portals = {
+        assets::navmesh::coarse_portal{.from = 1, .to = 2, .point = math::vec3{18.0f, -8.0f, 0.0f}},
+        assets::navmesh::coarse_portal{.from = 1, .to = 2, .point = math::vec3{5.0f, 6.0f, 0.0f}},
+    };
+    graph.links = {assets::navmesh::coarse_link{.from = 0, .to = 1, .region = 2, .cost = 1.0f}};
+    const auto baked = std::make_shared<const runtime::baked_navmesh>(runtime::baked_navmesh{"room.navmesh", *made});
+
+    streamed_fixture fixture;
+    for (const auto& [x, y, half_x, half_y] : std::array<std::array<float, 4>, 4>{{{2.0f, 6.0f, 0.25f, 3.5f},
+                                                                                   {8.0f, 6.0f, 0.25f, 3.5f},
+                                                                                   {5.0f, 2.5f, 3.25f, 0.25f},
+                                                                                   {5.0f, 9.5f, 3.25f, 0.25f}}})
+    {
+        runtime::node& wall = fixture.east->create_node(core::string_id{"wall"});
+        wall.transform.set_position(math::dvec3{x, y, 1.0});
+        wall.add_component(runtime::collider_component::box(math::vec3{half_x, half_y, 1.0f}));
+    }
+    fixture.set_loaded(0, false);
+    fixture.build(baked);
+    const runtime::navigation::path_result path =
+        fixture.navigation.plan_path(math::dvec3{12.0, -5.0, 0.0}, math::dvec3{-12.0, 5.0, 0.0});
+    REQUIRE_FALSE(path.points.empty());
+    CHECK(path.ends_unloaded);
+    // Both portals are reached through the east cell, which is loaded: past
+    // the walk only the destination is left.
+    CHECK(path.points.size() - path.detailed == 1);
 }
 
 TEST_CASE("navigation: an agent sent onto a cell that is not loaded waits at its edge, and goes on once it loads")
