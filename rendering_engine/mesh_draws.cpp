@@ -101,6 +101,8 @@ namespace rendering_engine
             }
         }
         world.clear_changed_meshes();
+        m_wireframe_edges.end_frame(device);
+        const bool wireframe_lines = draws_wireframe_as_lines(device.features());
 
         for (std::size_t position = 0; position < proxies.size(); ++position)
         {
@@ -262,10 +264,24 @@ namespace rendering_engine
                     }
                 }
             }
+            // A wireframe on a device that rasterizes no polygon as lines
+            // draws its triangles' edges, whole; an instanced one, whose
+            // indirect record counts its triangles' indices, draws filled.
+            draw.wireframe_edges = {};
+            draw.wireframe_edge_count = 0;
+            if (wireframe_lines && drawable && !source.instanced && item.index_buffer.valid() &&
+                source.mat->params().wireframe)
+            {
+                const wireframe_edges::edges edges =
+                    m_wireframe_edges.prepare(device, item.index_buffer, item.first_index, item.index_count);
+                draw.wireframe_edges = edges.buffer;
+                draw.wireframe_edge_count = edges.index_count;
+            }
             // A rigid placement of the full level culls cluster by cluster.
             const bool full_level = geometry->lods.empty() || resources.lod == 0;
             const bool by_cluster = m_cluster_culling && drawable && !source.instanced && !skinned &&
-                                    geometry->morph_target_count == 0 && full_level && geometry->has_gpu_clusters();
+                                    !draw.wireframe_edges.valid() && geometry->morph_target_count == 0 && full_level &&
+                                    geometry->has_gpu_clusters();
             if (drawable && !by_cluster)
             {
                 // Drawn whole: a streamed mesh is held whole for it.
@@ -623,9 +639,15 @@ namespace rendering_engine
         m_morphs.record(encoder);
     }
 
+    void mesh_draw_builder::record_wireframe_edges(gpu::device& device, gpu::command_encoder& encoder)
+    {
+        m_wireframe_edges.record(device, encoder);
+    }
+
     void mesh_draw_builder::release(gpu::device& device)
     {
         m_morphs.release(device);
+        m_wireframe_edges.quit(device);
         for (proxy_resources& resources : m_resources)
         {
             release(device, resources);

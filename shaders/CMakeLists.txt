@@ -208,6 +208,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/volumetric_fog.hlsl
     passes/volumetric_fog_composite.hlsl
     passes/volumetric_fog_upsample.hlsl
+    passes/wireframe_edges.hlsl
 )
 
 # Third-party shader headers, under the source root's vendor/ and keyed

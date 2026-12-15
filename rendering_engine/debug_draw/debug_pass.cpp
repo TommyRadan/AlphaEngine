@@ -31,7 +31,7 @@ namespace rendering_engine::debug_draw
         {
             if (draw.drawable)
             {
-                m_items.push_back(draw.item);
+                m_items.push_back(drawn_item(draw));
             }
         }
         // Sorted by (pipeline, material instance) so instances sharing

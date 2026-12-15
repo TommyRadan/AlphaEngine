@@ -148,6 +148,7 @@ target_sources(alpha_tests PRIVATE
     water_tests.cpp
     webgpu_limits_tests.cpp
     wgsl_tests.cpp
+    wireframe_edges_tests.cpp
 )
 
 # The tests of the optional features the build has (cmake/features.cmake).

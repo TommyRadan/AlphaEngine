@@ -336,6 +336,13 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t morph_weights = 3;
     constexpr uint32_t morph_output = 4;
 
+    // Set 0 of the wireframe edge kernel (wireframe_edges.hpp,
+    // shaders/passes/wireframe_edges.hlsl): one run's parameters, the index
+    // buffer holding its triangles and the line list it writes.
+    constexpr uint32_t wireframe_edge_params = 0;
+    constexpr uint32_t wireframe_edge_triangles = 1;
+    constexpr uint32_t wireframe_edge_lines = 2;
+
     // Set 0 of the particle kernels (particles/particle_system.hpp,
     // shaders/passes/particle_*.hlsl), which bind it alone, each the share
     // it uses: the kernels' parameters, the particle buffer, the frame's

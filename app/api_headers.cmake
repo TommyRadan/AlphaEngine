@@ -254,6 +254,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/volumes/fluid.hpp
     rendering_engine/volumes/fluid_simulation.hpp
     rendering_engine/volumes/volume.hpp
+    rendering_engine/wireframe_edges.hpp
     runtime/accessibility_bridge.hpp
     runtime/ai/ai_recorder.hpp
     runtime/ai/behavior_tree.hpp

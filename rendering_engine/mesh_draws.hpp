@@ -27,6 +27,7 @@
 #include <rendering_engine/morph_deformer.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
+#include <rendering_engine/wireframe_edges.hpp>
 
 namespace rendering_engine
 {
@@ -54,6 +55,14 @@ namespace rendering_engine
         // The draw, meaningful only when @ref drawable. Its draw index
         // names its record in the frame's draw-data buffer.
         draw_item item{};
+
+        // The edges of @ref item's triangles as a line list, on a device
+        // that rasterizes no polygon as lines, for a draw whose material is
+        // a wireframe (wireframe_edges.hpp); invalid otherwise. The passes
+        // that draw the material's own pipelines draw them through
+        // @ref drawn_item, the shadow casters @ref item's triangles.
+        gpu::buffer wireframe_edges{};
+        uint32_t wireframe_edge_count{0};
 
         // The proxy's culling box (@ref mesh_proxy::cull_bounds), meaningful
         // only when @ref bounded; a proxy without bounds is never culled. A
@@ -129,6 +138,23 @@ namespace rendering_engine
         // changed.
         bool changed{false};
     };
+
+    /**
+     * @brief The item a pass draws @p draw's material's own pipelines with:
+     *        @ref mesh_draw::item, over its wireframe edges where it has them.
+     */
+    inline draw_item drawn_item(const mesh_draw& draw)
+    {
+        draw_item item = draw.item;
+        if (draw.wireframe_edges.valid())
+        {
+            item.index_buffer = draw.wireframe_edges;
+            item.index_format = gpu::index_format::uint32;
+            item.first_index = 0;
+            item.index_count = draw.wireframe_edge_count;
+        }
+        return item;
+    }
 
     /**
      * @brief Builds the frame's @ref mesh_draw lists from a world's mesh
@@ -249,6 +275,13 @@ namespace rendering_engine
          */
         void record_morphs(gpu::command_encoder& encoder);
 
+        /**
+         * @brief Records the dispatches that write the wireframe edges the
+         *        frame's draws ask for (@ref wireframe_edges) into
+         *        @p encoder: the renderer calls it beside @ref record_morphs.
+         */
+        void record_wireframe_edges(gpu::device& device, gpu::command_encoder& encoder);
+
         /** @brief Releases every per-proxy resource on @p device. */
         void release(gpu::device& device);
 
@@ -339,5 +372,6 @@ namespace rendering_engine
 
         // The morphed proxies' vertex streams and the pass that writes them.
         morph_deformer m_morphs;
+        wireframe_edges m_wireframe_edges;
     };
 } // namespace rendering_engine
