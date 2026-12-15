@@ -86,10 +86,14 @@ namespace core
             {
                 return failed(os::path_to_utf8(file) + " does not read (" + read_error + "); it is left as it is");
             }
-            document = nlohmann::json::parse(text, nullptr, false);
-            if (!document.is_object())
+            // An empty file holds nothing to lose, and is written as a missing one would be.
+            if (text.find_first_not_of(" \t\r\n") != std::string::npos)
             {
-                return failed(os::path_to_utf8(file) + " is not a JSON object; it is left as it is");
+                document = nlohmann::json::parse(text, nullptr, false);
+                if (!document.is_object())
+                {
+                    return failed(os::path_to_utf8(file) + " is not a JSON object; it is left as it is");
+                }
             }
         }
         nlohmann::json& target = document[std::string{section}];

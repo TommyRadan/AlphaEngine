@@ -698,7 +698,7 @@ TEST_CASE("input: an input context that blocks lower layers hides every action i
     CHECK(input.is_action_down("jump"));
 }
 
-TEST_CASE("input: a player's rebinds reset to the shared bindings, and are no longer saved")
+TEST_CASE("input: a player's rebinds reset to the shared bindings, which a save leaves out")
 {
     tests::temporary_directory directory;
     input_fixture fixture{2};
@@ -777,6 +777,32 @@ TEST_CASE("input: a player's rebind outlives the action bound again, and a save 
     input.reset_bindings(0);
     input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
     CHECK(input.prompt(0, "jump") == "key_space");
+
+    // An axis rebound the same way keeps its rebind across a bind too.
+    input.bind_axis("move_x", {core::axis_binding::from_key_pair(core::key_code::a, core::key_code::d)});
+    input.rebind_axis(0, "move_x", {core::axis_binding::from_key_pair(core::key_code::left, core::key_code::right)});
+    input.bind_axis("move_x", {core::axis_binding::from_key_pair(core::key_code::a, core::key_code::d)});
+    fixture.press(core::key_code::right);
+    CHECK(input.get_axis(0, "move_x") == doctest::Approx(1.0f));
+    fixture.release(core::key_code::right);
+    fixture.press(core::key_code::d);
+    CHECK(input.get_axis(0, "move_x") == doctest::Approx(0.0f));
+    REQUIRE(input.save_user_bindings(file));
+    const nlohmann::json again = nlohmann::json::parse(tests::read_file(file));
+    CHECK(again["players"]["0"]["axes"]["move_x"] == nlohmann::json{"key_pair:left,right"});
+}
+
+TEST_CASE("input: an empty bindings file is saved over, as a missing one is")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.write_file("bindings.json", "");
+    input_fixture fixture{1};
+    core::input& input = fixture.input;
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    input.rebind_action(0, "jump", {core::action_binding::from_key(core::key_code::b)});
+    REQUIRE(input.save_user_bindings(file));
+    const nlohmann::json saved = nlohmann::json::parse(tests::read_file(file));
+    CHECK(saved["players"]["0"]["actions"]["jump"] == nlohmann::json{"key:b"});
 }
 
 TEST_CASE("input: a bindings file that does not read is left as it is by a save")

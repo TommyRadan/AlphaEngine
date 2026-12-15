@@ -9,11 +9,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <random>
 #include <system_error>
 
 #if defined(_WIN32)
+#include <process.h>
 #include <share.h>
+#else
+#include <unistd.h>
 #endif
 
 namespace core::os
@@ -226,6 +228,15 @@ namespace core::os
             }
             return false;
         }
+        file.close();
+        if (file.fail())
+        {
+            if (error != nullptr)
+            {
+                *error = "close failed";
+            }
+            return false;
+        }
         return true;
     }
 
@@ -233,15 +244,16 @@ namespace core::os
     {
         // A name of its own, so two processes replacing the same file (two games saving into the preference
         // directory they share) never write into each other's temporary file.
+        // The process id tells two processes apart, and a counter two calls of one.
         static std::atomic<std::uint64_t> counter{0};
-        std::random_device entropy;
-        char tag[40];
-        std::snprintf(tag,
-                      sizeof(tag),
-                      ".%08x%08x%llx.tmp",
-                      static_cast<unsigned int>(entropy()),
-                      static_cast<unsigned int>(entropy()),
-                      static_cast<unsigned long long>(counter.fetch_add(1)));
+#if defined(_WIN32)
+        const long long process = _getpid();
+#else
+        const long long process = getpid();
+#endif
+        char tag[48];
+        std::snprintf(
+            tag, sizeof(tag), ".%lld.%llu.tmp", process, static_cast<unsigned long long>(counter.fetch_add(1)));
         std::filesystem::path temporary = path;
         temporary += tag;
         std::error_code removed;

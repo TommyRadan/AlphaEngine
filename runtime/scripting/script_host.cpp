@@ -884,20 +884,19 @@ bool runtime::script_host::state::unsubscribe(std::uint64_t id)
     return false;
 }
 
-bool runtime::script_host::state::runs(const lua_behavior* behavior) const
-{
-    for (const auto& [path, script] : scripts)
-    {
-        if (std::find(script->behaviors.begin(), script->behaviors.end(), behavior) != script->behaviors.end())
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 void runtime::script_host::state::drop_listeners(const lua_behavior& owner)
 {
+    // The handlers the behaviour set run no more.
+    std::erase_if(handler_owners,
+                  [&owner](const std::weak_ptr<lua_behavior*>& entry)
+                  {
+                      const std::shared_ptr<lua_behavior*> slot = entry.lock();
+                      if (slot != nullptr && *slot == &owner)
+                      {
+                          *slot = nullptr;
+                      }
+                      return slot == nullptr || *slot == nullptr;
+                  });
     // What the behaviour pressed through input.simulate and still holds is let go of with it.
     if (input_simulator != nullptr)
     {

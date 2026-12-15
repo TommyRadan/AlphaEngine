@@ -727,9 +727,12 @@ namespace runtime
          *        comes first.
          */
         const void* caller{nullptr};
-
-        /** @brief Whether @p behavior runs a script of this host, so it has not gone. */
-        bool runs(const lua_behavior* behavior) const;
+        /**
+         * @brief The behaviours that set a UI document's Lua handlers (an animation's events and end), each in a
+         *        slot the handlers share, which @ref drop_listeners empties as its behaviour goes, so a handler
+         *        never runs as a behaviour gone, or as one made later at its address.
+         */
+        std::vector<std::weak_ptr<lua_behavior*>> handler_owners;
         /** @brief The listeners, by event name, in the order they subscribed. */
         std::map<std::string, std::vector<listener>, std::less<>> listeners;
         std::uint64_t next_listener_id{1};

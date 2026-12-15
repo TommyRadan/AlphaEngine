@@ -1757,9 +1757,12 @@ namespace core
         if (os::file_exists(path))
         {
             std::string existing;
+            const bool read = os::read_text_file(path, existing);
+            // An empty file holds nothing to lose, and is written as a missing one would be.
+            const bool empty = read && existing.find_first_not_of(" \t\r\n") == std::string::npos;
             const nlohmann::json document =
-                os::read_text_file(path, existing) ? nlohmann::json::parse(existing, nullptr, false) : nlohmann::json{};
-            if (!document.is_object() || !document.contains("players") || !document["players"].is_object())
+                read && !empty ? nlohmann::json::parse(existing, nullptr, false) : nlohmann::json{};
+            if (!empty && (!document.is_object() || !document.contains("players") || !document["players"].is_object()))
             {
                 LOG_WRN("input: %s does not read as user bindings; it is left as it is and nothing is saved",
                         os::path_to_utf8(path).c_str());

@@ -446,15 +446,22 @@ namespace
      * @brief A Lua function a document calls back (an animation's event or
      *        end), held while the Lua state is open and let go of without
      *        touching it once it has closed; called under the host's budget,
-     *        an error logged, as the behaviour that set it while that one
-     *        runs, so what it presses through @c input.simulate goes with it.
+     *        an error logged, as the behaviour that set it, so what it presses
+     *        through @c input.simulate goes with that behaviour. Once that
+     *        behaviour has gone or an error has stopped it, the handler runs
+     *        no more, as its listeners and widget callbacks do not.
      */
     class lua_handler
     {
     public:
         lua_handler(runtime::script_host::state& host, sol::protected_function function)
-            : m_host{&host}, m_function{std::move(function)}, m_alive{host.alive}, m_creator{host.running}
+            : m_host{&host}, m_function{std::move(function)}, m_alive{host.alive}
         {
+            if (host.running != nullptr)
+            {
+                m_owner = std::make_shared<runtime::lua_behavior*>(host.running);
+                host.handler_owners.push_back(m_owner);
+            }
         }
 
         ~lua_handler()
@@ -481,11 +488,15 @@ namespace
             {
                 args.push_back(sol::make_object(m_host->lua, *argument));
             }
+            if (m_owner != nullptr && (*m_owner == nullptr || (*m_owner)->has_failed()))
+            {
+                return;
+            }
             std::string error;
             runtime::lua_behavior* previous = m_host->running;
-            if (m_creator != nullptr && m_host->runs(m_creator))
+            if (m_owner != nullptr)
             {
-                m_host->running = m_creator;
+                m_host->running = *m_owner;
             }
             const bool called = m_host->call_function(m_function, args, error);
             m_host->running = previous;
@@ -499,7 +510,8 @@ namespace
         runtime::script_host::state* m_host;
         sol::protected_function m_function;
         std::weak_ptr<int> m_alive;
-        runtime::lua_behavior* m_creator;
+        // The behaviour that set the handler, emptied as it goes; none for a handler set outside a behaviour.
+        std::shared_ptr<runtime::lua_behavior*> m_owner;
     };
 
     /** @brief What a Lua view model's proxy keeps of it: the model the documents share. */

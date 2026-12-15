@@ -706,10 +706,13 @@
  *   takes; returns its id) and @c disconnect_gamepad(id); a value that is
  *   not a finite number is an error. What a script pressed and has not let
  *   go of, and the gamepads it connected, are let go of when it goes (its
- *   node destroyed, its scene unloaded) or an error stops it, so nothing
- *   stays held after it; a document's animation handlers press as the
- *   behaviour that played the animation, and a behaviour tree's Lua leaf as
- *   itself, let go of as its tree goes.
+ *   node destroyed, its scene unloaded) or an error stops it; a
+ *   document's animation handlers press as the behaviour that played the
+ *   animation, and run no more once it has gone or stopped, and a
+ *   behaviour tree's Lua leaf presses as itself, let go of as its tree goes
+ *   or it fails. What a utility input, an environment query's callback or a
+ *   replicator's simulation presses has no owner and is let go of only as
+ *   the script host quits.
  * - @c physics — @c raycast(origin, direction, max_distance[, layer_mask[,
  *   include_triggers]]) (a table with @c node, @c point, @c normal,
  *   @c distance and @c trigger for the closest body hit, or @c nil);
@@ -1030,8 +1033,8 @@
  *   @c "<section>.<field>" as the settings file nests them
  *   (@c "graphics.render_scale"), in the sections @c audio, @c graphics,
  *   @c localization, @c post, @c shadows, @c ui and @c window alone, but
- *   for the developer's switches among them (the graphics backend and its
- *   debug layer, the path tracer, the debug views, the engine's own tuning;
+ *   for the developer's switches among them (the device and its debugging,
+ *   the path tracer, the debug views, the headless and threading switches;
  *   the other sections, the diagnostics' files, the scripts' own limits,
  *   the content root and the network key among them, stay out of a
  *   script's reach too):

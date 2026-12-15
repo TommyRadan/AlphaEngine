@@ -5,8 +5,10 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 
+#include <core/event_engine.hpp>
 #include <core/input.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/ui_document_component.hpp>
@@ -92,6 +94,94 @@ TEST_CASE("ui animation: Lua plays a document's animation loaded from a file and
         CHECK(property<std::string>(*behavior, "heard") == "half");
         state.tick(1.0f);
         CHECK(property<float>(*behavior, "finished") == 1.0f);
+    }
+    engine.scenes->quit();
+    engine.scripts->quit();
+    engine.input->quit();
+}
+
+namespace
+{
+    // Plays the document's animation on a node of its own, its event pressing a key through input.simulate; on
+    // update it raises an error when asked to.
+    const char* const pressing_text = R"(
+local director = { properties = { document = "", animations = "", fail = false } }
+
+function director:on_start()
+    self.ui = self.node:scene():create_node("screen"):load_ui(self.document)
+    self.ui:load_animations(self.animations)
+    self.ui:play("fade", { on_event = function() input.simulate.press("key:space") end })
+end
+
+function director:on_update(dt)
+    if self.fail then
+        error("stopped on purpose")
+    end
+end
+
+return director
+)";
+} // namespace
+
+TEST_CASE("ui animation: a handler presses as the behaviour that played it, and runs no more once that has gone")
+{
+    tests::temporary_directory directory;
+    runtime::engine engine{runtime::engine_settings{}};
+    engine.input->init(*engine.events, core::input_settings{});
+    engine.input->bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    engine.scripts->init(engine.services());
+    engine.scenes->init();
+    {
+        const std::string document = directory.write_file("menu.ui.json", document_text).string();
+        const std::string animations = directory.write_file("menu.uianim.json", animation_text).string();
+        const std::string script = directory.write_file("director.lua", pressing_text).string();
+        runtime::scene& scene = engine.scenes->persistent_scene();
+        // Starts a director and returns it with the document state its animation plays in.
+        const auto start = [&](const char* name)
+        {
+            runtime::node& owner = scene.create_node(core::string_id{name});
+            auto* behavior = runtime::add_behavior<runtime::lua_behavior>(owner, *engine.scripts, script);
+            REQUIRE(behavior != nullptr);
+            REQUIRE(behavior->set_property("document", runtime::field_value{document}));
+            REQUIRE(behavior->set_property("animations", runtime::field_value{animations}));
+            engine.scenes->update();
+            REQUIRE_FALSE(behavior->has_failed());
+            engine.scenes->apply_deferred();
+            runtime::node* screen = scene.find(core::string_id{"screen"});
+            REQUIRE(screen != nullptr);
+            REQUIRE(screen->get_component<runtime::ui_document_component>() != nullptr);
+            runtime::ui_document_state* state =
+                screen->get_component<runtime::ui_document_component>()->documents.front().get();
+            screen->set_name(core::string_id{std::string{name} + "_screen"});
+            return std::pair{behavior, state};
+        };
+
+        // The event presses as the director; the director goes, and its press with it.
+        auto [first, first_state] = start("first");
+        first_state->tick(0.6f);
+        engine.events->flush();
+        CHECK(engine.input->is_action_down("jump"));
+        scene.destroy_node(first->owner());
+        engine.scenes->apply_deferred();
+        engine.events->flush();
+        CHECK_FALSE(engine.input->is_action_down("jump"));
+
+        // A director gone before its animation's event: the handler does not run.
+        auto [second, second_state] = start("second");
+        scene.destroy_node(second->owner());
+        engine.scenes->apply_deferred();
+        second_state->tick(0.6f);
+        engine.events->flush();
+        CHECK_FALSE(engine.input->is_action_down("jump"));
+
+        // A director an error stopped: the handler does not run either.
+        auto [third, third_state] = start("third");
+        REQUIRE(third->set_property("fail", runtime::field_value{true}));
+        engine.scenes->update();
+        CHECK(third->has_failed());
+        third_state->tick(0.6f);
+        engine.events->flush();
+        CHECK_FALSE(engine.input->is_action_down("jump"));
     }
     engine.scenes->quit();
     engine.scripts->quit();

@@ -29,6 +29,7 @@
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/os/os.hpp>
+#include <core/settings_registry.hpp>
 #include <rendering_engine/camera/lens_settings.hpp>
 #include <rendering_engine/lighting/disc_light.hpp>
 #include <rendering_engine/lighting/rect_light.hpp>
@@ -1672,6 +1673,17 @@ return director
     CHECK_FALSE(fixture.engine.input->is_action_down("jump"));
     CHECK_FALSE(fixture.engine.input->player_gamepad(0).has_value());
     fixture.engine.input->quit();
+}
+
+TEST_CASE("lua: each setting kept from scripts is one the engine registers")
+{
+    runtime::engine_settings settings;
+    core::settings_registry registry;
+    runtime::register_engine_settings(registry, settings);
+    for (const std::string_view key : runtime::scripting::script_hidden_settings())
+    {
+        CHECK_MESSAGE(registry.value(key).has_value(), std::string{key});
+    }
 }
 
 TEST_CASE("lua: what a script presses is let go of when an error stops it")
@@ -3568,6 +3580,67 @@ return probe
     CHECK(component->instance()->last_status() == runtime::ai::status::failure);
     runtime::tick_behavior_trees(*fixture.engine.scenes, 0.25f);
     CHECK(component->instance()->last_status() == runtime::ai::status::failure);
+}
+
+TEST_CASE("lua: what a Lua leaf presses goes with its tree, or as an error stops the leaf")
+{
+    engine_fixture fixture;
+    fixture.engine.input->init(*fixture.engine.events, core::input_settings{});
+    fixture.engine.input->bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    const auto tree_of = [&fixture](const char* file, const char* text)
+    {
+        const std::string path = core::os::generic_path_to_utf8(fixture.directory.write_file(file, text));
+        std::string error;
+        const std::optional<assets::behavior_tree> tree = assets::parse_behavior_tree(
+            R"({"format": "alphaengine.behavior_tree", "version": 1, "root": {"type": "task", "script": ")" + path +
+                R"("}})",
+            "test",
+            &error);
+        REQUIRE_MESSAGE(tree.has_value(), error);
+        return std::make_shared<const assets::behavior_tree>(*tree);
+    };
+    const auto holding = tree_of("hold.lua", R"(
+local hold = {}
+function hold:start(ctx)
+    input.simulate.press("key:space")
+    return "running"
+end
+function hold:update(dt, ctx)
+    return "running"
+end
+return hold
+)");
+    const auto idle =
+        tree_of("idle.lua", "local idle = {}\nfunction idle:update(dt, ctx) return 'running' end\nreturn idle\n");
+    const auto broken = tree_of("broken_press.lua", R"(
+local broken = {}
+function broken:start(ctx)
+    input.simulate.press("key:space")
+    error("stopped on purpose")
+end
+return broken
+)");
+    runtime::node& guard = fixture.scene().create_node(core::string_id{"guard"});
+    auto* component = guard.add_component(runtime::behavior_tree_component{holding});
+    REQUIRE(component != nullptr);
+    runtime::tick_behavior_trees(*fixture.engine.scenes, 0.25f);
+    fixture.engine.events->flush();
+    CHECK(fixture.engine.input->is_action_down("jump"));
+
+    // The tree is replaced, and the running leaf, and what it held, go with it.
+    component->set_tree(idle);
+    runtime::tick_behavior_trees(*fixture.engine.scenes, 0.25f);
+    fixture.engine.events->flush();
+    CHECK_FALSE(fixture.engine.input->is_action_down("jump"));
+
+    // A leaf an error stops lets go at once, while its tree stays.
+    component->set_tree(broken);
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    runtime::tick_behavior_trees(*fixture.engine.scenes, 0.25f);
+    fixture.engine.events->flush();
+    CHECK(component->instance()->last_status() == runtime::ai::status::failure);
+    CHECK_FALSE(fixture.engine.input->is_action_down("jump"));
+    fixture.engine.input->quit();
 }
 
 TEST_CASE("lua: a Lua leaf fails rather than throws, follows its script's reloads and lets go as the host quits")
