@@ -10,24 +10,27 @@
 // would, thinning toward its edges and its tip.
 //
 // The hair draws after the sky and the clouds. HAIR_PASS 3 writes the scene
-// depth where a ribbon covers at least half of a pixel, and HAIR_PASS 0 then
-// blends the hair over the scene colour by the share of each pixel it
+// depth where a ribbon covers at least half of a pixel, and HAIR_PASS 0
+// then blends the hair over the scene colour by the share of each pixel it
 // covers, tested against that depth without writing it, so a thin strand
 // keeps its coverage under temporal AA over the sky as over the scene, and
 // the strands behind a strand that covers its pixels stay hidden. The thin
-// strands blend in no order among themselves and write no depth, so what
-// draws after them (the transparent surfaces, the particles) draws over
-// them, and the motion vectors where they are are the background's. It is lit through the hair
-// shading model (include/hair_shading.hlsli) by the view's ambient and
-// directional lights and its clustered point and spot lights, each through
-// its shadow as the lit materials take it, the shadowing directional light
-// dimmed by the hair in front of the fragment through the deep opacity map
-// and by the other casters through the cascades, looked up where its light
-// enters the hair. HAIR_PASS 1 draws its depth alone, into a shadow cascade
-// or the opacity map's front depth, facing the light, keeping each pixel by
-// its coverage against a noise that turns each frame. HAIR_PASS 2 adds each
-// fragment's coverage into the opacity map's four layers that lie at or
-// beyond its depth from that front.
+// strands blend in no order among themselves and write no depth, so every
+// pass after them that reads the scene depth or the motion vectors takes
+// their pixels for the background's: the transparent surfaces and the
+// particles draw over them, and the depth of field, the motion blur, the
+// volumetric fog and frame generation treat them as what lies behind. It is
+// lit through the hair shading model (include/hair_shading.hlsli) by the
+// view's ambient and directional lights and its clustered point and spot
+// lights, each through its shadow as the lit materials take it, the
+// shadowing directional light dimmed by the hair in front of the fragment
+// through the deep opacity map and by the other casters through the
+// cascades, looked up where its light enters the hair. HAIR_PASS 1 draws
+// its depth alone, into a shadow cascade or the opacity map's front depth,
+// facing the light, keeping each pixel by its coverage against a noise that
+// turns each frame. HAIR_PASS 2 adds each fragment's coverage into the
+// opacity map's four layers that lie at or beyond its depth from that
+// front.
 
 #if !defined(HAIR_PASS)
 #define HAIR_PASS 0
