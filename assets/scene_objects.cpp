@@ -108,6 +108,102 @@ namespace assets
         return layout != document.end() && layout->is_string() && layout->get<std::string>() == "split";
     }
 
+    std::optional<core::guid> scene_object_id(std::string_view text)
+    {
+        // Stops at the top-level "guid", so a large object's nodes are not parsed.
+        struct guid_reader : json::json_sax_t
+        {
+            int depth{0};
+            bool at_guid{false};
+            std::optional<core::guid> found;
+
+            bool value()
+            {
+                at_guid = false;
+                return true;
+            }
+            bool null() override
+            {
+                return value();
+            }
+            bool boolean(bool /*unused*/) override
+            {
+                return value();
+            }
+            bool number_integer(json::number_integer_t /*unused*/) override
+            {
+                return value();
+            }
+            bool number_unsigned(json::number_unsigned_t /*unused*/) override
+            {
+                return value();
+            }
+            bool number_float(json::number_float_t /*unused*/, const json::string_t& /*unused*/) override
+            {
+                return value();
+            }
+            bool string(json::string_t& text) override
+            {
+                if (at_guid)
+                {
+                    found = core::guid::parse(text);
+                    return false;
+                }
+                return value();
+            }
+            bool binary(json::binary_t& /*unused*/) override
+            {
+                return value();
+            }
+            bool start_object(std::size_t /*unused*/) override
+            {
+                if (at_guid)
+                {
+                    return false;
+                }
+                ++depth;
+                return true;
+            }
+            bool key(json::string_t& name) override
+            {
+                at_guid = depth == 1 && name == "guid";
+                return true;
+            }
+            bool end_object() override
+            {
+                --depth;
+                return true;
+            }
+            bool start_array(std::size_t /*unused*/) override
+            {
+                if (at_guid)
+                {
+                    return false;
+                }
+                ++depth;
+                return true;
+            }
+            bool end_array() override
+            {
+                --depth;
+                return true;
+            }
+            bool parse_error(std::size_t /*unused*/,
+                             const std::string& /*unused*/,
+                             const nlohmann::detail::exception& /*unused*/) override
+            {
+                return false;
+            }
+        };
+        guid_reader reader;
+        json::sax_parse(text.begin(), text.end(), &reader);
+        if (!reader.found.has_value() || reader.found->is_nil())
+        {
+            return std::nullopt;
+        }
+        return reader.found;
+    }
+
     std::optional<std::string> join_scene_objects(std::string_view scene_text,
                                                   const std::vector<scene_object_source>& objects,
                                                   bool keep_object_keys,

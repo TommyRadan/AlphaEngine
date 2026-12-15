@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -18,6 +19,9 @@
 #include <nlohmann/json.hpp>
 
 #include <assets/scene_objects.hpp>
+#include <assets/world_layout.hpp>
+#include <assets/world_partition.hpp>
+#include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/quat.hpp>
@@ -28,6 +32,7 @@
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/placeholder_component.hpp>
 #include <runtime/engine_services.hpp>
+#include <runtime/lighting_bake.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
@@ -849,6 +854,301 @@ TEST_CASE("scene serializer: an unfit object file is left out of its scene with 
     CHECK_FALSE(assets::read_scene_source(path).has_value());
 }
 
+TEST_CASE("scene serializer: a split scene loaded in part keeps the files of the objects it holds back")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "levels" / "valley.scene.json";
+    std::vector<core::guid> ids;
+    {
+        scene_fixture original;
+        for (const char* name : {"farm", "mill", "well", "barn"})
+        {
+            original.scene.create_node(core::string_id{name});
+        }
+        REQUIRE(runtime::save_scene(original.scene, path, runtime::scene_layout::split));
+        for (runtime::node* top : original.scene.root.children())
+        {
+            ids.push_back(top->object_id());
+        }
+    }
+    const std::map<std::string, std::string> before = object_files(path);
+    REQUIRE(before.size() == 4);
+
+    // Loaded with the farm and the well, the scene holds back the mill and the barn.
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene_objects(loaded.scenes, path, {ids[0], ids[2]}, true);
+    REQUIRE(scene != nullptr);
+    CHECK(scene->node_count() == 2);
+    CHECK(scene->held_back_objects() == std::set<core::guid>{ids[1], ids[3]});
+
+    // The well moves and a new object is made; the save rewrites the well's file alone, adds the new one's and
+    // leaves the held-back objects' files as they were.
+    age_object_files(path);
+    runtime::node* well = nullptr;
+    for (runtime::node* top : scene->root.children())
+    {
+        if (top->object_id() == ids[2])
+        {
+            well = top;
+        }
+    }
+    REQUIRE(well != nullptr);
+    well->transform.set_position(core::math::vec3{4.0f, 0.0f, 0.0f});
+    runtime::node& pond = scene->create_node(core::string_id{"pond"});
+    REQUIRE(runtime::save_scene(*scene, path));
+    std::map<std::string, std::string> after = object_files(path);
+    CHECK(after.size() == 5);
+    CHECK(rewritten_object_files(path) == std::set<std::string>{object_file_of(*well), object_file_of(pond)});
+    for (const int held : {1, 3})
+    {
+        const std::string name = ids[held].to_string() + std::string{assets::scene_object_extension};
+        CHECK(after.at(name) == before.at(name));
+    }
+
+    // A partly loaded scene is not written whole: that would lose what it holds back.
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        CHECK_FALSE(runtime::save_scene(*scene, directory.path() / "whole.scene.json", runtime::scene_layout::whole));
+    }
+
+    // The held-back objects load in, and the whole scene saves with no file rewritten.
+    CHECK(runtime::load_held_back_objects(*scene, {ids[1], ids[3]}) == 2);
+    CHECK(scene->held_back_objects().empty());
+    CHECK(scene->node_count() == 5);
+    age_object_files(path);
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK(rewritten_object_files(path).empty());
+    CHECK(object_files(path) == after);
+}
+
+TEST_CASE("scene serializer: objects held back from a loaded split scene keep their files through a save")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "town.scene.json";
+    {
+        scene_fixture original;
+        original.scene.create_node(core::string_id{"inn"});
+        original.scene.create_node(core::string_id{"forge"});
+        REQUIRE(runtime::save_scene(original.scene, path, runtime::scene_layout::split));
+    }
+    const std::map<std::string, std::string> before = object_files(path);
+
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(scene != nullptr);
+    runtime::node* forge = scene->root.children().back();
+    const core::guid forge_id = forge->object_id();
+    CHECK(runtime::hold_back_objects(*scene, {forge_id}) == 1);
+    CHECK(scene->held_back_objects() == std::set<core::guid>{forge_id});
+    // Saved before the forge's node is gone, and after: its file stays either way.
+    REQUIRE(runtime::save_scene(*scene, path));
+    scene->apply_deferred();
+    CHECK(scene->node_count() == 1);
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK(object_files(path) == before);
+
+    // Removing an object that is loaded still deletes its file.
+    runtime::node* inn = scene->root.children().front();
+    const std::string inn_file = object_file_of(*inn);
+    scene->destroy_node(*inn);
+    scene->apply_deferred();
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK_FALSE(object_files(path).contains(inn_file));
+    CHECK(object_files(path).size() == 1);
+
+    // A whole scene holds nothing back, not even an object it has.
+    const std::filesystem::path whole_path = directory.path() / "village.scene.json";
+    {
+        scene_fixture original;
+        original.scene.create_node(core::string_id{"cart"});
+        REQUIRE(runtime::save_scene(original.scene, whole_path, runtime::scene_layout::whole));
+    }
+    runtime::scene* whole = runtime::load_scene(loaded.scenes, whole_path, true);
+    REQUIRE(whole != nullptr);
+    REQUIRE(whole->root.children().size() == 1u);
+    // The whole form names no objects, so the cart is given a GUID here, as a hold-back of a split scene would find.
+    const core::guid cart_id = *core::guid::parse("00112233445566778899aabbccddeeff");
+    whole->root.children().front()->set_object_id(cart_id);
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    CHECK(runtime::hold_back_objects(*whole, {cart_id}) == 0);
+    CHECK(whole->held_back_objects().empty());
+    CHECK(whole->node_count() == 1);
+}
+
+TEST_CASE("scene serializer: a partly loaded scene saved elsewhere carries the files of the objects it holds back")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "harbour.scene.json";
+    std::vector<core::guid> ids;
+    {
+        scene_fixture original;
+        for (const char* name : {"pier", "crane", "boat"})
+        {
+            original.scene.create_node(core::string_id{name});
+        }
+        REQUIRE(runtime::save_scene(original.scene, path, runtime::scene_layout::split));
+        for (runtime::node* top : original.scene.root.children())
+        {
+            ids.push_back(top->object_id());
+        }
+    }
+    const std::map<std::string, std::string> before = object_files(path);
+
+    // Loaded with the pier alone and saved as another file, as a save as does: the crane's and the boat's files go
+    // there too, and the copy loads whole.
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene_objects(loaded.scenes, path, {ids[0]}, true);
+    REQUIRE(scene != nullptr);
+    const std::filesystem::path copy = directory.path() / "copy" / "harbour.scene.json";
+    REQUIRE(runtime::save_scene(*scene, copy));
+    CHECK(object_files(copy) == before);
+    scene->set_source_path(copy);
+    CHECK(runtime::load_held_back_objects(*scene, {ids[1], ids[2]}) == 2);
+    CHECK(scene->node_count() == 3);
+
+    // A held-back object whose file is gone from the source is not carried, and the save is refused.
+    runtime::scene* again = runtime::load_scene_objects(loaded.scenes, path, {ids[0]}, true);
+    REQUIRE(again != nullptr);
+    std::filesystem::remove(assets::scene_objects_directory(path) /
+                            (ids[2].to_string() + std::string{assets::scene_object_extension}));
+    const std::filesystem::path elsewhere = directory.path() / "elsewhere.scene.json";
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        CHECK_FALSE(runtime::save_scene(*again, elsewhere));
+    }
+    CHECK_FALSE(std::filesystem::exists(elsewhere));
+}
+
+TEST_CASE("scene serializer: a held-back object is the GUID its file gives, whatever the file is named")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "market.scene.json";
+    std::vector<core::guid> ids;
+    {
+        scene_fixture original;
+        for (const char* name : {"stall", "fountain", "statue"})
+        {
+            original.scene.create_node(core::string_id{name});
+        }
+        REQUIRE(runtime::save_scene(original.scene, path, runtime::scene_layout::split));
+        for (runtime::node* top : original.scene.root.children())
+        {
+            ids.push_back(top->object_id());
+        }
+    }
+    // The fountain's file is named by no GUID, and the statue's by another object's GUID.
+    const std::filesystem::path objects = assets::scene_objects_directory(path);
+    const auto file_of = [](const core::guid& id)
+    { return id.to_string() + std::string{assets::scene_object_extension}; };
+    const std::string misnamed = "fountain" + std::string{assets::scene_object_extension};
+    const std::string other = file_of(*core::guid::parse("0123456789abcdef0123456789abcdef"));
+    std::filesystem::rename(objects / file_of(ids[1]), objects / misnamed);
+    std::filesystem::rename(objects / file_of(ids[2]), objects / other);
+
+    scenes_fixture loaded;
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    runtime::scene* scene = runtime::load_scene_objects(loaded.scenes, path, {ids[0]}, true);
+    REQUIRE(scene != nullptr);
+    CHECK(scene->node_count() == 1);
+    CHECK(scene->held_back_objects() == std::set<core::guid>{ids[1], ids[2]});
+
+    // A save keeps both files as they are named.
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK(object_files(path).contains(misnamed));
+    CHECK(object_files(path).contains(other));
+
+    // Both load in once, each placed among the objects, and a second load makes no copy.
+    CHECK(runtime::load_held_back_objects(*scene, {ids[1], ids[2]}) == 2);
+    CHECK(scene->held_back_objects().empty());
+    CHECK(scene->node_count() == 3);
+    CHECK(runtime::load_held_back_objects(*scene, {ids[1], ids[2]}) == 0);
+    scene->apply_deferred();
+    REQUIRE(scene->root.children().size() == 3u);
+    for (std::size_t index = 0; index < 3; ++index)
+    {
+        CHECK(scene->root.children()[index]->object_id() == ids[index]);
+    }
+
+    // Saved whole, the files take their objects' names, as a whole load and save gives them.
+    REQUIRE(runtime::save_scene(*scene, path));
+    const std::map<std::string, std::string> after = object_files(path);
+    CHECK(after.size() == 3u);
+    for (const core::guid& id : ids)
+    {
+        CHECK(after.contains(file_of(id)));
+    }
+}
+
+TEST_CASE("scene serializer: a held-back object loads in after the last object a join puts before it")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "garden.scene.json";
+    std::vector<core::guid> ids;
+    {
+        scene_fixture original;
+        for (const char* name : {"gate", "bench", "hedge"})
+        {
+            original.scene.create_node(core::string_id{name});
+        }
+        REQUIRE(runtime::save_scene(original.scene, path, runtime::scene_layout::split));
+        for (runtime::node* top : original.scene.root.children())
+        {
+            ids.push_back(top->object_id());
+        }
+    }
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene_objects(loaded.scenes, path, {ids[0], ids[2]}, true);
+    REQUIRE(scene != nullptr);
+    // A new object, with no order yet, stands first.
+    runtime::node& path_node = scene->create_node(core::string_id{"path"});
+    scene->root.insert(path_node, 0);
+    REQUIRE_FALSE(std::isfinite(path_node.object_order()));
+
+    // The bench goes between the gate and the hedge, the new object staying first.
+    CHECK(runtime::load_held_back_objects(*scene, {ids[1]}) == 1);
+    const std::vector<runtime::node*>& children = scene->root.children();
+    REQUIRE(children.size() == 4u);
+    CHECK(children[0] == &path_node);
+    CHECK(children[1]->object_id() == ids[0]);
+    CHECK(children[2]->object_id() == ids[1]);
+    CHECK(children[3]->object_id() == ids[2]);
+
+    // The bench's file is not rewritten by the next save.
+    age_object_files(path);
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK_FALSE(
+        rewritten_object_files(path).contains(ids[1].to_string() + std::string{assets::scene_object_extension}));
+}
+
+TEST_CASE("scene serializer: a scene that holds objects back is not baked")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "cave.scene.json";
+    std::vector<core::guid> ids;
+    {
+        scene_fixture original;
+        original.scene.create_node(core::string_id{"rock"});
+        original.scene.create_node(core::string_id{"pool"});
+        REQUIRE(runtime::save_scene(original.scene, path, runtime::scene_layout::split));
+        for (runtime::node* top : original.scene.root.children())
+        {
+            ids.push_back(top->object_id());
+        }
+    }
+    const std::map<std::string, std::string> before = object_files(path);
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene_objects(loaded.scenes, path, {ids[0]}, true);
+    REQUIRE(scene != nullptr);
+    std::string error;
+    CHECK_FALSE(runtime::write_baked_lightmaps(*scene, path, error, false, {}));
+    CHECK(error.find("holds 1 objects") != std::string::npos);
+    std::optional<runtime::lighting_bake_result> baked =
+        runtime::bake_lighting(*scene, runtime::lighting_bake_options{}, error);
+    CHECK_FALSE(baked.has_value());
+    CHECK(error.find("holds 1 objects") != std::string::npos);
+    CHECK(object_files(path) == before);
+}
+
 TEST_CASE("scene serializer: two branches that add and edit different objects of a split scene merge cleanly")
 {
 #ifdef _WIN32
@@ -918,4 +1218,49 @@ TEST_CASE("scene serializer: two branches that add and edit different objects of
     // Saving the merged scene changes nothing: the two added objects' tied orders stand, broken by GUID.
     REQUIRE(runtime::save_scene(*merged, path));
     CHECK(git("diff --quiet") == 0);
+}
+
+TEST_CASE("scene serializer: an object of a world loaded in part, moved and saved, is partitioned into its new cell")
+{
+    tests::temporary_directory directory;
+    const auto object_text = [](const std::string& id, int order, const std::string& name, double x)
+    {
+        return R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" + id + R"(", "order": )" +
+               std::to_string(order) + R"(, "nodes": [{"id": 1, "name": ")" + name +
+               R"(", "parent": null, "active": true, "transform": {"position": [)" + std::to_string(x) +
+               R"(, 5, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}, "components": [{"type": "world_object", "fields": {"grid": "props"}}]}]})";
+    };
+    const std::string crate = "abcdef00000000000000000000000001";
+    const std::string barrel = "abcdef00000000000000000000000002";
+    directory.write_file("world/objects.scene.json",
+                         R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    directory.write_file("world/objects.objects/" + crate + ".object.json", object_text(crate, 1, "crate", 5.0));
+    directory.write_file("world/objects.objects/" + barrel + ".object.json", object_text(barrel, 2, "barrel", 15.0));
+    assets::world_layout layout;
+    layout.objects = "world/objects.scene.json";
+    layout.grids = {{.name = "props", .cell_size = 10.0f, .loading_range = 30.0f}};
+    directory.write_file("world/main.world.json", assets::to_json(layout));
+    std::string error;
+    REQUIRE_MESSAGE(assets::partition_world_file(directory.path(), "world/main.world.json", {}, &error), error);
+    std::optional<assets::world_object_cells> cells =
+        assets::read_world_object_cells(directory.path(), "world/main.world.json", &error);
+    REQUIRE_MESSAGE(cells.has_value(), error);
+    const core::guid crate_id = *core::guid::parse(crate);
+    const core::guid barrel_id = *core::guid::parse(barrel);
+    CHECK(cells->cells.at("props_0_0") == std::set<core::guid>{crate_id});
+
+    // The editor loads the crate's cell alone and moves the crate over the border into the barrel's.
+    scenes_fixture loaded;
+    runtime::scene* scene =
+        runtime::load_scene_objects(loaded.scenes, directory.path() / "world/objects.scene.json", {crate_id}, true);
+    REQUIRE(scene != nullptr);
+    REQUIRE(scene->node_count() == 1);
+    scene->root.children().front()->transform.set_position(core::math::vec3{12.0f, 5.0f, 0.0f});
+    REQUIRE(runtime::save_scene(*scene, scene->source_path()));
+    REQUIRE_MESSAGE(assets::partition_world_file(directory.path(), "world/main.world.json", {}, &error), error);
+
+    cells = assets::read_world_object_cells(directory.path(), "world/main.world.json", &error);
+    REQUIRE_MESSAGE(cells.has_value(), error);
+    CHECK_FALSE(cells->cells.contains("props_0_0"));
+    CHECK(cells->cells.at("props_1_0") == std::set<core::guid>{crate_id, barrel_id});
 }
