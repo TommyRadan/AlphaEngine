@@ -159,9 +159,9 @@ namespace rendering_engine
 
         /**
          * @brief What the native WebGPU backend's device asks of its adapter; read once, at device creation. `desktop`
-         *        holds a desktop run to the tier a page asks for on a desktop browser, falling to `core` on an
-         *        adapter without it, and `core` to the tier any browser's WebGPU guarantees, a phone's; a page asks
-         *        for its device itself (`cmake/web/webgpu.js`).
+         *        holds a desktop run to the tier a page asks for, each limit clamped to the adapter's, and `core` to
+         *        the tier any browser's WebGPU guarantees, with no optional feature; a page asks for its device
+         *        itself (`cmake/web/webgpu.js`).
          */
         webgpu_limits webgpu_device_limits{webgpu_limits::adapter};
 
