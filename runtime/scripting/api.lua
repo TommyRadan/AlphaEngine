@@ -1373,6 +1373,30 @@ function ui.click(x, y) end
 --- The widget that has the focus, or nil.
 ---@return widget?
 function ui.focused() end
+--- Makes the camera's ray into the world, which world panels take the pointer by, follow the pointer ("pointer", the
+--- default), the screen's centre ("crosshair") or nothing ("off").
+---@param mode string
+function ui.set_world_pointer(mode) end
+--- What the camera's ray into the world follows: "pointer", "crosshair" or "off".
+---@return string
+function ui.world_pointer() end
+--- Moves the pointer along a ray in the world onto the nearest world panel it meets (a gaze's, a hand's).
+---@param origin vec3
+---@param direction vec3
+function ui.move_ray(origin, direction) end
+--- Presses the pointer along a ray in the world.
+---@param origin vec3
+---@param direction vec3
+function ui.press_ray(origin, direction) end
+--- Lets go of the pointer along a ray in the world.
+---@param origin vec3
+---@param direction vec3
+function ui.release_ray(origin, direction) end
+--- Presses and lets go of the pointer along a ray in the world; the world panel it met, or nil.
+---@param origin vec3
+---@param direction vec3
+---@return ui_panel?
+function ui.click_ray(origin, direction) end
 --- Pushes the UI document at path as a screen over the game's UI: modal by default (only it, and the screens over it,
 --- take input; the focus under it is put away until it is popped; the game's actions are held but the UI's
 --- navigation), or an overlay with modal = false.
@@ -1432,12 +1456,17 @@ function ui_input:capture_pointer() end
 ---@field background vec4 the colour the texture is cleared to, linear (the quad is opaque)
 ---@field font string the font of a label the document gives none; "" for the engine's
 ---@field world_size vec2 the quad's width and height in metres (read-only)
+---@field active boolean whether the focus and the navigation move among its widgets (read-only)
 local ui_panel = {}
 --- The document the panel shows, its widgets by name; nil before it is built.
 ---@return ui_document?
 function ui_panel:ui() end
 --- Builds the panel again from its settings as they are now.
 function ui_panel:rebuild() end
+--- Gives the focus and the navigation (a gamepad's) to the panel's widgets, its first focused.
+function ui_panel:activate() end
+--- Gives the focus and the navigation back to the screen's widgets.
+function ui_panel:deactivate() end
 
 --- The widgets node:load_ui built, by name.
 ---@class ui_document

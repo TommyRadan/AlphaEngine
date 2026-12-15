@@ -1420,6 +1420,48 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                                                }
                                                                return ui_ref{instance};
                                                            });
+    // panel:activate() / panel:deactivate(): the focus and the navigation move in the panel, or back on the screen;
+    // panel.active: whether they do.
+    const auto panel_pointer = [](const ui_panel_ref& self) -> std::pair<runtime::ui_pointer*, runtime::scene_manager*>
+    {
+        const engine_services& services = ui_services(self.owner.resolve());
+        if (services.ui_pointer == nullptr || services.scenes == nullptr)
+        {
+            raise("a ui_panel's activation needs a running engine");
+        }
+        return {services.ui_pointer, services.scenes};
+    };
+    panel_type["activate"] =
+        runtime::scripting::function_member(panel_type.lua_state(),
+                                            [panel_pointer](const ui_panel_ref& self)
+                                            {
+                                                const runtime::node* root = self.resolve().widgets_root();
+                                                if (root == nullptr)
+                                                {
+                                                    raise("a ui_panel without widgets cannot be activated");
+                                                }
+                                                auto [pointer, scenes] = panel_pointer(self);
+                                                pointer->activate_panel(*scenes, root->handle());
+                                            });
+    panel_type["deactivate"] =
+        runtime::scripting::function_member(panel_type.lua_state(),
+                                            [panel_pointer](const ui_panel_ref& self)
+                                            {
+                                                const runtime::node* root = self.resolve().widgets_root();
+                                                auto [pointer, scenes] = panel_pointer(self);
+                                                if (root != nullptr && pointer->active_panel().get() == root)
+                                                {
+                                                    pointer->activate_panel(*scenes, runtime::node_handle{});
+                                                }
+                                            });
+    panel_type["active"] = sol::readonly_property(
+        [](const ui_panel_ref& self)
+        {
+            const runtime::node* root = self.resolve().widgets_root();
+            const engine_services& services = ui_services(self.owner.resolve());
+            return root != nullptr && services.ui_pointer != nullptr &&
+                   services.ui_pointer->active_panel().get() == root;
+        });
     // panel:rebuild(): builds the panel again from its settings as they are now.
     panel_type["rebuild"] = runtime::scripting::function_member(
         panel_type.lua_state(), [](const ui_panel_ref& self) { self.resolve().rebuild(self.owner.resolve()); });
@@ -1631,6 +1673,77 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                                               static_cast<float>(pixels.height)};
                               pointer.press(*owner->services->scenes, core::math::vec2{x, y}, drawable);
                               pointer.release(*owner->services->scenes, core::math::vec2{x, y}, drawable);
+                          });
+    // The pointer in the world: what the camera's ray follows, and a ray's pointer, a gaze's or a hand's.
+    ui_table.set_function("set_world_pointer",
+                          [pointer_of](const std::string& mode)
+                          {
+                              runtime::ui_pointer& pointer = pointer_of();
+                              if (mode == "pointer")
+                              {
+                                  pointer.set_world_pointer(runtime::ui_world_pointer_mode::pointer);
+                              }
+                              else if (mode == "crosshair")
+                              {
+                                  pointer.set_world_pointer(runtime::ui_world_pointer_mode::crosshair);
+                              }
+                              else if (mode == "off")
+                              {
+                                  pointer.set_world_pointer(runtime::ui_world_pointer_mode::off);
+                              }
+                              else
+                              {
+                                  raise("ui.set_world_pointer takes \"pointer\", \"crosshair\" or \"off\"");
+                              }
+                          });
+    ui_table.set_function("world_pointer",
+                          [pointer_of]() -> std::string
+                          {
+                              switch (pointer_of().world_pointer())
+                              {
+                              case runtime::ui_world_pointer_mode::crosshair:
+                                  return "crosshair";
+                              case runtime::ui_world_pointer_mode::off:
+                                  return "off";
+                              case runtime::ui_world_pointer_mode::pointer:
+                                  break;
+                              }
+                              return "pointer";
+                          });
+    const auto ray_of = [](const math::dvec3& origin, const math::vec3& direction)
+    {
+        const float length = std::sqrt(math::dot(direction, direction));
+        if (!(length > 0.0f))
+        {
+            raise("a ray's direction is not zero");
+        }
+        return math::dray{origin, direction / length};
+    };
+    ui_table.set_function("move_ray",
+                          [owner, pointer_of, ray_of](const math::dvec3& origin, const math::vec3& direction)
+                          { pointer_of().move_ray(*owner->services->scenes, ray_of(origin, direction)); });
+    ui_table.set_function("press_ray",
+                          [owner, pointer_of, ray_of](const math::dvec3& origin, const math::vec3& direction)
+                          { pointer_of().press_ray(*owner->services->scenes, ray_of(origin, direction)); });
+    ui_table.set_function("release_ray",
+                          [owner, pointer_of, ray_of](const math::dvec3& origin, const math::vec3& direction)
+                          { pointer_of().release_ray(*owner->services->scenes, ray_of(origin, direction)); });
+    // ui.click_ray(origin, direction): presses and releases along the ray; the world panel it met, or nil.
+    ui_table.set_function("click_ray",
+                          [owner, pointer_of, ray_of](const math::dvec3& origin,
+                                                      const math::vec3& direction) -> sol::optional<ui_panel_ref>
+                          {
+                              runtime::ui_pointer& pointer = pointer_of();
+                              const math::dray ray = ray_of(origin, direction);
+                              pointer.press_ray(*owner->services->scenes, ray);
+                              const runtime::node_handle panel = pointer.pointer_panel();
+                              pointer.release_ray(*owner->services->scenes, ray);
+                              runtime::node* root = panel.get();
+                              if (root == nullptr || root->parent() == nullptr)
+                              {
+                                  return sol::nullopt;
+                              }
+                              return ui_panel_ref{runtime::scripting::make_node_ref(*root->parent())};
                           });
     ui_table.set_function(
         "push_screen",
