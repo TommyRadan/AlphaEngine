@@ -122,7 +122,7 @@ python3 scripts/compare_capture.py dir ../before ../after
 
 For issue work, check the parent, roadmap decisions and existing PRs.
 Keep one PR per issue or sub-issue, using `Refs #N` for intermediate PRs and `Closes #N` for the final one.
-Use a fresh `type/short-kebab-description` branch from `origin/master` for new work.
+Use a fresh `type/short-kebab-description` branch from `origin/main` for new work.
 
 Use Conventional Commit subjects with a lowercase imperative, such as `docs: clarify the game build`.
 Wrap explanatory bodies at 72 columns and omit attribution trailers.

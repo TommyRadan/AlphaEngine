@@ -15,7 +15,7 @@
 # an AlphaSamples checkout against this tree, as CI's samples jobs do.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
-# that differ from the merge base with origin/master (committed, staged,
+# that differ from the merge base with origin/main (committed, staged,
 # unstaged and untracked); --all checks every file, as CI does. clang-tidy
 # checks a changed header through the translation units in its directory.
 #
@@ -47,7 +47,7 @@
 #
 # Usage: scripts/check.sh [options]
 #   --all            check every file, not only the changed ones
-#   --base <ref>     compare against <ref> instead of origin/master
+#   --base <ref>     compare against <ref> instead of origin/main
 #   --fix            reformat with clang-format instead of failing on a diff
 #   --preset <name>  configure / build preset from CMakePresets.json (default: debug)
 #   --samples <dir>  also build and smoke-run the AlphaSamples checkout <dir> against this tree
@@ -84,7 +84,7 @@ repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
 all=0
-base=origin/master
+base=origin/main
 fix=0
 preset=debug
 frames=300
