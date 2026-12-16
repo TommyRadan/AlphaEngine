@@ -23,7 +23,7 @@ If the behaviour already meets the criteria, explain the evidence.
 ## Implement and verify
 
 1. For a substantial change, map acceptance criteria to tests and independently buildable commits.
-2. For new work, branch from current `origin/master`.
+2. For new work, branch from current `origin/main`.
    Check the branch name is unused locally and remotely.
    Respect a branch specified by the user.
 3. Implement the smallest complete change, including tests for device-independent logic.
@@ -35,7 +35,7 @@ If the behaviour already meets the criteria, explain the evidence.
 
 ## Submit and follow up
 
-Open a draft PR against `master` using the [template](../../../.github/pull_request_template.md).
+Open a draft PR against `main` using the [template](../../../.github/pull_request_template.md).
 Connect the issue, give the verification results and show how the acceptance criteria were met.
 Follow CI and fix failures in focused commits.
 Mark the PR ready once the checks pass and the acceptance criteria are demonstrated.
