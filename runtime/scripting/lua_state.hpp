@@ -416,6 +416,9 @@ namespace runtime
         /** @brief Registers the @c wind table over @p host's wind (runtime/wind.hpp). */
         void bind_wind(script_host::state& host);
 
+        /** @brief Registers the @c time_of_day table over the time of day of @p host's scenes. */
+        void bind_time_of_day(script_host::state& host);
+
         /**
          * @brief Registers the @c scenes and @c prefab tables over @p host's
          *        scene manager, and adds @c name and @c enabled to the scene

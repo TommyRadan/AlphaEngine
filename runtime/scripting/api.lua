@@ -3139,6 +3139,57 @@ function input.simulate.disconnect_gamepad(id) end
 ---@type time
 time = {}
 
+--- The date, time and place of the loaded scenes' time_of_day component, in UTC and degrees. While they have none, the
+--- readers give nil and the setters return false; a value out of range is an error. A change turns the sun's and the
+--- moon's lights in the same frame.
+time_of_day = {}
+
+---@class sky_position
+---@field direction vec3 the unit vector to it: +X east, +Y north, +Z up
+---@field altitude number degrees above the horizon, negative below
+---@field azimuth number degrees clockwise from north: east is 90
+
+---@class moon_position : sky_position
+---@field distance number kilometres from the Earth's centre
+---@field phase number of the lunar month: 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter
+---@field illuminated_fraction number of the disc, 0 to 1
+
+--- The date, "2024-06-21".
+---@return string?
+function time_of_day.date() end
+--- Sets the date and keeps the hours.
+---@param date string "2024-06-21"
+---@return boolean set
+function time_of_day.set_date(date) end
+--- The hours since midnight, from 0 to below 24.
+---@return number?
+function time_of_day.hours() end
+--- Sets the hours since midnight and keeps the date; 24 is the next midnight.
+---@param hours number 0 to 24
+---@return boolean set
+function time_of_day.set_hours(hours) end
+--- The seconds that pass per second of game time.
+---@return number?
+function time_of_day.scale() end
+--- Sets how fast the time passes: 0 holds it, 1 is real time, 1440 a day a minute.
+---@param scale number 0 or more
+---@return boolean set
+function time_of_day.set_scale(scale) end
+--- The place the sky is seen from.
+---@return number? latitude north positive
+---@return number? longitude east positive
+function time_of_day.place() end
+---@param latitude number -90 to 90
+---@param longitude number -180 to 180
+---@return boolean set
+function time_of_day.set_place(latitude, longitude) end
+--- Where the sun stands.
+---@return sky_position?
+function time_of_day.sun() end
+--- Where the moon stands, and its phase.
+---@return moon_position?
+function time_of_day.moon() end
+
 ---@class fog_settings
 ---@field mode? "linear"|"exponential"|"none" "linear" by default
 ---@field color? vec3 linear

@@ -3,7 +3,7 @@
 
 /**
  * @file component_types_world.cpp
- * @brief Registers the save game, world streaming and wind components.
+ * @brief Registers the save game, world streaming, wind and time of day components.
  *
  * - @c "save": marks its node as part of save games, with its save key and
  *   whether the pose and the active flag are saved
@@ -12,6 +12,11 @@
  *   its cells within, the radius it activates them within (negative:
  *   every cell it loads) and its priority at a grid's cell limit
  *   (runtime/components/streaming_source_component.hpp).
+ * - @c "time_of_day": the date (@c "2024-06-21") and the hours since
+ *   midnight, both UTC, the latitude and longitude in degrees, how fast the
+ *   time passes, the names of the sun's and the moon's nodes and their
+ *   intensities; kept in save games
+ *   (runtime/components/time_of_day_component.hpp).
  * - @c "world_object": the grid an object of a world edited as one streams
  *   on, or that it is always loaded, and the data layers it belongs to
  *   (runtime/components/world_object_component.hpp).
@@ -28,8 +33,13 @@
 
 #include <runtime/components/component_types_areas.hpp>
 
+#include <optional>
+#include <string>
+
+#include <core/ephemeris.hpp>
 #include <runtime/components/save_component.hpp>
 #include <runtime/components/streaming_source_component.hpp>
+#include <runtime/components/time_of_day_component.hpp>
 #include <runtime/components/wind_component.hpp>
 #include <runtime/components/wind_zone_component.hpp>
 #include <runtime/components/world_object_component.hpp>
@@ -79,6 +89,36 @@ namespace
             .field("scale", &zone::scale)
             .field("turn", &zone::turn);
     }
+
+    void register_time_of_day(runtime::type_registry& registry)
+    {
+        using component = runtime::time_of_day_component;
+        // The date goes before the hours, which may carry it to the next day.
+        registry.register_component<component>("time_of_day")
+            .field(
+                "date",
+                [](const component& c) { return core::to_string(c.date()); },
+                [](component& c, const std::string& text)
+                {
+                    const std::optional<core::calendar_date> date = core::parse_date(text);
+                    return date.has_value() && c.set_date(*date);
+                })
+            .field("hours", &component::hours, &component::set_hours)
+            .field(
+                "latitude",
+                [](const component& c) { return c.place().latitude; },
+                [](component& c, double latitude) { return c.set_place({latitude, c.place().longitude}); })
+            .field(
+                "longitude",
+                [](const component& c) { return c.place().longitude; },
+                [](component& c, double longitude) { return c.set_place({c.place().latitude, longitude}); })
+            .field("time_scale", &component::time_scale, &component::set_time_scale)
+            .field("sun", &component::sun)
+            .field("moon", &component::moon)
+            .field("sun_intensity", &component::sun_intensity)
+            .field("moon_intensity", &component::moon_intensity)
+            .saved();
+    }
 } // namespace
 
 void runtime::register_world_component_types(type_registry& registry)
@@ -100,4 +140,5 @@ void runtime::register_world_component_types(type_registry& registry)
 
     register_wind(registry);
     register_wind_zone(registry);
+    register_time_of_day(registry);
 }

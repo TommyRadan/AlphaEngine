@@ -81,6 +81,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/audio/wav.hpp
     core/dense_pool.hpp
     core/deprecated.hpp
+    core/ephemeris.hpp
     core/event.hpp
     core/event_engine.hpp
     core/guid.hpp
@@ -323,6 +324,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/state_tree_component.hpp
     runtime/components/soft_body_component.hpp
     runtime/components/spawn_point_component.hpp
+    runtime/components/time_of_day_component.hpp
     runtime/components/ui_document_component.hpp
     runtime/components/ui_element_component.hpp
     runtime/components/vehicle_component.hpp

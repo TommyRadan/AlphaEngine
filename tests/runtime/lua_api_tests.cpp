@@ -60,6 +60,7 @@
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/smart_object_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
+#include <runtime/components/time_of_day_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/content_chunks.hpp>
 #include <runtime/crowd/crowd_world.hpp>
@@ -2199,7 +2200,8 @@ local checker = { properties = { problems = "" } }
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
                        "assets", "materials", "log", "localization", "content", "world", "perception", "gameplay", "net",
                        "ai", "smart_objects", "ui", "music", "crowd",
-                       "dialogue", "window", "wind", "settings", "input.simulate", "accessibility" }
+                       "dialogue", "window", "wind", "settings", "input.simulate", "accessibility",
+                       "time_of_day" }
 
 function checker:on_start()
     local problems = {}
@@ -2211,7 +2213,7 @@ function checker:on_start()
                       gameplay = gameplay,
                       net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music, crowd = crowd,
                       dialogue = dialogue, window = window, wind = wind, settings = settings,
-                      accessibility = accessibility }
+                      accessibility = accessibility, time_of_day = time_of_day }
     -- A dotted owner names a table inside a global one.
     local function resolve(owner)
         local table = nil
@@ -2343,6 +2345,89 @@ return vane
     CHECK(flag(*vane, "later"));
     CHECK(flag(*vane, "no_direction"));
     CHECK(flag(*vane, "wrong_kind"));
+}
+
+TEST_CASE("lua: a script reads and sets the time of day, and asks where the sun and the moon stand")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* keeper = fixture.attach("keeper", "keeper.lua", R"(
+local keeper = { properties = { phase = "none", date = "", hours = 0, scale = -1, latitude = 0, longitude = 0,
+                                sun_altitude = 0, sun_azimuth = 0, sun_direction = vec3(), moon_altitude = 0,
+                                moon_phase = 0, moon_lit = 0, moon_distance = 0, problems = "" } }
+local function problem_of(fn, ...)
+    local ok, problem = pcall(fn, ...)
+    return ok and "none" or tostring(problem)
+end
+function keeper:on_update(dt)
+    if self.phase == "none" then
+        -- No scene has a time of day yet.
+        assert(time_of_day.date() == nil and time_of_day.hours() == nil and time_of_day.scale() == nil)
+        local latitude, longitude = time_of_day.place()
+        assert(latitude == nil and longitude == nil)
+        assert(time_of_day.sun() == nil and time_of_day.moon() == nil)
+        assert(not time_of_day.set_hours(3) and not time_of_day.set_date("2024-06-21"))
+        assert(not time_of_day.set_scale(1) and not time_of_day.set_place(0, 0))
+        self.node:add_component("time_of_day", {})
+        self.phase = "added"
+    elseif self.phase == "added" then
+        assert(time_of_day.set_date("2024-06-21"))
+        assert(time_of_day.set_hours(17.95))
+        assert(time_of_day.set_scale(1440))
+        assert(time_of_day.set_place(27.9881, 86.925))
+        self.problems = problem_of(time_of_day.set_date, "2024-02-30") .. "|"
+            .. problem_of(time_of_day.set_hours, 25) .. "|"
+            .. problem_of(time_of_day.set_scale, -1) .. "|"
+            .. problem_of(time_of_day.set_place, 91, 0)
+        self.date = time_of_day.date()
+        self.hours = time_of_day.hours()
+        self.scale = time_of_day.scale()
+        self.latitude, self.longitude = time_of_day.place()
+        local sun, moon = time_of_day.sun(), time_of_day.moon()
+        self.sun_altitude, self.sun_azimuth, self.sun_direction = sun.altitude, sun.azimuth, sun.direction
+        self.moon_altitude, self.moon_phase, self.moon_lit = moon.altitude, moon.phase, moon.illuminated_fraction
+        self.moon_distance = moon.distance
+        assert(moon.direction.z > 0 and moon.azimuth > 170 and moon.azimuth < 190)
+        self.phase = "read"
+    end
+end
+return keeper
+)");
+    REQUIRE(keeper != nullptr);
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        fixture.frame();
+    }
+    CHECK_FALSE(keeper->has_failed());
+    REQUIRE(text(*keeper, "phase") == "read");
+    CHECK(text(*keeper, "date") == "2024-06-21");
+    CHECK(number(*keeper, "hours") == doctest::Approx(17.95));
+    CHECK(number(*keeper, "scale") == 1440.0f);
+    CHECK(number(*keeper, "latitude") == doctest::Approx(27.9881));
+    CHECK(number(*keeper, "longitude") == doctest::Approx(86.925));
+
+    const runtime::time_of_day_component* component = runtime::find_time_of_day(*fixture.engine.scenes);
+    REQUIRE(component != nullptr);
+    CHECK(component->date() == core::calendar_date{2024, 6, 21});
+    CHECK(component->time_scale() == 1440.0);
+    const core::sky_position sun = component->sun_position();
+    CHECK(number(*keeper, "sun_altitude") == doctest::Approx(sun.altitude));
+    CHECK(number(*keeper, "sun_azimuth") == doctest::Approx(sun.azimuth));
+    const std::optional<runtime::field_value> direction = keeper->property("sun_direction");
+    REQUIRE(direction.has_value());
+    REQUIRE(std::holds_alternative<core::math::vec3>(*direction));
+    CHECK(core::math::length(std::get<core::math::vec3>(*direction) - sun.direction) < 1e-6f);
+    const core::moon_position moon = component->moon_position();
+    CHECK(number(*keeper, "moon_altitude") == doctest::Approx(moon.sky.altitude));
+    CHECK(number(*keeper, "moon_phase") == doctest::Approx(moon.phase));
+    CHECK(number(*keeper, "moon_lit") == doctest::Approx(moon.illuminated_fraction));
+    CHECK(number(*keeper, "moon_distance") == doctest::Approx(moon.distance));
+
+    const std::string problems = text(*keeper, "problems");
+    for (const char* refused : {"'2024-02-30' is not a date", "set_hours", "set_scale", "set_place"})
+    {
+        CHECK_MESSAGE(problems.find(refused) != std::string::npos, refused);
+    }
+    CHECK(problems.find("none") == std::string::npos);
 }
 
 TEST_CASE("lua: the render settings check their arguments, then need a running renderer")

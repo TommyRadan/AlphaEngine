@@ -1413,6 +1413,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
         ${PROJECT_SOURCE_DIR}/runtime/scripting/script_debugger.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/script_host.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/streaming_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/time_of_day_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/ui_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/wind_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/world_bindings.cpp)

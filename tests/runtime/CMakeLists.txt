@@ -61,6 +61,7 @@ target_sources(alpha_tests PRIVATE
     standard_material_description_tests.cpp
     state_tree_tests.cpp
     terrain_component_tests.cpp
+    time_of_day_component_tests.cpp
     tool_tests.cpp
     transform_hierarchy_tests.cpp
     ui_accessibility_tests.cpp
