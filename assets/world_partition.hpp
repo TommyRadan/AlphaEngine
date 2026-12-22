@@ -52,6 +52,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +61,7 @@
 #include <assets/scene_objects.hpp>
 #include <assets/world_layout.hpp>
 #include <core/export.hpp>
+#include <core/guid.hpp>
 #include <core/math/dvec3.hpp>
 
 namespace assets
@@ -290,4 +292,36 @@ namespace assets
      *        empty when it has none.
      */
     ALPHA_API std::vector<scene_object_source> read_scene_object_files(const std::filesystem::path& scene);
+
+    /** @brief The objects a partitioned world's cells hold (@ref read_world_object_cells). */
+    struct world_object_cells
+    {
+        /**
+         * @brief Each cell's objects, by object GUID, its parts' among them,
+         *        by the cell's name. An object cut into tiles is in every
+         *        cell that holds one of them.
+         */
+        std::map<std::string, std::set<core::guid>> cells;
+        /** @brief The objects of the persistent level, those always loaded. */
+        std::set<core::guid> persistent;
+    };
+
+    /**
+     * @brief Which objects of its objects scene each cell of the world
+     *        @p world_path under @p content_root (as the content names it)
+     *        holds, as its last partition wrote the cells' split scenes: an
+     *        object file of a cell's scene, or of one of its parts' scenes, is
+     *        a copy of the object's file, or a tile cut from a streamed
+     *        terrain or foliage layer, which counts as the object it was cut
+     *        from.
+     *
+     * An object the world's objects scene gained since that partition is in
+     * no cell. A cell whose scene is named by GUID, or is of the whole form,
+     * holds none here.
+     * @return @c std::nullopt, with @p error set when it is not null, when
+     *         the world cannot be read.
+     */
+    ALPHA_API std::optional<world_object_cells> read_world_object_cells(const std::filesystem::path& content_root,
+                                                                        std::string_view world_path,
+                                                                        std::string* error = nullptr);
 } // namespace assets

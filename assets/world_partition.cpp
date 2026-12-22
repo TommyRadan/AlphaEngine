@@ -955,6 +955,7 @@ namespace assets
                         (cell.first + 0.5) * cell_size, (cell.second + 0.5) * cell_size, centre.z};
                     json copy = document;
                     copy["guid"] = cell_guid;
+                    copy["cut_from"] = guid;
                     copy["nodes"] = json::array({copy_root});
                     json& placed = copy["nodes"][0];
                     placed["transform"]["position"] = {cell_centre.x, cell_centre.y, cell_centre.z};
@@ -1177,6 +1178,7 @@ namespace assets
                                                                    std::to_string(tile.cell_row));
                     json copy = document;
                     copy["guid"] = tile_guid;
+                    copy["cut_from"] = guid;
                     copy["nodes"] = json::array({tile_root});
                     for (const json& node : document["nodes"])
                     {
@@ -1302,6 +1304,62 @@ namespace assets
             }
         }
         return objects;
+    }
+
+    std::optional<world_object_cells>
+    read_world_object_cells(const std::filesystem::path& content_root, std::string_view world_path, std::string* error)
+    {
+        std::string text;
+        if (!core::os::read_text_file(content_root / core::os::utf8_path(std::string{world_path}), text))
+        {
+            fail(error, "the world " + std::string{world_path} + " cannot be read");
+            return std::nullopt;
+        }
+        std::string reason;
+        const std::optional<world_layout> layout = parse_world_layout(text, &reason);
+        if (!layout)
+        {
+            fail(error, std::string{world_path} + " is not a world: " + reason);
+            return std::nullopt;
+        }
+        // Absolute, so the headers are read from the content root whatever is mounted.
+        std::error_code failure;
+        const std::filesystem::path root = std::filesystem::absolute(content_root, failure);
+        // The objects of the split scene @p scene names into @p into.
+        const auto objects_of = [&root](const std::string& scene, std::set<core::guid>& into)
+        {
+            if (scene.empty() || core::guid::parse(scene))
+            {
+                return;
+            }
+            const std::filesystem::path directory = scene_objects_directory(root / core::os::utf8_path(scene));
+            std::vector<std::string> names;
+            core::os::list_files(directory, names);
+            for (const std::string& name : names)
+            {
+                if (!name.ends_with(scene_object_extension))
+                {
+                    continue;
+                }
+                if (const std::optional<scene_object_header> header =
+                        read_scene_object_header(directory / core::os::utf8_path(name)))
+                {
+                    into.insert(header->cut_from.is_nil() ? header->id : header->cut_from);
+                }
+            }
+        };
+        world_object_cells result;
+        for (const world_cell& cell : layout->cells)
+        {
+            std::set<core::guid>& objects = result.cells[cell.name];
+            objects_of(cell.scene, objects);
+            for (const world_cell_part& part : cell.parts)
+            {
+                objects_of(part.scene, objects);
+            }
+        }
+        objects_of(layout->persistent_level, result.persistent);
+        return result;
     }
 
     bool partition_world_file(const std::filesystem::path& content_root,

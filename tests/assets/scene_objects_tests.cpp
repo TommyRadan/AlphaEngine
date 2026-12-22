@@ -30,6 +30,7 @@ TEST_CASE("scene objects: an object file's header is read whatever its nodes hol
     REQUIRE(header.has_value());
     CHECK(header->id == id);
     CHECK(header->order == 2.5);
+    CHECK(header->cut_from.is_nil());
 
     // A file with its nodes first has its header at its end, and one with no order still names its object.
     const std::string filler = R"({"nodes": [{"id": 1, "name": ")" + std::string(4096, 'x') +
