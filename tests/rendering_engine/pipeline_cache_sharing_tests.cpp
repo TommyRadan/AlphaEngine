@@ -25,6 +25,12 @@ namespace
     {
         std::map<std::string, std::vector<std::byte>, std::less<>> entries;
 
+        // Taken out with the case that installed it, also when a check ends the case.
+        ~memory_store() override
+        {
+            gpu::set_shader_binary_store(nullptr);
+        }
+
         std::optional<found> get(std::string_view key) override
         {
             const auto it = entries.find(key);
@@ -79,5 +85,4 @@ TEST_CASE("pipeline cache sharing: a file is fetched where it is missing and sha
     // Sharing puts the file's bytes under the key.
     gpu::share_pipeline_cache_file(file, key);
     CHECK(store.entries[key] == bytes_of("own pipelines"));
-    gpu::set_shader_binary_store(nullptr);
 }

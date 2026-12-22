@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -340,16 +341,25 @@ TEST_CASE("shader compiler: compiles on several threads at once give what one th
 
     const gpu::shader_cache_stats before = gpu::shader_cache_statistics();
     std::vector<std::vector<uint32_t>> compiled(count);
+    // Why each compile failed: an exception that leaves a thread ends the run.
+    std::vector<std::string> errors(count);
     {
         std::vector<std::thread> workers;
         for (std::size_t thread = 0; thread < threads; ++thread)
         {
             workers.emplace_back(
-                [&compiled, &compile, thread]
+                [&compiled, &errors, &compile, thread]
                 {
                     for (std::size_t index = thread; index < count; index += threads)
                     {
-                        compiled[index] = compile(index);
+                        try
+                        {
+                            compiled[index] = compile(index);
+                        }
+                        catch (const std::exception& error)
+                        {
+                            errors[index] = error.what();
+                        }
                     }
                 });
         }
@@ -358,6 +368,7 @@ TEST_CASE("shader compiler: compiles on several threads at once give what one th
             worker.join();
         }
     }
+    CHECK(errors == std::vector<std::string>(count));
     const gpu::shader_cache_stats parallel = gpu::shader_cache_statistics();
 
     // Again on this thread, from the disk cache the threads wrote.
@@ -440,6 +451,12 @@ namespace
         std::set<std::string, std::less<>> shared;
         int puts{0};
 
+        // Taken out with the case that installed it, also when a compile throws: a later one would call into it.
+        ~memory_store() override
+        {
+            gpu::set_shader_binary_store(nullptr);
+        }
+
         std::optional<found> get(std::string_view key) override
         {
             const auto it = entries.find(key);
@@ -489,7 +506,6 @@ TEST_CASE("shader compiler: the binary store serves a compile the disk cache lac
     const std::vector<uint32_t> fifth =
         gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});
     const gpu::shader_cache_stats after = gpu::shader_cache_statistics();
-    gpu::set_shader_binary_store(nullptr);
 
     CHECK(first == second);
     CHECK(first == third);
