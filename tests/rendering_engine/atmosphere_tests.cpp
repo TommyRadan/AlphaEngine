@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 #include <core/job_pool.hpp>
 #include <core/math/math.hpp>
@@ -244,6 +245,303 @@ TEST_CASE("atmosphere: the view radius follows the camera's height above the gro
     CHECK(other == s);
     other.mie_anisotropy = 0.7f;
     CHECK_FALSE(other == s);
+    other = s;
+    other.aerial_perspective = false;
+    CHECK_FALSE(other == s);
+    other = s;
+    other.aerial_perspective_distance = 20.0f;
+    CHECK_FALSE(other == s);
+}
+
+TEST_CASE("atmosphere: along a ray that hits nothing the aerial perspective is the sky's march")
+{
+    const atmosphere_model& model = earth();
+    const atmosphere_settings s{};
+    const math::vec3 light{4.0f, 5.0f, 6.0f};
+    const float heights[] = {0.002f, 2.0f, 8.0f};
+    const float sun_elevations[] = {60.0f, 5.0f, -4.0f};
+    const float view_elevations[] = {0.5f, 5.0f, 30.0f, 90.0f};
+    for (const float height : heights)
+    {
+        const float r = model.bottom() + height;
+        const auto range = rendering_engine::aerial_perspective_range_of(s, r);
+        for (const float sun_elevation : sun_elevations)
+        {
+            const math::vec3 sun = sun_at_elevation(sun_elevation);
+            for (const float elevation : view_elevations)
+            {
+                CAPTURE(height);
+                CAPTURE(sun_elevation);
+                CAPTURE(elevation);
+                const math::vec3 along = sun_at_elevation(elevation);
+                const math::vec3 view{along.x * 0.6f, along.x * 0.8f, along.z};
+                const math::vec3 sky = model.sky_radiance(r, view, sun, light);
+                const math::vec3 table = model.transmittance(r, view.z);
+
+                // The march to a point past the atmosphere is the sky's own.
+                const auto air = model.aerial_perspective(r, view, sun, light, 1.0e5f);
+                CHECK(air.in_scattering == sky);
+                CHECK(std::abs(air.transmittance.x - table.x) < 0.015f);
+                CHECK(std::abs(air.transmittance.z - table.z) < 0.015f);
+
+                // So is the volume's last slice, which its own steps reach.
+                const auto column = model.march_aerial_perspective(r, view, sun, light, range);
+                const auto end = rendering_engine::sample_aerial_perspective(column, 1.0e5f, range);
+                CHECK(end.in_scattering.x == doctest::Approx(sky.x).epsilon(0.05));
+                CHECK(end.in_scattering.y == doctest::Approx(sky.y).epsilon(0.05));
+                CHECK(end.in_scattering.z == doctest::Approx(sky.z).epsilon(0.05));
+                CHECK(std::abs(end.transmittance.x - table.x) < 0.005f);
+                CHECK(std::abs(end.transmittance.z - table.z) < 0.005f);
+            }
+        }
+    }
+}
+
+TEST_CASE("atmosphere: at zero distance the aerial perspective leaves a surface as it is")
+{
+    const atmosphere_model& model = earth();
+    const float r = model.bottom() + 0.5f;
+    const math::vec3 view = sun_at_elevation(-3.0f);
+    const math::vec3 sun = sun_at_elevation(40.0f);
+    const math::vec3 surface{0.25f, 0.5f, 0.125f};
+    CHECK(model.aerial_perspective(r, view, sun, math::vec3{10.0f}, 0.0f).apply(surface) == surface);
+
+    const auto range = rendering_engine::aerial_perspective_range_of(atmosphere_settings{}, r);
+    const auto column = model.march_aerial_perspective(r, view, sun, math::vec3{10.0f}, range);
+    CHECK(rendering_engine::sample_aerial_perspective(column, 0.0f, range).apply(surface) == surface);
+    // A surface at arm's length keeps its colour to a few parts in a million.
+    const math::vec3 near_surface = rendering_engine::sample_aerial_perspective(column, 0.001f, range).apply(surface);
+    CHECK(near_surface.x == doctest::Approx(surface.x).epsilon(1e-3));
+    CHECK(near_surface.z == doctest::Approx(surface.z).epsilon(1e-3));
+}
+
+TEST_CASE("atmosphere: the aerial perspective's slices run from the camera to the end of the atmosphere")
+{
+    using rendering_engine::aerial_perspective_slice_coordinate;
+    using rendering_engine::aerial_perspective_slice_distance;
+    atmosphere_settings s{};
+    const float r = s.planet_radius + 8.0f;
+    const auto range = rendering_engine::aerial_perspective_range_of(s, r);
+    CHECK(range.reach == s.aerial_perspective_distance);
+    // The longest ray grazes the ground on its way out.
+    const float top = s.planet_radius + s.atmosphere_height;
+    CHECK(range.end == doctest::Approx(std::sqrt(r * r - s.planet_radius * s.planet_radius) +
+                                       std::sqrt(top * top - s.planet_radius * s.planet_radius)));
+
+    CHECK(aerial_perspective_slice_distance(0, range) == 0.0f);
+    CHECK(aerial_perspective_slice_distance(rendering_engine::aerial_perspective_near_slices - 1, range) ==
+          doctest::Approx(range.reach));
+    CHECK(aerial_perspective_slice_distance(rendering_engine::aerial_perspective_slices - 1, range) ==
+          doctest::Approx(range.end));
+    for (uint32_t slice = 1; slice < rendering_engine::aerial_perspective_slices; ++slice)
+    {
+        const float before = aerial_perspective_slice_distance(slice - 1, range);
+        const float after = aerial_perspective_slice_distance(slice, range);
+        CHECK(after > before);
+        CHECK(aerial_perspective_slice_coordinate(after, range) ==
+              doctest::Approx(static_cast<float>(slice)).epsilon(1e-4));
+        CHECK(aerial_perspective_slice_coordinate((before + after) * 0.5f, range) ==
+              doctest::Approx(static_cast<float>(slice) - 0.5f).epsilon(1e-3));
+    }
+    CHECK(aerial_perspective_slice_coordinate(-1.0f, range) == 0.0f);
+    CHECK(aerial_perspective_slice_coordinate(1.0e6f, range) ==
+          static_cast<float>(rendering_engine::aerial_perspective_slices - 1));
+
+    // A reach past the end of the atmosphere keeps the slices in order.
+    s.aerial_perspective_distance = 5000.0f;
+    const auto far_range = rendering_engine::aerial_perspective_range_of(s, r);
+    CHECK(far_range.end > far_range.reach);
+}
+
+TEST_CASE("atmosphere: the aerial perspective's slices follow the march between and past them")
+{
+    const atmosphere_model& model = earth();
+    const math::vec3 light{1.0f};
+    const float r = model.bottom() + 5.0f;
+    const auto range = rendering_engine::aerial_perspective_range_of(atmosphere_settings{}, r);
+    const math::vec3 view = sun_at_elevation(-1.0f);
+    const math::vec3 sun = sun_at_elevation(30.0f);
+    const auto column = model.march_aerial_perspective(r, view, sun, light, range);
+    // Near, far and past the near slices, wherever a point falls among them.
+    const float distances[] = {0.05f, 1.0f, 3.7f, 10.0f, 33.0f, 60.0f, 70.0f, 130.0f, 250.0f};
+    for (const float distance : distances)
+    {
+        CAPTURE(distance);
+        const auto sampled = rendering_engine::sample_aerial_perspective(column, distance, range);
+        const auto marched = model.aerial_perspective(r, view, sun, light, distance);
+        CHECK(sampled.in_scattering.x == doctest::Approx(marched.in_scattering.x).epsilon(0.01));
+        CHECK(sampled.in_scattering.z == doctest::Approx(marched.in_scattering.z).epsilon(0.01));
+        CHECK(std::abs(sampled.transmittance.x - marched.transmittance.x) < 0.005f);
+        CHECK(std::abs(sampled.transmittance.z - marched.transmittance.z) < 0.005f);
+    }
+
+    // Nothing marks the reach: a surface that recedes through it changes as
+    // steadily as before it.
+    const auto at = [&](float distance)
+    { return rendering_engine::sample_aerial_perspective(column, distance, range).in_scattering.z; };
+    const float before = at(range.reach) - at(range.reach - 1.0f);
+    const float after = at(range.reach + 1.0f) - at(range.reach);
+    CHECK(before > 0.0f);
+    CHECK(after == doctest::Approx(before).epsilon(0.1));
+    CHECK(at(range.reach + 1e-3f) == doctest::Approx(at(range.reach - 1e-3f)).epsilon(1e-4));
+}
+
+TEST_CASE("atmosphere: the aerial perspective thins with the camera's altitude and thickens with haze")
+{
+    const math::vec3 light{1.0f};
+    const math::vec3 sun = sun_at_elevation(40.0f);
+    // Along the horizontal, the sun off to the side.
+    const math::vec3 view{0.0f, 1.0f, 0.0f};
+    atmosphere_settings s{};
+    s.ground_height = 200.0f;
+    const auto seen = [&](const atmosphere_model& model, float world_z, float distance)
+    {
+        const float r = rendering_engine::atmosphere_view_radius(model.settings(), world_z);
+        return model.aerial_perspective(r, view, sun, light, distance);
+    };
+    const atmosphere_model clear{s};
+    const auto low = seen(clear, 210.0f, 60.0f);
+    const auto high = seen(clear, 8200.0f, 60.0f);
+    CHECK(luminance(high.transmittance) > luminance(low.transmittance) * 1.5f);
+    CHECK(luminance(high.in_scattering) < luminance(low.in_scattering));
+    // The altitude counts from the ground the settings name.
+    CHECK(seen(clear, 8200.0f, 60.0f).transmittance.z ==
+          doctest::Approx(seen(earth(), 8000.0f, 60.0f).transmittance.z).epsilon(1e-3));
+
+    atmosphere_settings hazy = s;
+    hazy.mie_scattering *= 8.0f;
+    hazy.mie_absorption *= 8.0f;
+    const atmosphere_model haze{hazy};
+    const auto clear_mid = seen(clear, 210.0f, 10.0f);
+    const auto haze_mid = seen(haze, 210.0f, 10.0f);
+    CHECK(luminance(haze_mid.transmittance) < luminance(clear_mid.transmittance));
+    CHECK(luminance(haze_mid.in_scattering) > luminance(clear_mid.in_scattering));
+    // Farther is always more air.
+    CHECK(luminance(seen(clear, 210.0f, 1.0f).transmittance) > luminance(clear_mid.transmittance));
+    CHECK(luminance(clear_mid.transmittance) > luminance(low.transmittance));
+}
+
+TEST_CASE("atmosphere: the estimate of the aerial perspective keeps to the march in front of the scene's surfaces")
+{
+    using rendering_engine::estimate_aerial_perspective;
+    const atmosphere_model& model = earth();
+    rendering_engine::atmosphere_sun sun{};
+    sun.illuminance = math::vec3{4.0f, 5.0f, 6.0f};
+    sun.present = true;
+    const float heights[] = {0.002f, 0.5f, 2.0f, 8.0f};
+    const float sun_elevations[] = {60.0f, 30.0f, 10.0f};
+    const float view_elevations[] = {-10.0f, -3.0f, -0.5f, 0.0f, 1.0f, 3.0f, 10.0f};
+    const float distances[] = {0.05f, 1.0f, 10.0f, 60.0f, 100.0f};
+    int compared = 0;
+    for (const float height : heights)
+    {
+        const float r = model.bottom() + height;
+        for (const float sun_elevation : sun_elevations)
+        {
+            sun.direction = sun_at_elevation(sun_elevation);
+            const auto estimate = rendering_engine::make_aerial_perspective_estimate(model, r, sun);
+            CHECK(estimate.sun.w == doctest::Approx(height).epsilon(0.1));
+            for (const float elevation : view_elevations)
+            {
+                // Off to the side of the sun.
+                const math::vec3 along = sun_at_elevation(elevation);
+                const math::vec3 view{0.0f, along.x, along.z};
+                for (const float distance : distances)
+                {
+                    // Where the scene's surfaces are: from the ground up to a high mountain's top.
+                    const float end = math::length(math::vec3{0.0f, 0.0f, r} + view * distance) - model.bottom();
+                    if (end < -0.1f || end > 9.0f)
+                    {
+                        continue;
+                    }
+                    CAPTURE(height);
+                    CAPTURE(sun_elevation);
+                    CAPTURE(elevation);
+                    CAPTURE(distance);
+                    const auto air = estimate_aerial_perspective(estimate, height, view, distance);
+                    const auto march = model.aerial_perspective(r, view, sun.direction, sun.illuminance, distance);
+                    CHECK(std::abs(air.transmittance.x - march.transmittance.x) < 0.01f);
+                    CHECK(std::abs(air.transmittance.y - march.transmittance.y) < 0.01f);
+                    CHECK(std::abs(air.transmittance.z - march.transmittance.z) < 0.01f);
+                    CHECK(luminance(air.in_scattering) == doctest::Approx(luminance(march.in_scattering)).epsilon(0.1));
+                    ++compared;
+                }
+            }
+        }
+    }
+    CHECK(compared > 100);
+
+    // Nothing in front of a surface at the camera, no light without a sun, and finite values from above the air down
+    // to below the ground and out past the reach.
+    const math::vec3 surface{0.25f, 0.5f, 0.125f};
+    const float r = model.bottom() + 0.5f;
+    const auto estimate = rendering_engine::make_aerial_perspective_estimate(model, r, sun);
+    CHECK(estimate_aerial_perspective(estimate, 0.5f, sun_at_elevation(-3.0f), 0.0f).apply(surface) == surface);
+    const auto dark = rendering_engine::make_aerial_perspective_estimate(model, r, {});
+    CHECK(estimate_aerial_perspective(dark, 0.5f, sun_at_elevation(0.0f), 50.0f).in_scattering == math::vec3{0.0f});
+    const float extremes[] = {-1.0f, 0.0f, 100.0f};
+    for (const float height : extremes)
+    {
+        const auto air = estimate_aerial_perspective(estimate, height, sun_at_elevation(-80.0f), 1.0e6f);
+        CHECK(std::isfinite(luminance(air.in_scattering)));
+        CHECK(luminance(air.transmittance) >= 0.0f);
+        CHECK(luminance(air.transmittance) < 1.0f);
+    }
+}
+
+TEST_CASE("atmosphere: the aerial perspective's rays are the camera's through each point of the view")
+{
+    using rendering_engine::make_aerial_perspective_rays;
+    const math::vec3 eye{10.0f, -4.0f, 30.0f};
+    const math::vec3 forward = math::normalize(math::vec3{1.0f, 2.0f, -0.5f});
+    const math::vec3 world_up{0.0f, 0.0f, 1.0f};
+    const math::mat4 view = math::look_at(eye, eye + forward, world_up);
+    const math::mat4 projection = math::perspective_reversed(1.0f, 16.0f / 9.0f, 0.1f, 50000.0f);
+    const auto rays = make_aerial_perspective_rays(view, projection);
+    const auto direction = [](const rendering_engine::aerial_perspective_rays& set, float x, float y)
+    {
+        const math::vec4 sum = set.center + set.right * x + set.up * y;
+        return math::normalize(math::vec3{sum.x, sum.y, sum.z});
+    };
+    CHECK(math::dot(direction(rays, 0.0f, 0.0f), forward) == doctest::Approx(1.0f));
+    CHECK(rays.center.w == 0.0f);
+    CHECK(rays.right.w == 0.0f);
+    CHECK(rays.up.w == 0.0f);
+    const math::vec3 points[] = {
+        eye + forward * 100.0f, eye + forward * 100.0f + math::vec3{20.0f, -10.0f, 5.0f}, eye + forward * 7.0f};
+    for (const math::vec3& point : points)
+    {
+        const math::vec4 clip = projection * view * math::vec4{point, 1.0f};
+        CHECK(math::dot(direction(rays, clip.x / clip.w, clip.y / clip.w), math::normalize(point - eye)) ==
+              doctest::Approx(1.0f).epsilon(1e-5));
+    }
+
+    // Far from the origin the rays are the same: they never hold the
+    // camera's position.
+    const math::vec3 away{4.0e6f, -3.0e6f, 8000.0f};
+    math::mat4 far_view = view;
+    const math::vec4 moved = view * math::vec4{-away, 0.0f};
+    far_view.data()[12] += moved.x;
+    far_view.data()[13] += moved.y;
+    far_view.data()[14] += moved.z;
+    const auto far_rays = make_aerial_perspective_rays(far_view, projection);
+    CHECK(far_rays.center == rays.center);
+    CHECK(far_rays.right == rays.right);
+    CHECK(far_rays.up == rays.up);
+
+    // An infinite far plane keeps them, and an orthographic view looks
+    // forward everywhere, from as high as the view plane is there.
+    const auto infinite =
+        make_aerial_perspective_rays(view, math::perspective_reversed_infinite(1.0f, 16.0f / 9.0f, 0.1f));
+    CHECK(math::dot(direction(infinite, 0.7f, -0.4f), direction(rays, 0.7f, -0.4f)) == doctest::Approx(1.0f));
+
+    const math::vec3 level{0.0f, 1.0f, 0.0f};
+    const auto flat =
+        make_aerial_perspective_rays(math::look_at(eye, eye + level, world_up),
+                                     math::ortho_reversed(-3000.0f, 3000.0f, -2000.0f, 2000.0f, 0.1f, 50000.0f));
+    CHECK(math::dot(direction(flat, 0.9f, -0.9f), level) == doctest::Approx(1.0f));
+    CHECK(flat.right.w == doctest::Approx(0.0f));
+    CHECK(flat.up.w == doctest::Approx(2.0f).epsilon(1e-3));
 }
 
 TEST_CASE("atmosphere: tables and faces built over the job pool match the ones built inline")
