@@ -429,7 +429,8 @@ namespace rendering_engine
             auto pass = encoder.begin_compute_pass();
             pass->set_pipeline(m_pipeline);
             pass->set_bind_group(0, m_groups[level], {&offset, 1});
-            pass->dispatch(chunk_count[level], 1, 1);
+            // A workgroup covers half a chunk (global_distance_field.hlsl).
+            pass->dispatch(chunk_count[level], 2, 1);
             pass->end();
         }
     }

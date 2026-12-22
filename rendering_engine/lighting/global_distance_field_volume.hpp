@@ -19,9 +19,10 @@
  * instanced draws add nothing), places their fields in the atlas
  * (lighting/distance_field_atlas.hpp), lets the plan
  * (lighting/global_distance_field.hpp) pick the chunks to compose around
- * the camera and dispatches the kernel once per level that has any: a
- * workgroup of 8x8x8 threads per chunk, each cell the least distance of the
- * chunk's instances' fields at its centre, clamped to the level's reach.
+ * the camera and dispatches the kernel once per level that has any: two
+ * workgroups of 8x8x4 threads per chunk (WebGPU's default limits allow 256
+ * threads a workgroup), each cell the least distance of the chunk's
+ * instances' fields at its centre, clamped to the level's reach.
  * The renderer publishes @ref global_distance_field_volume::data to every
  * view as @c frame_resources::global_distance_field.
  */
