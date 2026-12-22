@@ -1539,7 +1539,11 @@ jobs:
             # left-out feature names it among its parameters.
             symbols=$(nm -C "${binary}" | sed 's/(anonymous namespace)/{anonymous}/g; s/(.*//')
             for pattern in ${{ matrix.absent_symbols }}; do
-              if grep -F -- "${pattern}" <<< "${symbols}" | head -5 | grep . ; then
+              # In a variable first: a grep that head cuts off fails the
+              # pipeline, which then reads as if nothing was found.
+              found=$(grep -F -- "${pattern}" <<< "${symbols}" || true)
+              if [ -n "${found}" ]; then
+                head -20 <<< "${found}"
                 echo "${binary} links '${pattern}'" >&2
                 exit 1
               fi
