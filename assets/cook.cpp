@@ -6,6 +6,7 @@
 #include <assets/cook.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <compare>
@@ -916,9 +917,9 @@ namespace assets
                 // (assets/hlod_build.hpp) and what it reaches (xatlas, meshoptimizer, the terrain, foliage and
                 // prefab readers, the mesh generators, the glTF importer and the texture decoder), the KTX2 writer
                 // and the HLOD files' packing; the cooked model format and the tool are keyed besides.
-                {"hlod", 3},
+                {"hlod", 4},
                 {"hlod_inputs", 1},
-                {"hlod_node", 2},
+                {"hlod_node", 3},
             };
             for (const versioned& entry : versions)
             {
@@ -953,13 +954,14 @@ namespace assets
 
         // Where an HLOD's files were written, for the level above, which reads them back (read_hlod_written) as it is
         // built, so no level's files are held in memory while the next is built: its cooked model's and textures'
-        // paths, the colour it draws with without textures, and the digest of its files, which keys the level above
-        // in the derived data cache.
+        // paths, the colour it draws with without textures, how many of its triangles are of a terrain's tiles, and
+        // the digest of its files, which keys the level above in the derived data cache.
         struct hlod_written
         {
             std::filesystem::path model;
             std::vector<std::filesystem::path> textures;
             core::math::vec4 color{1.0f};
+            std::uint64_t tile_triangles{0};
             std::string digest;
             // Whether the cache holds what these files were built from: false for an HLOD built from a file that
             // changed while the world cooked, so one built over it is not stored either.
@@ -979,19 +981,22 @@ namespace assets
         };
 
         // The files an HLOD is written as: its cooked model and either its three baked textures' KTX2 files
-        // (base colour, normal, occlusion-roughness-metalness) or the one colour it draws with. A cell with nothing
-        // to merge has none (empty model).
+        // (base colour, normal, occlusion-roughness-metalness) or the one colour it draws with, and what the level
+        // above needs besides: how many of its triangles are of a terrain's tiles (cell_hlod::tile_triangles). A cell
+        // with nothing to merge has none (empty model).
         struct hlod_files
         {
             std::vector<std::byte> model;
             std::vector<std::vector<std::byte>> textures;
             core::math::vec4 color{1.0f};
+            std::uint64_t tile_triangles{0};
         };
 
         // The kinds of section an HLOD's entry in the derived data cache holds, each once at most.
         constexpr std::string_view k_hlod_model_section = "model";
         constexpr std::string_view k_hlod_texture_section = "texture";
         constexpr std::string_view k_hlod_color_section = "color";
+        constexpr std::string_view k_hlod_tiles_section = "tile_triangles";
 
         // @p files as an entry of the derived data cache: sections of a name, its length as four little-endian
         // bytes, a size as eight and the bytes.
@@ -1020,6 +1025,13 @@ namespace assets
             }
             const float color[4] = {files.color.x, files.color.y, files.color.z, files.color.w};
             section(k_hlod_color_section, std::as_bytes(std::span{color}));
+            // Eight little-endian bytes.
+            std::array<std::byte, 8> tiles{};
+            for (std::size_t i = 0; i < tiles.size(); ++i)
+            {
+                tiles[i] = static_cast<std::byte>((files.tile_triangles >> (8 * i)) & 0xFFu);
+            }
+            section(k_hlod_tiles_section, tiles);
             return out;
         }
 
@@ -1043,6 +1055,7 @@ namespace assets
                 return value;
             };
             bool colored = false;
+            bool counted = false;
             while (at < entry.size())
             {
                 const std::optional<std::uint64_t> name_size = take(4);
@@ -1075,12 +1088,20 @@ namespace assets
                     files.color = {color[0], color[1], color[2], color[3]};
                     colored = true;
                 }
+                else if (name == k_hlod_tiles_section && bytes.size() == 8)
+                {
+                    for (std::size_t i = 0; i < bytes.size(); ++i)
+                    {
+                        files.tile_triangles |= std::to_integer<std::uint64_t>(bytes[i]) << (8 * i);
+                    }
+                    counted = true;
+                }
                 else
                 {
                     return std::nullopt;
                 }
             }
-            if (!colored || (!files.textures.empty() && files.textures.size() != 3))
+            if (!colored || !counted || (!files.textures.empty() && files.textures.size() != 3))
             {
                 return std::nullopt;
             }
@@ -1092,6 +1113,7 @@ namespace assets
         {
             hlod_files files;
             files.color = where.color;
+            files.tile_triangles = where.tile_triangles;
             if (!core::os::read_file(where.model, files.model))
             {
                 return std::nullopt;
@@ -1133,6 +1155,7 @@ namespace assets
                 files.textures.push_back(encode_ktx2_rgba8(hlod.textures->orm, color_space::linear, true));
             }
             files.color = hlod.base_color;
+            files.tile_triangles = hlod.tile_triangles;
             return files;
         }
 
@@ -1152,6 +1175,7 @@ namespace assets
                 cell_hlod hlod;
                 hlod.mesh = std::move(document.primitives.front().geometry);
                 hlod.base_color = files.color;
+                hlod.tile_triangles = static_cast<std::size_t>(files.tile_triangles);
                 if (files.textures.size() == 3)
                 {
                     const color_space spaces[3] = {color_space::srgb, color_space::linear, color_space::linear};
@@ -1676,8 +1700,10 @@ namespace assets
                     const std::vector<std::byte> packed = pack_hlod_files(files);
                     core::sha256 hasher;
                     hasher.update(packed.data(), packed.size());
-                    *where = hlod_written{
-                        .model = written.back(), .color = files.color, .digest = core::sha256::to_hex(hasher.finish())};
+                    *where = hlod_written{.model = written.back(),
+                                          .color = files.color,
+                                          .tile_triangles = files.tile_triangles,
+                                          .digest = core::sha256::to_hex(hasher.finish())};
                 }
 
                 // Its baked textures, named like its model for source paths no file holds, <name>.<kind>.png,
