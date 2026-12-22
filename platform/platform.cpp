@@ -22,12 +22,14 @@
 #include <emscripten/emscripten.h>
 
 // The page's sync of the preference directory to IndexedDB (cmake/web/preferences.js), when it has one.
+// clang-format off
 EM_JS(void, alpha_sync_preferences, (), {
-    if (typeof Module['alphaSyncPreferences'] == = 'function')
+    if (typeof Module['alphaSyncPreferences'] === 'function')
     {
         Module['alphaSyncPreferences']();
     }
 });
+// clang-format on
 #endif
 
 namespace platform
