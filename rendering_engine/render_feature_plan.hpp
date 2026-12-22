@@ -212,7 +212,7 @@ namespace rendering_engine
         }
 
     private:
-        friend render_feature_plan plan_render_features(const render_device_caps& caps);
+        friend ALPHA_API render_feature_plan plan_render_features(const render_device_caps& caps);
 
         std::array<render_feature_entry, render_feature_count> m_entries{};
         uint32_t m_max_texture_size_2d{0};
