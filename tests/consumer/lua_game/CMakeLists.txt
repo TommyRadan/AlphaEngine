@@ -7,7 +7,9 @@
 # project.json, is the default CONTENT. Its HUD draws with the engine's
 # built-in font, which alpha_add_game() points the project at. Its scripts
 # need the engine's Lua scripting, and nothing else of the optional
-# features.
+# features. Its variants.json lists the variants of the engine's own
+# shaders that the reduced lit path compiles, which the engine's manifest
+# leaves to the games that allow that path.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/lua_game")
 alpha_add_game(alpha_consumer_lua
     PROJECT project.json

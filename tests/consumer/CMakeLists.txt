@@ -40,6 +40,10 @@
 # Lua game is built when the engine has scripting, and both games say
 # which features they use (alpha_add_game(... FEATURES ...)).
 #
+# Every project allows the reduced lit path (graphics.reduced_lit_path),
+# which its game takes in headless Chromium: SwiftShader's WebGPU device
+# has 16 sampled textures per shader stage, fewer than the full path needs.
+#
 # Each game is packaged with alpha_package_game() (cmake/packaging.cmake).
 # CI configures, builds, runs and packages them on every platform (the
 # consumer job in .github/workflows/ci.yml), which shows that the engine

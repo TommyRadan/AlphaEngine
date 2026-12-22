@@ -7,6 +7,6 @@
     "settings": {
         "consumer_greeter": { "message": "hello from the native game's project" },
         "post": { "ambient_occlusion": true, "screen_space_reflections": true },
-        "graphics": { "reflection_probe_resolution": 32 }
+        "graphics": { "reflection_probe_resolution": 32, "reduced_lit_path": true }
     }
 }

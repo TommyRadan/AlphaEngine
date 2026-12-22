@@ -5,5 +5,8 @@
     "content_root": "../native_game/content",
     "startup_scene": "scenes/main.scene.json",
     "modules": ["consumer_native", "consumer_greeter", "consumer_greeter_library"],
-    "module_libraries": ["ConsumerGameplay"]
+    "module_libraries": ["ConsumerGameplay"],
+    "settings": {
+        "graphics": { "reduced_lit_path": true }
+    }
 }

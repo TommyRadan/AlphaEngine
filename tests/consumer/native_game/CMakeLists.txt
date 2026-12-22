@@ -13,7 +13,8 @@
 # same values, so captures of the two runs compare the graph with the
 # standard material. Its Release build runs on the shader variants the engine's
 # manifest and the game's, variants.json beside project.json, list, which
-# alpha_add_game() compiles into its table. It names the consumer greeter
+# alpha_add_game() compiles into its table: both lit paths', since the
+# project allows the reduced one. It names the consumer greeter
 # plugin (../plugins/), whose module its project installs and whose
 # settings section its project sets. Packaged (alpha_package_game()) as
 # the executable and its cooked content, which run with no shader

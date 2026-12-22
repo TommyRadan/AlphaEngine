@@ -1,0 +1,6 @@
+{
+  "variants": [
+    {"path": "materials/phong.hlsl", "stage": "fragment", "defines": [["AE_REDUCED_LIT", ""]]},
+    {"path": "materials/ui.hlsl", "stage": "fragment", "defines": [["UI_DISTANCE_FIELD", ""], ["AE_REDUCED_LIT", ""]]}
+  ]
+}
