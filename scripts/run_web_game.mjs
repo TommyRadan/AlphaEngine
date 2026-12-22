@@ -322,6 +322,14 @@ const { chromium } = require('playwright');
 const launch_options = {
     args: ['--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader'],
 };
+// On Linux Chromium gives a page no WebGPU adapter, SwiftShader's included, unless it draws with Vulkan itself: the
+// feature turns that on, and the switch takes SwiftShader's Vulkan, as the machine may have no driver. The headless
+// shell, which Playwright starts, asks for its OpenGL on SwiftShader too: it turns the GPU off without one.
+if (process.platform === 'linux')
+{
+    launch_options.args.push(
+        '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-gl=angle', '--use-angle=swiftshader');
+}
 if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE)
 {
     launch_options.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
