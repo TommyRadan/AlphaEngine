@@ -15,6 +15,7 @@
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/spirv_reflection.hpp>
 #include <rendering_engine/gpu/webgpu_limits.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <tests/support/test_support.hpp>
 
 // The reduced lit path (render_feature::full_lit_path's fallback): what the
@@ -186,4 +187,27 @@ TEST_CASE("reduced lit path: a standard material leaves out its extensions' maps
     const gpu::stage_binding_counts counts =
         gpu::count_stage_bindings(gpu::shader_stage::fragment, reflect(fits, true));
     CHECK(counts.sampled_textures == gpu::webgpu_default_stage_limits.sampled_textures);
+}
+
+TEST_CASE("render feature plan: the hair's simulation runs where its kernels' storage buffers fit a stage")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    uint32_t most = 0;
+    for (const char* kernel : {"0", "1", "2"})
+    {
+        const std::optional<gpu::shader_reflection> reflection =
+            gpu::reflect_spirv(gpu::compile_library_shader("passes/hair_simulation.hlsl",
+                                                           gpu::shader_stage::compute,
+                                                           {{"HAIR_KERNEL", kernel}},
+                                                           gpu::shader_target::spirv));
+        REQUIRE(reflection.has_value());
+        most = std::max(most, gpu::count_stage_bindings(gpu::shader_stage::compute, *reflection).storage_buffers);
+    }
+    CHECK(most > 0);
+
+    rendering_engine::render_device_caps caps = rendering_engine::render_device_profile(gpu::backend_type::vulkan);
+    caps.max_storage_buffers_per_stage = most;
+    CHECK(rendering_engine::plan_render_features(caps).runs(rendering_engine::render_feature::hair_simulation));
+    caps.max_storage_buffers_per_stage = most - 1;
+    CHECK_FALSE(rendering_engine::plan_render_features(caps).runs(rendering_engine::render_feature::hair_simulation));
 }

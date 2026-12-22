@@ -119,7 +119,8 @@ TEST_CASE("render feature plan: a WebGPU device at the default limits takes the 
     CHECK(desktop.runs(re::render_feature::full_lit_path));
     const re::render_feature_plan plan = re::plan_render_features(re::render_device_profile_webgpu_defaults());
 
-    // Everything the desktop tier falls back from and what the reduced lit path leaves out.
+    // Everything the desktop tier falls back from, what the reduced lit path leaves out, and the hair, whose
+    // kernels reach more storage buffers than a stage has by default.
     std::set<std::string> expected = fallback_names(desktop);
     const std::set<std::string> left_out{"full_lit_path",
                                          "surface_cache",
@@ -128,7 +129,8 @@ TEST_CASE("render feature plan: a WebGPU device at the default limits takes the 
                                          "decals",
                                          "light_functions",
                                          "light_profiles",
-                                         "material_extension_maps"};
+                                         "material_extension_maps",
+                                         "hair_simulation"};
     for (const std::string& name : left_out)
     {
         CHECK(expected.insert(name).second);
@@ -160,6 +162,8 @@ TEST_CASE("render feature plan: a WebGPU device at the default limits takes the 
     CHECK(std::string(plan.entry(re::render_feature::screen_probes).fallback) ==
           "no screen probes; the lighting stays baked");
     CHECK(std::string(plan.entry(re::render_feature::decals).fallback) == "no decal is drawn");
+    CHECK(plan.entry(re::render_feature::hair_simulation).missing ==
+          "9 storage buffers per shader stage (the device has 8)");
     // The shadow maps, the ambient occlusion, the probes and the particles stay.
     CHECK(plan.runs(re::render_feature::screen_space_effects));
     CHECK(plan.runs(re::render_feature::reflection_probes));
