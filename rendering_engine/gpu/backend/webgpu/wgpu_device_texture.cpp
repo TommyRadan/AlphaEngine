@@ -287,8 +287,9 @@ fn fs_main(in : varyings) -> @location(0) vec4f {
             {
                 continue;
             }
-            const std::array<uint8_t, 4 * 6> black{};
-            upload_region(*record, 0, 0, 0, 0, 0, 1, 1, record->layers, black.data(), 4u * record->layers);
+            // White, as every backend's are: a tint over an empty map slot keeps its colour.
+            const std::vector<uint8_t> white(size_t{4} * record->layers, 0xFF);
+            upload_region(*record, 0, 0, 0, 0, 0, 1, 1, record->layers, white.data(), white.size());
         }
     }
 
