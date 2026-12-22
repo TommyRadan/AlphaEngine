@@ -7,8 +7,8 @@
 // lives on the cells' faces (a cell's xyz the X, Y and Z velocity on its
 // -X, -Y and -Z faces), density and heat at their centres (x and y). Every
 // kernel reads textures and writes write-only storage textures of other
-// ones, so no texture is read and written in one dispatch, as WebGPU's
-// storage textures require:
+// ones, so no texture is read and written in one dispatch, and names the
+// format each is created with, as WebGPU's storage textures require:
 //   0 clear:            zero the velocity, the scalars and the pressure
 //   1 sources:          velocity A, scalars A -> velocity B, scalars B
 //   2 curl:             velocity B -> curl
@@ -100,9 +100,9 @@ float3 face_point(int axis, int3 c)
 
 #if FLUID_KERNEL == 0
 
-[[vk::binding(1, 0)]] RWTexture3D<float4> velocityOut;
-[[vk::binding(2, 0)]] RWTexture3D<float4> scalarsOut;
-[[vk::binding(3, 0)]] RWTexture3D<float> pressureOut;
+[[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> velocityOut;
+[[vk::binding(2, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> scalarsOut;
+[[vk::binding(3, 0)]] [[vk::image_format("r32f")]] RWTexture3D<float> pressureOut;
 
 [numthreads(4, 4, 4)] void cs_main(uint3 id : SV_DispatchThreadID)
 {
@@ -119,8 +119,8 @@ float3 face_point(int axis, int3 c)
 
 [[vk::binding(1, 0)]] Texture3D<float4> velocityIn;
 [[vk::binding(2, 0)]] Texture3D<float4> scalarsIn;
-[[vk::binding(3, 0)]] RWTexture3D<float4> velocityOut;
-[[vk::binding(4, 0)]] RWTexture3D<float4> scalarsOut;
+[[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> velocityOut;
+[[vk::binding(4, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> scalarsOut;
 
 // A cell's density and heat after the step's sources.
 float2 scalars_after_sources(int3 c)
@@ -190,7 +190,7 @@ float2 scalars_after_sources(int3 c)
 #elif FLUID_KERNEL == 2
 
 [[vk::binding(1, 0)]] Texture3D<float4> velocityIn;
-[[vk::binding(2, 0)]] RWTexture3D<float4> curlOut;
+[[vk::binding(2, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> curlOut;
 
 int3 clamp_cell(int3 c)
 {
@@ -230,7 +230,7 @@ float3 centre_velocity(int3 c)
 
 [[vk::binding(1, 0)]] Texture3D<float4> velocityIn;
 [[vk::binding(2, 0)]] Texture3D<float4> curlIn;
-[[vk::binding(3, 0)]] RWTexture3D<float4> velocityOut;
+[[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> velocityOut;
 
 int3 clamp_cell(int3 c)
 {
@@ -283,7 +283,7 @@ float3 confinement(int3 c)
 
 [[vk::binding(1, 0)]] Texture3D<float4> velocityIn;
 [[vk::binding(1 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState velocityIn_sampler;
-[[vk::binding(2, 0)]] RWTexture3D<float4> velocityOut;
+[[vk::binding(2, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> velocityOut;
 
 // The velocity at a point of cell space, each component from its faces.
 float3 velocity_at(float3 p)
@@ -321,7 +321,7 @@ float3 velocity_at(float3 p)
 #elif FLUID_KERNEL == 5
 
 [[vk::binding(1, 0)]] Texture3D<float4> velocityIn;
-[[vk::binding(2, 0)]] RWTexture3D<float> divergenceOut;
+[[vk::binding(2, 0)]] [[vk::image_format("r32f")]] RWTexture3D<float> divergenceOut;
 
 [numthreads(4, 4, 4)] void cs_main(uint3 id : SV_DispatchThreadID)
 {
@@ -350,7 +350,7 @@ float3 velocity_at(float3 p)
 
 [[vk::binding(1, 0)]] Texture3D<float> pressureIn;
 [[vk::binding(2, 0)]] Texture3D<float> divergenceIn;
-[[vk::binding(3, 0)]] RWTexture3D<float> pressureOut;
+[[vk::binding(3, 0)]] [[vk::image_format("r32f")]] RWTexture3D<float> pressureOut;
 
 [numthreads(4, 4, 4)] void cs_main(uint3 id : SV_DispatchThreadID)
 {
@@ -390,7 +390,7 @@ float3 velocity_at(float3 p)
 
 [[vk::binding(1, 0)]] Texture3D<float4> velocityIn;
 [[vk::binding(2, 0)]] Texture3D<float> pressureIn;
-[[vk::binding(3, 0)]] RWTexture3D<float4> velocityOut;
+[[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> velocityOut;
 
 [numthreads(4, 4, 4)] void cs_main(uint3 id : SV_DispatchThreadID)
 {
@@ -420,7 +420,7 @@ float3 velocity_at(float3 p)
 [[vk::binding(1 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState scalarsIn_sampler;
 [[vk::binding(2, 0)]] Texture3D<float4> velocityIn;
 [[vk::binding(2 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState velocityIn_sampler;
-[[vk::binding(3, 0)]] RWTexture3D<float4> scalarsOut;
+[[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> scalarsOut;
 
 float3 velocity_at(float3 p)
 {

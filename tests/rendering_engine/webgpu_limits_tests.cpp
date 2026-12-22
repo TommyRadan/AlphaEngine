@@ -122,3 +122,39 @@ TEST_CASE("webgpu limits: the distance field's kernel keeps to the threads a wor
     CHECK(threads > 0);
     CHECK(threads <= most_threads);
 }
+
+TEST_CASE("webgpu limits: the fluid's kernels write their textures in the formats they are created with" *
+          doctest::skip(!rendering_engine::gpu::has_shader_compiler))
+{
+    // SPIR-V's ImageFormat. An unnamed one (0) becomes the 32-bit format of the texel's type in WGSL.
+    constexpr uint32_t rgba16f = 2;
+    constexpr uint32_t r32f = 3;
+    constexpr uint32_t op_type_image = 25;
+    constexpr uint32_t sampled_storage = 2;
+    // Each kernel's formats, a type once.
+    const std::vector<std::vector<uint32_t>> formats = {{rgba16f, r32f}, // clear: velocity, scalars and pressure
+                                                        {rgba16f},       // sources: velocity and scalars
+                                                        {rgba16f},       // curl
+                                                        {rgba16f},       // vorticity: velocity
+                                                        {rgba16f},       // advect velocity
+                                                        {r32f},          // divergence
+                                                        {r32f},          // jacobi: pressure
+                                                        {rgba16f},       // project: velocity
+                                                        {rgba16f}};      // advect scalars
+    for (std::size_t kernel = 0; kernel < formats.size(); ++kernel)
+    {
+        CAPTURE(kernel);
+        std::vector<uint32_t> written;
+        for_each_kernel_instruction("passes/fluid_simulation.hlsl",
+                                    {{"FLUID_KERNEL", std::to_string(kernel)}},
+                                    [&written](uint32_t opcode, std::span<const uint32_t> words)
+                                    {
+                                        if (opcode == op_type_image && words.size() >= 9 && words[7] == sampled_storage)
+                                        {
+                                            written.push_back(words[8]);
+                                        }
+                                    });
+        std::sort(written.begin(), written.end());
+        CHECK(written == formats[kernel]);
+    }
+}
