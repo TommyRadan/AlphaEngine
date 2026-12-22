@@ -94,10 +94,21 @@ namespace rendering_engine
         /** @brief The sky light's strength on the clouds. */
         float ambient_strength{1.0f};
 
-        /** @brief The distance over which the clouds fade into the sky by e. */
+        /**
+         * @brief The distance over which the clouds fade into the sky by e,
+         *        which stands for the air in front of them.
+         *
+         * An atmosphere's @ref atmosphere_settings::aerial_perspective is
+         * that air, so the clouds are seen through it instead and this has
+         * no effect.
+         */
         float fade_distance{40000.0f};
 
-        /** @brief How far along a view ray the layer is marched. */
+        /**
+         * @brief How far along a view ray the layer is marched. Seen through
+         *        an aerial perspective, the clouds thin out over the last
+         *        quarter of it.
+         */
         float max_distance{60000.0f};
 
         /** @brief The steps of a view ray's march, and of the march toward the sun from each. */
@@ -213,8 +224,8 @@ namespace rendering_engine
         core::math::vec2 m_left{0.0f, 0.0f};
     };
 
-    /** @brief The floats of the GPU block @ref pack_cloud_block writes: nine vec4s and a mat4. */
-    inline constexpr std::size_t cloud_block_floats = 52;
+    /** @brief The floats of the GPU block @ref pack_cloud_block writes: ten vec4s and a mat4. */
+    inline constexpr std::size_t cloud_block_floats = 56;
 
     /**
      * @brief The std140 block @c shaders/passes/volumetric_clouds.hlsl reads:
@@ -224,14 +235,18 @@ namespace rendering_engine
      *        reach and steps, the phase lobes with the light steps, the sun's
      *        direction with the noise frame, the sun's light with the
      *        ambient strength, the ambient, the camera's world position with
-     *        the ground's height, and @p inverse_view_projection, the
+     *        the ground's height, @p inverse_view_projection, the
      *        camera's translation-free, unjittered view-projection inverted,
-     *        which turns a pixel into its view ray.
+     *        which turns a pixel into its view ray, and @p aerial_perspective.
      *
      * @param planet_radius The planet's radius in metres.
      * @param ground_height The world height of the ground.
      * @param offset Where the wind has carried the clouds (@ref cloud_drift).
      * @param frame The frame's noise offset.
+     * @param aerial_perspective Where the near (x) and the far (y) slices of
+     *        the view's aerial perspective volume end, in kilometres; zeros
+     *        without one, when the clouds fade by
+     *        @ref cloud_settings::fade_distance.
      */
     ALPHA_API std::array<float, cloud_block_floats>
     pack_cloud_block(const cloud_settings& clouds,
@@ -241,5 +256,6 @@ namespace rendering_engine
                      const core::math::vec3& camera_position,
                      const core::math::vec2& offset,
                      float frame,
-                     const core::math::mat4& inverse_view_projection) noexcept;
+                     const core::math::mat4& inverse_view_projection,
+                     const core::math::vec4& aerial_perspective = core::math::vec4{0.0f, 0.0f, 0.0f, 0.0f}) noexcept;
 } // namespace rendering_engine

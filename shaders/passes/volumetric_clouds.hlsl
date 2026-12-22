@@ -11,8 +11,11 @@
 // scattered many times and a powder term), and from the sky around it.
 // Writes the light scattered toward the camera in rgb and the
 // transmittance through the clouds in a; the start of every ray is jittered
-// per pixel and frame, which the temporal stage averages.
+// per pixel and frame, which the temporal stage averages. While the view has
+// an aerial perspective volume, the clouds are seen through the air in front
+// of them.
 
+#include "include/aerial_perspective_volume.hlsli"
 #include "include/bindings.hlsli"
 #include "include/constants.hlsli"
 #include "include/coordinates.hlsli"
@@ -32,6 +35,7 @@ struct cloud_params
     float4 ambient;  // rgb the sky's radiance around the layer
     float4 camera;   // xyz the camera's world position, w the ground's height
     float4x4 invViewProj;
+    float4 air; // where the aerial perspective volume's near and far slices end (kilometres), 0 without one
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<cloud_params> u_clouds;
@@ -41,6 +45,8 @@ struct cloud_params
 [[vk::binding(2 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState detail_noise_sampler;
 [[vk::binding(3, 0)]] Texture2D weather_map;
 [[vk::binding(3 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState weather_map_sampler;
+[[vk::binding(4, 0)]] Texture3D aerial_perspective_volume;
+[[vk::binding(4 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState aerial_perspective_volume_sampler;
 
 static const uint CLOUD_MAX_STEPS = 128;
 static const uint CLOUD_MAX_LIGHT_STEPS = 16;
@@ -123,7 +129,8 @@ float cloud_density(cloud_params p, float2 position, float altitude, float h, bo
 float4 ps_main(fullscreen_varyings input) : SV_Target0
 {
     cloud_params p = u_clouds;
-    float3 dir = normalize(unproject_ray(p.invViewProj, uv_to_ndc(input.texCoord)));
+    float2 ndc = uv_to_ndc(input.texCoord);
+    float3 dir = normalize(unproject_ray(p.invViewProj, ndc));
 
     float planet = p.radii.x;
     float bottom = p.radii.y;
@@ -183,6 +190,9 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
     float3 radiance = float3(0.0, 0.0, 0.0);
     float transmittance = 1.0;
     float firstHit = -1.0;
+    // The distance of what hides the sky, weighted by how much of it each
+    // step hides.
+    float hiddenDistance = 0.0;
     for (uint step = 0; step < steps; ++step)
     {
         float t = tStart + ((float)step + jitter) * dt;
@@ -238,6 +248,7 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
         float3 source = (sunLight + skyLight) * extinction;
         float stepTransmittance = exp(-extinction * dt);
         radiance += transmittance * (source - source * stepTransmittance) / max(extinction, 1e-6);
+        hiddenDistance += transmittance * (1.0 - stepTransmittance) * t;
         transmittance *= stepTransmittance;
         if (transmittance < 0.01)
         {
@@ -245,7 +256,24 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
         }
     }
 
-    // Far clouds fade into the sky behind them.
-    float fade = firstHit >= 0.0 ? exp(-firstHit / p.scales.w) : 1.0;
-    return float4(radiance * fade, lerp(1.0, transmittance, fade));
+    if (firstHit < 0.0)
+    {
+        return float4(0.0, 0.0, 0.0, 1.0);
+    }
+    if (p.air.x <= 0.0)
+    {
+        // Far clouds fade into the sky behind them, for the air in front.
+        float fade = exp(-firstHit / p.scales.w);
+        return float4(radiance * fade, lerp(1.0, transmittance, fade));
+    }
+    // The air dims the clouds, and what it scatters in front of them takes
+    // the place of what the sky they hide already holds. They thin out only
+    // over the last quarter of the march's reach, where the march ends.
+    float ending = smoothstep(0.0, 1.0, saturate((reach - firstHit) / (reach * 0.25)));
+    float hidden = 1.0 - transmittance;
+    float kilometres = hiddenDistance / max(hidden, 1e-4) * 0.001;
+    aerial_perspective_sample air = sample_aerial_perspective(
+        aerial_perspective_volume, aerial_perspective_volume_sampler, ndc, kilometres, p.air.xy);
+    radiance = radiance * air.transmittance + air.inScattering * hidden;
+    return float4(radiance * ending, lerp(1.0, transmittance, ending));
 }

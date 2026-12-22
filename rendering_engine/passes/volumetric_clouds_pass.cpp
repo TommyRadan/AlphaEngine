@@ -157,6 +157,9 @@ namespace rendering_engine
         march_layout.entries.push_back({1, gpu::binding_kind::texture});
         march_layout.entries.push_back({2, gpu::binding_kind::texture});
         march_layout.entries.push_back({3, gpu::binding_kind::texture});
+        gpu::bind_group_layout_entry march_air{4, gpu::binding_kind::texture};
+        march_air.dimension = gpu::texture_dimension::d3;
+        march_layout.entries.push_back(march_air);
         m_march_layout = gpu.create_bind_group_layout(march_layout);
 
         gpu::bind_group_layout_descriptor temporal_layout{};
@@ -236,6 +239,7 @@ namespace rendering_engine
         release(m_composite_layout);
         release(m_temporal_layout);
         release(m_march_layout);
+        release(m_no_aerial_perspective);
         release(m_weather);
         release(m_detail_noise);
         release(m_shape_noise);
@@ -283,6 +287,24 @@ namespace rendering_engine
         gpu.write_texture(m_weather, weather.data(), weather.size());
         gpu.set_debug_name(m_weather, "cloud weather");
 
+        m_no_aerial_perspective = make(gpu::texture_dimension::d3, 1, 1);
+        const std::array<uint8_t, 4> no_air{};
+        gpu.write_texture_3d(m_no_aerial_perspective, no_air.data(), no_air.size());
+        gpu.set_debug_name(m_no_aerial_perspective, "cloud no aerial perspective");
+    }
+
+    void volumetric_clouds_pass::bind_march(gpu::texture aerial_perspective)
+    {
+        const gpu::texture air = aerial_perspective.valid() ? aerial_perspective : m_no_aerial_perspective;
+        if (m_march_group.valid() && air == m_bound_aerial_perspective)
+        {
+            return;
+        }
+        auto& gpu = *m_device;
+        if (m_march_group.valid())
+        {
+            gpu.destroy(m_march_group);
+        }
         gpu::bind_group_descriptor group{};
         group.layout = m_march_layout;
         gpu::binding_value block{};
@@ -294,7 +316,9 @@ namespace rendering_engine
         group.entries.push_back(texture_entry(1, m_shape_noise));
         group.entries.push_back(texture_entry(2, m_detail_noise));
         group.entries.push_back(texture_entry(3, m_weather));
+        group.entries.push_back(texture_entry(4, air));
         m_march_group = gpu.create_bind_group(group);
+        m_bound_aerial_perspective = air;
     }
 
     void volumetric_clouds_pass::prepare(const frame_context& ctx)
@@ -307,10 +331,12 @@ namespace rendering_engine
         }
 
         auto& gpu = *m_device;
-        if (!m_march_group.valid())
+        if (!m_weather.valid())
         {
             build_noise(ctx.jobs);
         }
+        const aerial_perspective_data* air = ctx.resources->find(frame_resources::aerial_perspective);
+        bind_march(air != nullptr ? air->volume : gpu::texture{});
 
         view_state& state = ctx.view_state<view_state>(this, gpu);
         const bool march_changed = state.march.follow(gpu, *ctx.transients, march_transient);
@@ -393,7 +419,8 @@ namespace rendering_engine
                                       camera_position,
                                       ctx.cloud_offset,
                                       static_cast<float>(ctx.frame_index % noise_frame_period),
-                                      inverse_view_projection);
+                                      inverse_view_projection,
+                                      air != nullptr ? air->params : core::math::vec4{0.0f, 0.0f, 0.0f, 0.0f});
         // The layer is a pattern of the world: the march's offset, which
         // the camera's place in render space is added to, takes the render
         // origin as well.

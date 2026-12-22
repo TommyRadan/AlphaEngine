@@ -250,6 +250,21 @@ TEST_CASE("clouds: the GPU block carries the layer, the wind's offset and the he
     CHECK(block[34] == 105.0f);
     CHECK(block[35] == 5.0f);
     CHECK(block[36] == identity.data()[0]);
+    // Without an aerial perspective the clouds fade by their own distance.
+    CHECK(block[11] == clouds.fade_distance);
+    CHECK(block[52] == 0.0f);
+    CHECK(block[53] == 0.0f);
+    const auto seen_through_air = rendering_engine::pack_cloud_block(clouds,
+                                                                     lighting,
+                                                                     6.0e6f,
+                                                                     5.0f,
+                                                                     math::vec3{1.0f, 2.0f, 105.0f},
+                                                                     math::vec2{30.0f, -6.0f},
+                                                                     7.0f,
+                                                                     identity,
+                                                                     math::vec4{64.0f, 1100.0f, 0.0f, 0.0f});
+    CHECK(seen_through_air[52] == 64.0f);
+    CHECK(seen_through_air[53] == 1100.0f);
 
     cloud_settings other = clouds;
     CHECK(other == clouds);

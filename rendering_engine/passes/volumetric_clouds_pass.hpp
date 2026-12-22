@@ -22,7 +22,9 @@ namespace rendering_engine
      *     frame graph's transient): @c shaders/passes/volumetric_clouds.hlsl
      *     marches the layer along each texel's view ray, lit by the light
      *     @ref compute_cloud_lighting gives (the atmosphere's sun and sky
-     *     while one is drawn), its start jittered per texel and frame.
+     *     while one is drawn), its start jittered per texel and frame, and
+     *     seen through the air of the view's aerial perspective volume at the
+     *     clouds' distance.
      *  2. Temporal: @c volumetric_clouds_temporal.hlsl blends the march into
      *     the view's history, reprojected by view ray alone (the clouds lie
      *     too far for the camera's movement to shift them) and held to the
@@ -70,6 +72,9 @@ namespace rendering_engine
             io.write(frame_resources::scene_color, gpu::resource_state::render_target);
             io.read(frame_resources::scene_depth);
             io.write(frame_resources::scene_depth, gpu::resource_state::depth_write);
+            // The clouds are seen through the air in front of them, on a
+            // frame the aerial perspective pass ran.
+            io.read_optional(frame_resources::aerial_perspective, gpu::resource_state::shader_read);
             // The march, at a quarter of the view's size, rounded up.
             io.create(march_transient, {gpu::texture_format::rgba16_float, 2, true});
         }
@@ -92,6 +97,10 @@ namespace rendering_engine
         // Generates and uploads the three noises, once.
         void build_noise(core::job_pool* jobs);
 
+        // Builds the march's group over the noises and @p aerial_perspective,
+        // or the stand-in when it is invalid, again only when that changes.
+        void bind_march(gpu::texture aerial_perspective);
+
         // The device this pass creates its resources on and releases them
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
@@ -106,8 +115,12 @@ namespace rendering_engine
         gpu::texture m_shape_noise{};
         gpu::texture m_detail_noise{};
         gpu::texture m_weather{};
+        // A texel bound while the view has no aerial perspective, never read.
+        gpu::texture m_no_aerial_perspective{};
+        gpu::texture m_bound_aerial_perspective{};
 
-        // March: {block @0, shape @1, detail @2, weather @3}; temporal:
+        // March: {block @0, shape @1, detail @2, weather @3, aerial
+        // perspective @4}; temporal:
         // {block @0, march @1, history @2}; composite: {history @0}.
         gpu::bind_group_layout m_march_layout{};
         gpu::bind_group_layout m_temporal_layout{};
