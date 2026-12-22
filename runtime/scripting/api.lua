@@ -2186,12 +2186,13 @@ function crowd.add_archetype(options) end
 ---@param name string
 ---@return integer?
 function crowd.archetype(name) end
---- Spawns an agent of the archetype (its name or id) at position, standing, with no goal.
+--- Spawns an agent of the archetype (its name or id) at position, standing, with no goal. It belongs to the engine
+--- and not to a scene, so it lives on when the scene goes: a script despawns what it spawned in on_destroy.
 ---@param archetype string|integer
 ---@param position vec3
 ---@return crowd_agent
 function crowd.spawn(archetype, position) end
---- Spawns an agent of the archetype at each position, in order.
+--- Spawns an agent of the archetype at each position, in order, which live on as those of crowd.spawn do.
 ---@param archetype string|integer
 ---@param positions vec3[]
 ---@return crowd_agent[]
