@@ -1050,7 +1050,8 @@ namespace assets
                 {
                     return std::nullopt;
                 }
-                const std::string name{reinterpret_cast<const char*>(entry.data() + at), *name_size};
+                const std::string name{reinterpret_cast<const char*>(entry.data() + at),
+                                       static_cast<std::size_t>(*name_size)};
                 at += *name_size;
                 const std::optional<std::uint64_t> size = take(8);
                 if (!size || entry.size() - at < *size)
