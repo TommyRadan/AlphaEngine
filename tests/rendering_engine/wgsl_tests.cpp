@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -337,4 +338,40 @@ TEST_CASE("wgsl: a module needing what WebGPU lacks is named by the feature, and
     // Not SPIR-V at all, or cut short: nothing to name.
     CHECK(gpu::wgsl_unsupported_feature(std::vector<uint32_t>{1u, 2u}).empty());
     CHECK(gpu::wgsl_unsupported_feature(module({(9u << 16) | op_capability})).empty());
+}
+
+TEST_CASE("wgsl: a module needing what no shader may is refused, naming the feature, and what the device never asks "
+          "for is left out")
+{
+    namespace gpu = rendering_engine::gpu;
+    constexpr uint32_t op_capability = 17;
+    const auto module = [](std::vector<uint32_t> body)
+    {
+        std::vector<uint32_t> words{0x07230203u, 0x00010500u, 0u, 16u, 0u, (2u << 16) | op_capability, 1u};
+        words.insert(words.end(), body.begin(), body.end());
+        return words;
+    };
+    SUBCASE("64-bit atomics are refused")
+    {
+        const std::optional<gpu::wgsl_tier_gap> gap =
+            gpu::find_wgsl_tier_gap(module({(2u << 16) | op_capability, 12u}));
+        REQUIRE(gap.has_value());
+        CHECK(gap->feature == "64-bit atomics");
+        CHECK(gap->response == gpu::wgsl_tier_response::refuse);
+    }
+
+    SUBCASE("ray queries are left out, as the WebGPU device never asks for them")
+    {
+        const std::optional<gpu::wgsl_tier_gap> gap =
+            gpu::find_wgsl_tier_gap(module({(2u << 16) | op_capability, 4472u}));
+        REQUIRE(gap.has_value());
+        CHECK(gap->feature == "ray queries");
+        CHECK(gap->response == gpu::wgsl_tier_response::leave_out);
+    }
+
+    SUBCASE("a plain module has no gap, and the feature's name is what wgsl_unsupported_feature gives")
+    {
+        CHECK_FALSE(gpu::find_wgsl_tier_gap(module({})).has_value());
+        CHECK(gpu::wgsl_unsupported_feature(module({(2u << 16) | op_capability, 12u})) == "64-bit atomics");
+    }
 }

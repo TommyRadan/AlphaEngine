@@ -93,12 +93,34 @@ namespace rendering_engine::gpu
      */
     std::vector<uint32_t> spirv_for_wgsl_translation(std::span<const uint32_t> spirv);
 
+    /** @brief What @c alpha_shaderc does with a variant that needs what WebGPU's tier lacks. */
+    enum class wgsl_tier_response
+    {
+        leave_out, /**< The WebGPU device never asks for such a variant: the table holds no WGSL for it. */
+        refuse,    /**< No shader may need it: the build fails, naming the variant and the feature. */
+    };
+
+    /** @brief What a SPIR-V module needs that WebGPU's tier lacks, and what to do about it. */
+    struct wgsl_tier_gap
+    {
+        /** @brief The feature as a message names it ("ray queries", "64-bit atomics"). */
+        std::string feature;
+        wgsl_tier_response response{wgsl_tier_response::leave_out};
+    };
+
     /**
-     * @brief What the SPIR-V module @p spirv uses that WebGPU has no form of, as words a message can name ("mesh
-     *        shaders", "ray queries", "bindless descriptor arrays", "image atomics", "geometry shaders",
-     *        "tessellation"), or empty when it uses none of them. The WebGPU device grants none of these features
-     *        (device_features), so the renderer never asks it for such a variant, and the shader table holds no WGSL
-     *        for one.
+     * @brief What the SPIR-V module @p spirv needs that WebGPU's tier lacks, or nothing when it needs none of it.
+     *
+     * The features the WebGPU device grants none of (device_features: mesh shaders, ray queries, bindless
+     * descriptor arrays, image atomics, geometry shaders, tessellation) are left out, as the renderer never asks the
+     * device for such a variant. What no shader may need is refused: 64-bit atomics. The first such use in the module
+     * is the one named.
+     */
+    std::optional<wgsl_tier_gap> find_wgsl_tier_gap(std::span<const uint32_t> spirv);
+
+    /**
+     * @brief The feature @ref find_wgsl_tier_gap names for @p spirv, whatever the response to it, or empty when the
+     *        module needs none that the tier lacks.
      */
     std::string wgsl_unsupported_feature(std::span<const uint32_t> spirv);
 
