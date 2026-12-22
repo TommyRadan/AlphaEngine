@@ -227,11 +227,8 @@ namespace rendering_engine
             make(std::max<std::size_t>(state.guide_count, 1) * sizeof(core::math::mat4), nullptr, "hair step frames");
         state.buffers[render_out_binding] = make(
             static_cast<std::size_t>(state.render_points) * sizeof(core::math::vec4), nullptr, "hair render points");
-        std::vector<std::uint32_t> offsets(strands.render.offsets.begin(), strands.render.offsets.end());
-        if (offsets.empty())
-        {
-            offsets.push_back(0);
-        }
+        std::vector<std::uint32_t> offsets(std::max<std::size_t>(strands.render.offsets.size(), 1), 0);
+        std::copy(strands.render.offsets.begin(), strands.render.offsets.end(), offsets.begin());
         // The render offsets keep the first slot, which the parameters' binding leaves free; no kernel reads them.
         state.buffers[0] = make(offsets.size() * sizeof(std::uint32_t), offsets.data(), "hair render offsets");
         state.render_offsets = state.buffers[0];
