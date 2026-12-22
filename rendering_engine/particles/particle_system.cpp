@@ -63,6 +63,16 @@ namespace rendering_engine
             return value;
         }
 
+        gpu::binding_value wind_slot(gpu::device& device)
+        {
+            gpu::binding_value value{};
+            value.binding = bindings::particle_wind;
+            value.kind = gpu::binding_kind::uniform_buffer;
+            value.buffer_value = device.upload_buffer();
+            value.size = sizeof(wind_block);
+            return value;
+        }
+
         gpu::binding_value texture_slot(uint32_t binding, gpu::texture texture)
         {
             gpu::binding_value value{};
@@ -255,12 +265,16 @@ namespace rendering_engine
             return layout;
         };
 
-        m_simulate_layout = device.create_bind_group_layout(storage_layout({bindings::particle_particles,
+        gpu::bind_group_layout_descriptor simulate_layout = storage_layout({bindings::particle_particles,
                                                                             bindings::particle_emitters,
                                                                             bindings::particle_blocks,
                                                                             bindings::particle_alive,
                                                                             bindings::particle_collision,
-                                                                            bindings::particle_curves}));
+                                                                            bindings::particle_curves});
+        gpu::bind_group_layout_entry wind = entry(bindings::particle_wind, gpu::binding_kind::uniform_buffer, compute);
+        wind.has_dynamic_offset = true;
+        simulate_layout.entries.push_back(wind);
+        m_simulate_layout = device.create_bind_group_layout(simulate_layout);
         m_view_layout = device.create_bind_group_layout(storage_layout({bindings::particle_particles,
                                                                         bindings::particle_emitters,
                                                                         bindings::particle_blocks,
@@ -498,7 +512,8 @@ namespace rendering_engine
                             buffer_slot(bindings::particle_blocks, m_blocks),
                             buffer_slot(bindings::particle_alive, m_alive),
                             buffer_slot(bindings::particle_collision, m_collision),
-                            buffer_slot(bindings::particle_curves, m_curves)};
+                            buffer_slot(bindings::particle_curves, m_curves),
+                            wind_slot(device)};
         m_simulate_group = device.create_bind_group(simulate);
 
         gpu::bind_group_descriptor view{};
@@ -696,7 +711,9 @@ namespace rendering_engine
         prune(m_texture_groups);
     }
 
-    bool particle_system::begin_simulation(uint64_t frame_index, const global_distance_field_data* field)
+    bool particle_system::begin_simulation(uint64_t frame_index,
+                                           const global_distance_field_data* field,
+                                           const wind_block& wind)
     {
         if (!m_supported || m_frame.blocks.empty() || m_simulated_frame == frame_index || !m_simulate_group.valid())
         {
@@ -726,12 +743,13 @@ namespace rendering_engine
                          m_collision_valid ? particle_collision_height : 0u};
         params.origin_shift = core::math::vec4{m_origin_shift, m_field_collides ? 1.0f : 0.0f};
         const gpu::upload_allocation uploaded = gpu::upload(device, &params, sizeof(params));
-        if (!uploaded.valid())
+        const gpu::upload_allocation uploaded_wind = gpu::upload(device, &wind, sizeof(wind));
+        if (!uploaded.valid() || !uploaded_wind.valid())
         {
             m_field_collides = false;
             return false;
         }
-        m_simulate_offset = uploaded.dynamic_offset();
+        m_simulate_offsets = {uploaded.dynamic_offset(), uploaded_wind.dynamic_offset()};
         m_origin_shift = core::math::vec3{};
 
         // This frame slot's read-back buffer, for the live counts.
@@ -758,7 +776,7 @@ namespace rendering_engine
         const auto blocks = static_cast<uint32_t>(m_frame.blocks.size());
         auto pass = encoder.begin_compute_pass();
         pass->set_pipeline(m_simulate_pipeline);
-        pass->set_bind_group(0, m_simulate_group, {&m_simulate_offset, 1});
+        pass->set_bind_group(0, m_simulate_group, m_simulate_offsets);
         pass->dispatch(blocks, 1, 1);
         pass->end();
 

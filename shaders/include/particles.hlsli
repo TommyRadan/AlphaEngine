@@ -36,7 +36,7 @@ struct Emitter
     float4 colorMax;
     float4 gravityDrag;    // xyz gravity, w drag
     float4 noise;          // x strength, y frequency, z scroll, w attractor count
-    float4 collision;      // x bounce, y friction, z radius scale
+    float4 collision;      // x bounce, y friction, z radius scale, w wind share
     float4 flipbook;       // x columns, y rows, z fps
     float4 attractors[4];  // xyz position, w strength
     float4 attractorRadii;

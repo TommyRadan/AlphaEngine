@@ -117,7 +117,7 @@ namespace rendering_engine
         core::math::vec4 gravity_drag{};
         // x strength under the controls, y frequency, z scroll, w the attractor count.
         core::math::vec4 noise{};
-        // x bounce, y friction, z radius scale.
+        // x bounce, y friction, z radius scale, w the share of the scene's wind under the controls.
         core::math::vec4 collision{};
         // x columns, y rows, z frames a second.
         core::math::vec4 flipbook{};

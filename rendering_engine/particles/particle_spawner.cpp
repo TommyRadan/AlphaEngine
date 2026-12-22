@@ -51,6 +51,9 @@ namespace rendering_engine
             case assets::particle_property::drag:
                 controls.drag = scale;
                 break;
+            case assets::particle_property::wind:
+                controls.wind = scale;
+                break;
             case assets::particle_property::noise:
                 controls.noise = scale;
                 break;

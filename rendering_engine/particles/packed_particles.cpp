@@ -96,7 +96,10 @@ namespace rendering_engine
                         emitter.noise.frequency,
                         emitter.noise.scroll,
                         static_cast<float>(emitter.attractors.size())};
-        record.collision = {emitter.collision.bounce, emitter.collision.friction, emitter.collision.radius_scale, 0.0f};
+        record.collision = {emitter.collision.bounce,
+                            emitter.collision.friction,
+                            emitter.collision.radius_scale,
+                            emitter.wind * controls.wind};
         record.flipbook = {static_cast<float>(emitter.render.flipbook.columns),
                            static_cast<float>(emitter.render.flipbook.rows),
                            emitter.render.flipbook.fps,

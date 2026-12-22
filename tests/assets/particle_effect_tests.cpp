@@ -32,7 +32,7 @@ namespace
                 "color_over_life": [ { "time": 0.0, "value": [1, 1, 1, 0] },
                                      { "time": 1.0, "value": [0.5, 0.25, 0, 0] } ],
                 "size_over_life": [ { "time": 0.0, "value": 0.5 }, { "time": 1.0, "value": 1.5 } ],
-                "forces": { "gravity": [0, 0, 1.5], "drag": 0.8,
+                "forces": { "gravity": [0, 0, 1.5], "drag": 0.8, "wind": 0.4,
                             "noise": { "strength": 2.0, "frequency": 0.9, "scroll": 0.6 },
                             "attractors": [ { "position": [0, 0, 2], "strength": 3, "radius": 4 } ] },
                 "collision": { "bounce": 0.4, "friction": 0.2, "radius_scale": 0.5 },
@@ -92,6 +92,7 @@ TEST_CASE("particle effect: a file's parameters and every key of an emitter are 
     CHECK(emitter.size_over_life.size() == 2);
     CHECK(emitter.gravity.z == doctest::Approx(1.5f));
     CHECK(emitter.drag == doctest::Approx(0.8f));
+    CHECK(emitter.wind == doctest::Approx(0.4f));
     CHECK(emitter.noise == assets::particle_noise{2.0f, 0.9f, 0.6f});
     REQUIRE(emitter.attractors.size() == 1);
     CHECK(emitter.attractors[0].radius == doctest::Approx(4.0f));
