@@ -51,7 +51,7 @@ namespace platform
             std::vector<float> interleaved;
             std::vector<std::uint8_t> stack;
             EMSCRIPTEN_WEBAUDIO_T context{0};
-            EMSCRIPTEN_AUDIO_WORKLET_NODE_T node{0};
+            EMSCRIPTEN_WEBAUDIO_T node{0};
             // Set while the node may render; a process call counts itself in
             // rendering before it reads open, so close() waits out one that
             // saw it set.
