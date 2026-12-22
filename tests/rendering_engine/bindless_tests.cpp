@@ -81,7 +81,7 @@ TEST_CASE("bindless slots: steady churn keeps the table as small as the peak")
     CHECK(slots.high_water() == 60);
 }
 
-TEST_CASE("bindless shaders: the tables name the group the device builds")
+TEST_CASE("bindless shaders: the tables name the group the device builds" * doctest::skip(!gpu::has_shader_compiler))
 {
     CHECK(gpu::shader_bindings::bindless_set == gpu::bindless_group);
     CHECK(gpu::shader_bindings::bindless_textures == gpu::bindless_texture_binding);

@@ -223,7 +223,8 @@ TEST_CASE("material parameters: a record read by index holds the block, then two
     CHECK(define_value(defines, "AE_MATERIAL_TEXTURE_sky") == "1u");
 }
 
-TEST_CASE("material parameters: a shader reads the declarations through the per-material macros either way")
+TEST_CASE("material parameters: a shader reads the declarations through the per-material macros either way" *
+          doctest::skip(!rendering_engine::gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const rendering_engine::material_parameter_layout layout = rendering_engine::layout_material_parameters(

@@ -21,6 +21,7 @@
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
+#include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/path_tracing_scene.hpp>
@@ -189,16 +190,20 @@ TEST_CASE("material library: the standard material builds its pipelines against 
 
     // The device holds a pipeline to the shaders' bindings as a backend
     // does: the standard material's stages without the layouts they bind
-    // are refused.
-    gpu::shader_variant vertex = standard->get_template_handle()->descriptor().vertex_shader;
-    const gpu::shader_module module =
-        gpu::create_library_shader_module(fixture.device, vertex, gpu::shader_stage::vertex);
-    REQUIRE(module.valid());
-    gpu::pipeline_descriptor bare{};
-    bare.vertex_shader = module;
-    CHECK_FALSE(fixture.device.create_pipeline(bare).valid());
-    CHECK(fixture.device.pipeline_errors().size() == 1);
-    fixture.device.destroy(module);
+    // are refused. Without the shader compiler there is no code to read the
+    // bindings from.
+    if constexpr (gpu::has_shader_compiler)
+    {
+        gpu::shader_variant vertex = standard->get_template_handle()->descriptor().vertex_shader;
+        const gpu::shader_module module =
+            gpu::create_library_shader_module(fixture.device, vertex, gpu::shader_stage::vertex);
+        REQUIRE(module.valid());
+        gpu::pipeline_descriptor bare{};
+        bare.vertex_shader = module;
+        CHECK_FALSE(fixture.device.create_pipeline(bare).valid());
+        CHECK(fixture.device.pipeline_errors().size() == 1);
+        fixture.device.destroy(module);
+    }
 }
 
 TEST_CASE("material library: a wireframe draws a line list only through its edges twin where no polygon is a line")

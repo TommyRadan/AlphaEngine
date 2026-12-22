@@ -217,7 +217,8 @@ TEST_CASE("material graph template: the shader library serves a graph's source, 
     CHECK(dependencies == std::vector<std::string>{"game/weathered.matgraph.hlsl"});
 }
 
-TEST_CASE("material graph template: a shader that includes a broken graph fails to compile, naming the graph")
+TEST_CASE("material graph template: a shader that includes a broken graph fails to compile, naming the graph" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const graph_content content{{"game/broken.matgraph.hlsl", "game/direct.hlsl", "game/through_macro.hlsl"}};
@@ -242,7 +243,9 @@ TEST_CASE("material graph template: a shader that includes a broken graph fails 
     }
 }
 
-TEST_CASE("material graph template: the generated shader compiles to SPIR-V and DXIL in the variants its keywords make")
+TEST_CASE(
+    "material graph template: the generated shader compiles to SPIR-V and DXIL in the variants its keywords make" *
+    doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const graph_content content{{"game/weathered.matgraph.hlsl"}};
@@ -308,7 +311,8 @@ TEST_CASE("material graph template: the generated shader compiles to SPIR-V and 
     }
 }
 
-TEST_CASE("material graph template: an alpha-tested graph's variants and its shadow caster compile to SPIR-V and DXIL")
+TEST_CASE("material graph template: an alpha-tested graph's variants and its shadow caster compile to SPIR-V and DXIL" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const graph_content content{{"game/cutout.matgraph.hlsl"}};
@@ -444,7 +448,8 @@ TEST_CASE("material graph template: an edit that changes the declarations keeps 
     CHECK(pending.has_value());
 }
 
-TEST_CASE("material graph template: the shader library serves a registered graph's matching source, which compiles")
+TEST_CASE("material graph template: the shader library serves a registered graph's matching source, which compiles" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // The material library's generator, over a template registered from the graph as it was.
     assets::material_graph_shader registered = weathered_shader();

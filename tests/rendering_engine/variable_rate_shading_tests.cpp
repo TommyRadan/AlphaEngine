@@ -162,7 +162,8 @@ TEST_CASE("variable-rate shading: without a shading rate image the pass builds n
     CHECK(std::string{overlay.name()} == re::builtin_passes::variable_rate_shading_overlay);
 }
 
-TEST_CASE("variable-rate shading: the classification and the overlay compile to SPIR-V and DXIL")
+TEST_CASE("variable-rate shading: the classification and the overlay compile to SPIR-V and DXIL" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     for (const gpu::shader_target target : {gpu::shader_target::spirv, gpu::shader_target::dxil})
@@ -247,7 +248,8 @@ TEST_CASE("variable-rate shading: without rate maps the pass maps nothing")
     CHECK_FALSE(pass.uses_rate_maps());
 }
 
-TEST_CASE("variable-rate shading: the rate map's resolve compiles to SPIR-V and DXIL")
+TEST_CASE("variable-rate shading: the rate map's resolve compiles to SPIR-V and DXIL" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     for (const gpu::shader_target target : {gpu::shader_target::spirv, gpu::shader_target::dxil})

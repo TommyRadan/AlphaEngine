@@ -124,7 +124,8 @@ TEST_CASE("mesh pipeline: the descriptor rules hold a mesh pipeline to a mesh st
     CHECK(problems.find("draws triangles") != std::string::npos);
 }
 
-TEST_CASE("mesh pipeline: task and mesh stages compile and are checked against the stages their layouts name")
+TEST_CASE("mesh pipeline: task and mesh stages compile and are checked against the stages their layouts name" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     for (const gpu::shader_stage stage : {gpu::shader_stage::task, gpu::shader_stage::mesh})
     {
@@ -149,7 +150,8 @@ TEST_CASE("mesh pipeline: task and mesh stages compile and are checked against t
         gpu::check_pipeline_bindings(std::span<const gpu::reflected_stage>{&stage, 1}, vertex_groups, 128).empty());
 }
 
-TEST_CASE("mesh pipeline: a device builds a mesh pipeline only when it has mesh shaders")
+TEST_CASE("mesh pipeline: a device builds a mesh pipeline only when it has mesh shaders" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     rendering_engine::gpu::backend::null::null_device device;
     gpu::pipeline_descriptor descriptor{};

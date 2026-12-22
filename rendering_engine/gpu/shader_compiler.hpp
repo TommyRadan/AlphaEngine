@@ -67,6 +67,16 @@
 
 namespace rendering_engine::gpu
 {
+    /**
+     * @brief Whether the build holds the shader compiler. The web build holds none: it runs on the variants its host
+     *        tools precompiled, and a compile there throws.
+     */
+#if defined(__EMSCRIPTEN__)
+    inline constexpr bool has_shader_compiler = false;
+#else
+    inline constexpr bool has_shader_compiler = true;
+#endif
+
     /** @brief Preprocessor definitions, each a (name, value) pair; an empty value defines a flag. */
     using shader_defines = std::vector<std::pair<std::string, std::string>>;
 

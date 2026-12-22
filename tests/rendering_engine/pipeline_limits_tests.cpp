@@ -93,7 +93,8 @@ TEST_CASE("pipeline limits: a stage over a limit is named with its kind, count a
     CHECK(problems.find("vertex") == std::string::npos);
 }
 
-TEST_CASE("pipeline limits: the null device refuses a pipeline over its per-stage limits, naming them")
+TEST_CASE("pipeline limits: the null device refuses a pipeline over its per-stage limits, naming them" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const std::vector<uint32_t> spirv = compile(three_buffers_source, gpu::shader_stage::compute);
     REQUIRE_FALSE(spirv.empty());

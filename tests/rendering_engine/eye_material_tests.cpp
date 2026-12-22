@@ -356,7 +356,8 @@ namespace
     })";
 } // namespace
 
-TEST_CASE("eye material graph: the generated shader compiles to SPIR-V and DXIL and its instances are eyes")
+TEST_CASE("eye material graph: the generated shader compiles to SPIR-V and DXIL and its instances are eyes" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     namespace shader_library = rendering_engine::gpu::shader_library;
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
