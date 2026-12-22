@@ -18,8 +18,10 @@
 // (cmake/web/arguments.js turns them back into the command line),
 // prints the page's console, and waits for the engine to stop: the page's
 // shell sets window.alpha_exit_code. A page that does not stop within the
-// timeout (120 s by default) fails the run. Chromium runs with WebGPU on
+// timeout (600 s by default) fails the run. Chromium runs with WebGPU on
 // its SwiftShader adapter, the software one a machine without a GPU has.
+// It compiles the shaders on one thread as the first frames draw, which
+// takes the native consumer game a minute and a half or more.
 //
 // With --input <steps.json> it drives the game instead (tests/consumer/web_input/input.json): once the page logs
 // the file's "ready" line it runs each step, then waits until every line of "expect" has been logged and the run
@@ -65,7 +67,7 @@ function usage(message)
 const argv = process.argv.slice(2);
 let page_file = null;
 let isolated = false;
-let timeout_seconds = 120;
+let timeout_seconds = 600;
 let game_options = [];
 let input_file = null;
 let no_isolation = false;
