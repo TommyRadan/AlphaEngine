@@ -2226,6 +2226,71 @@ TEST_CASE("scene serializer: a save as that cannot take a held-back object's fil
     CHECK(object_files(copy) == object_files(path));
 }
 
+TEST_CASE("scene serializer: new objects are ordered beside the objects a scene holds back")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "valley.scene.json";
+    const std::vector<core::guid> ids = save_split_scene(path, {"farm", "mill", "well", "barn"});
+    const std::map<std::string, std::string> before = object_files(path);
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene_objects(loaded.scenes, path, {ids[0], ids[2]}, true);
+    REQUIRE(scene != nullptr);
+    // One first, one between the farm and the well, where the mill is held back, and one last.
+    scene->root.insert(scene->create_node(core::string_id{"gate"}), 0);
+    scene->root.insert(scene->create_node(core::string_id{"shed"}), 2);
+    scene->create_node(core::string_id{"pond"});
+    REQUIRE(top_level_names(*scene) == std::vector<std::string>{"gate", "farm", "shed", "well", "pond"});
+    REQUIRE(runtime::save_scene(*scene, path));
+    const std::map<std::string, std::string> after = object_files(path);
+    for (const auto& [name, text] : before)
+    {
+        CHECK(after.at(name) == text);
+    }
+
+    const std::vector<std::string> whole{"gate", "farm", "shed", "mill", "well", "barn", "pond"};
+    CHECK(runtime::load_held_back_objects(*scene, {ids[1], ids[3]}) == 2);
+    CHECK(top_level_names(*scene) == whole);
+    age_object_files(path);
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK(rewritten_object_files(path).empty());
+    runtime::scene* again = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(again != nullptr);
+    CHECK(top_level_names(*again) == whole);
+}
+
+TEST_CASE("scene serializer: objects numbered afresh keep their places among the objects held back")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.write_file(
+        "valley.scene.json", R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    // The farm and the mill share an order, as two branches that each add an object leave them, so no order puts an
+    // object between them.
+    const std::vector<std::pair<std::string, double>> objects{
+        {"farm", 1.0}, {"mill", 1.0}, {"well", 1.5}, {"barn", 9.0}, {"pond", 10.0}};
+    std::vector<core::guid> ids;
+    for (std::size_t i = 0; i < objects.size(); ++i)
+    {
+        ids.push_back(*core::guid::parse("0000000000000000000000000000000" + std::to_string(i + 1)));
+        directory.write_file("valley.objects/" + object_file_of(ids.back()),
+                             R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" +
+                                 ids.back().to_string() + R"(", "order": )" + std::to_string(objects[i].second) +
+                                 R"(, "nodes": [{"id": 1, "name": ")" + objects[i].first + R"(", "parent": null}]})");
+    }
+    const std::map<std::string, std::string> before = object_files(path);
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene_objects(loaded.scenes, path, {ids[0], ids[1], ids[3]}, true);
+    REQUIRE(scene != nullptr);
+    scene->root.insert(scene->create_node(core::string_id{"shed"}), 1);
+    REQUIRE(runtime::save_scene(*scene, path));
+    for (const std::size_t held : {2, 4})
+    {
+        CHECK(object_files(path).at(object_file_of(ids[held])) == before.at(object_file_of(ids[held])));
+    }
+    runtime::scene* again = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(again != nullptr);
+    CHECK(top_level_names(*again) == std::vector<std::string>{"farm", "shed", "mill", "well", "barn", "pond"});
+}
+
 TEST_CASE("scene serializer: a scene that holds objects back is not baked")
 {
     tests::temporary_directory directory;
