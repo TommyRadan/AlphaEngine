@@ -17,6 +17,14 @@
 // plant scaled up sways the further, and every vertex sinks as it leans,
 // so the plant bends rather than stretches.
 //
+// While the scene has a wind (include/wind.hlsli) it takes the place of the
+// material's: a plant leans the way it blows at the plant's top and sways and
+// flutters by the material's amounts times the wind's speed over
+// FOLIAGE_WIND_SPEED, FOLIAGE_WIND_MOST times at most, so gusts run over a
+// field and a zone's lee stays still. The material's own direction then
+// does not count; its strength, frequency and flutter say how the plant
+// gives.
+//
 // With FOLIAGE_BILLBOARD (a plant's impostor) the mesh is a card standing
 // in its X-Z plane, its foot at the origin: each vertex is placed again
 // where the plant stands, its X along the horizontal that crosses the line
@@ -27,6 +35,11 @@
 #define AE_VERTEX_DISPLACEMENT
 
 #include "include/material_graph.hlsli"
+
+// The speed of a scene's wind, in metres per second, that sways a plant as
+// far as its material says, and how many times as far a faster one can.
+#define FOLIAGE_WIND_SPEED 5.0
+#define FOLIAGE_WIND_MOST 3.0
 
 void displace_vertex(inout float3 world_position,
                      inout float3 world_normal,
@@ -62,6 +75,15 @@ void displace_vertex(inout float3 world_position,
     float lean = wind.z * (0.6 + 0.4 * sin(cycle) + 0.15 * sin(cycle * 2.3 + 1.7));
     float flutter = foliage.y * sin(cycle * 3.7 + dot(local_position, float3(5.1, 4.3, 2.9)));
     float2 along = wind.xy;
+    if (graph_wind_active())
+    {
+        float2 blowing = graph_wind(origin + float3(0.0, 0.0, height * scale)).xy;
+        float speed = length(blowing);
+        float give = min(speed / FOLIAGE_WIND_SPEED, FOLIAGE_WIND_MOST);
+        along = speed > 1e-4 ? blowing / speed : float2(1.0, 0.0);
+        lean *= give;
+        flutter *= give;
+    }
     float2 across = float2(-along.y, along.x);
     float2 offset = (along * lean + across * flutter) * (bend * scale);
     world_position.xy += offset;
