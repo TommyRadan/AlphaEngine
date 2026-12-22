@@ -18,7 +18,10 @@
  *   down, and the negative height maps NDC +y to the target's first row.
  * - **Depth is [0, 1].** The projections of @c core::math put clip-space
  *   z in [0, w], the viewport's depth range is [0, 1], so the stored
- *   window depth is NDC z unchanged: near 0, far 1.
+ *   window depth is NDC z unchanged. Which end is near is the pass's
+ *   choice, which its clear value and compare function follow: near 1 and
+ *   far 0 in every view of the scene (view_depth.hpp), near 0 and far 1 in
+ *   the maps rendered for lights and for surface cache cards.
  * - **The window and the texture origin are the top-left corner.** Row 0
  *   of every target holds the top of its picture, a viewport or scissor
  *   rectangle is measured from the target's top-left corner in pixels

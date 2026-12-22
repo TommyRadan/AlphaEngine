@@ -47,6 +47,9 @@ namespace rendering_engine
      * The pass dispatches nothing without the field, a camera or the
      * pre-pass's depth, and leaves the shadow out without a shadow-casting
      * directional light.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct distance_field_lighting_pass : pass
     {

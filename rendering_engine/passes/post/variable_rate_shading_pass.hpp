@@ -51,6 +51,9 @@ namespace rendering_engine
      * frame by the frames in flight. What a changed map replaces is kept
      * until the next frame, since the scene pass has taken it for the
      * frame being recorded.
+     *
+     * Its depth is a view's: reversed, near 1 and far 0, cleared to 0 and
+     * tested with @ref view_depth_compare (view_depth.hpp).
      */
     struct variable_rate_shading_pass : pass
     {

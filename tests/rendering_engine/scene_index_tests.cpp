@@ -86,7 +86,7 @@ namespace
     math::frustum camera_frustum(const math::vec3& eye, const math::vec3& target)
     {
         const math::mat4 view = math::look_at(eye, target, math::vec3{0.0f, 0.0f, 1.0f});
-        const math::mat4 projection = math::perspective(1.0f, 16.0f / 9.0f, 0.1f, 60.0f);
+        const math::mat4 projection = math::perspective_reversed(1.0f, 16.0f / 9.0f, 0.1f, 60.0f);
         return math::frustum::from_view_projection(projection * view);
     }
 

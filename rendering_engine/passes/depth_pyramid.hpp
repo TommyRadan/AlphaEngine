@@ -30,7 +30,9 @@ namespace rendering_engine
      * then reduces each level into the next, every texel the farthest of
      * the texels it covers (along an odd edge, the extra row or column too),
      * so a texel at any level bounds every depth beneath it from behind. A
-     * box whose nearest depth lies past that bound is hidden. The texture
+     * box whose nearest depth lies past that bound is hidden. The depth is
+     * a view's, reversed (view_depth.hpp), so the farthest is the lowest.
+     * The texture
      * and the bind groups of its levels are rebuilt when the depth's size or
      * texture changes; the levels are written as storage images and read by
      * the culling as one sampled texture.

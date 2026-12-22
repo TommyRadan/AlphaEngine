@@ -29,9 +29,9 @@ namespace rendering_engine
      *     march's neighbourhood. The history is two textures of the march's
      *     size the view keeps, written in turn.
      *  3. Composite: @c volumetric_clouds_composite.hlsl draws the history
-     *     at the far plane with the depth test on, as the sky is drawn, so
-     *     the clouds cover only the sky, blending the sky by their
-     *     transmittance and adding their light.
+     *     at the far plane (depth 0, @ref view_depth_far) with the depth
+     *     test on, as the sky is drawn, so the clouds cover only the sky,
+     *     blending the sky by their transmittance and adding their light.
      *
      * The noises the clouds are carved from (@ref generate_cloud_shape_noise,
      * @ref generate_cloud_detail_noise, @ref generate_cloud_weather) are

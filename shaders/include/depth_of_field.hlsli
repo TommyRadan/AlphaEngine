@@ -42,7 +42,7 @@ struct DepthOfField
 // the window depth d; mirrors depth_of_field_view_depth.
 float dof_view_depth(float d)
 {
-    return u_dof.depth.y / (d + u_dof.depth.x);
+    return u_dof.depth.y / max(d + u_dof.depth.x, 1.0e-12);
 }
 
 // The signed circle of confusion of the window depth d, held to the

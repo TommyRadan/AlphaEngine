@@ -164,6 +164,9 @@ namespace rendering_engine
      *
      * @ref supported is false on a device without compute or indirect draws:
      * the pass then draws directly, as it would without GPU culling.
+     *
+     * Occlusion is tested in the camera view's depth, reversed
+     * (view_depth.hpp); a shadow view is not tested for occlusion.
      */
     class gpu_culling
     {

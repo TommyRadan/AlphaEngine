@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <initializer_list>
 #include <span>
 #include <stdexcept>
@@ -26,6 +27,7 @@
 #include <rendering_engine/passes/post/fsr2_constants.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/render_proxies.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace
 {
@@ -42,8 +44,8 @@ namespace
     }
 
     // The value the lock kernel resets the reconstructed depth to for the
-    // next frame, and the texture starts from: the far plane, 1.0f's bits.
-    constexpr uint32_t far_depth_bits = 0x3f800000u;
+    // next frame, and the texture starts from: the far plane's.
+    constexpr auto far_depth_bits = std::bit_cast<uint32_t>(rendering_engine::view_depth_far);
 
     gpu::bind_group_layout_entry texture_entry(uint32_t binding)
     {
@@ -238,7 +240,7 @@ namespace rendering_engine
             }
 
             // The reconstructed depth keeps the nearest depth an atomic
-            // minimum lands in each texel, starting from the far plane; the
+            // maximum lands in each texel, starting from the far plane; the
             // lock kernel resets it so for every frame after the first.
             const std::vector<uint32_t> far(static_cast<size_t>(render_width) * render_height, far_depth_bits);
             device->write_texture(reconstructed_depth, far.data(), far.size() * sizeof(uint32_t));

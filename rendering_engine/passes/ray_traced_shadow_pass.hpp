@@ -74,6 +74,9 @@ namespace rendering_engine
      * without the ray-tracing scene, a camera, a shadow-casting directional
      * light or the pre-pass's depth; the lit materials then take the
      * cascades' term everywhere.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct ray_traced_shadow_pass : pass
     {

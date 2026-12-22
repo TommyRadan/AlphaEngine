@@ -55,6 +55,9 @@ namespace rendering_engine
      * screen-space reflections. The pass dispatches nothing, and publishes
      * nothing, without the scene and its surfaces, a camera, the pre-pass's
      * depth or the surface target.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct ray_traced_reflection_pass : pass
     {

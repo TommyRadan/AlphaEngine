@@ -44,12 +44,12 @@
 
 // The engine's inputs: HDR scene colour, motion vectors at the render
 // resolution with the jitter already taken out (the velocity pass writes
-// unjittered positions), and depth from 0 at the near plane to 1 at the
+// unjittered positions), and depth from 1 at the near plane to 0 at the
 // far plane.
 #define FFX_FSR2_OPTION_HDR_COLOR_INPUT 1
 #define FFX_FSR2_OPTION_LOW_RESOLUTION_MOTION_VECTORS 1
 #define FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS 0
-#define FFX_FSR2_OPTION_INVERTED_DEPTH 0
+#define FFX_FSR2_OPTION_INVERTED_DEPTH 1
 
 // No RCAS sharpening: the accumulation writes the upscaled image itself.
 #define FFX_FSR2_OPTION_APPLY_SHARPENING 0
@@ -481,11 +481,11 @@ FfxFloat32 LoadReconstructedPrevDepth(FfxUInt32x2 iPxPos)
 #endif
 
 #if defined(FSR2_BIND_UAV_RECONSTRUCTED_PREV_NEAREST_DEPTH)
-// The nearest of the depths reprojected onto a texel: depth grows away
-// from the camera, and a non-negative float orders as its bits do.
+// The nearest of the depths reprojected onto a texel: depth grows towards
+// the camera, and a non-negative float orders as its bits do.
 void StoreReconstructedDepth(FfxUInt32x2 iPxSample, FfxFloat32 fDepth)
 {
-    InterlockedMin(rw_reconstructed_previous_nearest_depth[iPxSample], asuint(fDepth));
+    InterlockedMax(rw_reconstructed_previous_nearest_depth[iPxSample], asuint(fDepth));
 }
 
 void SetReconstructedDepth(FfxUInt32x2 iPxSample, const FfxUInt32 uValue)

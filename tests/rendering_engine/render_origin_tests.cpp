@@ -83,7 +83,7 @@ TEST_CASE("render origin: a view's previous view-projection follows the origin i
     re::view_history history;
     re::camera_proxy camera{};
     camera.view = math::look_at(math::vec3{0.0f, -5.0f, 1.0f}, math::vec3{0.0f, 0.0f, 1.0f}, math::world_up);
-    camera.projection = math::perspective(1.0f, 1.5f, 0.1f, 100.0f);
+    camera.projection = math::perspective_reversed(1.0f, 1.5f, 0.1f, 100.0f);
     const re::camera_proxy_handle handle{0, 1};
 
     history.end(&camera, handle, math::vec2{}, math::dvec3{});

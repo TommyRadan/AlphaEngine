@@ -20,12 +20,12 @@ namespace
 
     math::mat4 perspective_view()
     {
-        return math::perspective(field_of_view, aspect, near_plane, far_plane);
+        return math::perspective_reversed(field_of_view, aspect, near_plane, far_plane);
     }
 
     math::mat4 orthographic_view()
     {
-        return math::ortho(-5.0f, 5.0f, -4.0f, 4.0f, near_plane, far_plane);
+        return math::ortho_reversed(-5.0f, 5.0f, -4.0f, 4.0f, near_plane, far_plane);
     }
 
     // The NDC position @p projection puts the view-space @p point at, its z the depth stored for it.

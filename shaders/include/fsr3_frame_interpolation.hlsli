@@ -45,10 +45,10 @@
 // wave operations, so the kernels ask nothing of a device's subgroups.
 #define FFX_SPD_NO_WAVE_OPERATIONS 1
 
-// The engine's depth runs from 0 at the near plane to 1 at the far plane,
+// The engine's depth runs from 1 at the near plane to 0 at the far plane,
 // and its motion vectors are at the render resolution with the jitter
 // already taken out (the velocity pass writes unjittered positions).
-#define FFX_FRAMEINTERPOLATION_OPTION_INVERTED_DEPTH 0
+#define FFX_FRAMEINTERPOLATION_OPTION_INVERTED_DEPTH 1
 #define FFX_FRAMEINTERPOLATION_OPTION_JITTERED_MOTION_VECTORS 0
 #define FFX_FRAMEINTERPOLATION_OPTION_LOW_RES_MOTION_VECTORS 1
 
@@ -528,11 +528,11 @@ FfxFloat32 RWLoadReconstructedDepthPreviousFrame(FfxInt32x2 iPxPos)
     return ffxAsFloat(rw_reconstructed_depth_previous_frame[iPxPos]);
 }
 
-// The nearest depth landing in a texel: an atomic minimum of the depths'
+// The nearest depth landing in a texel: an atomic maximum of the depths'
 // bits, which order as the depths do for depths of one sign.
 void UpdateReconstructedDepthPreviousFrame(FfxInt32x2 iPxSample, FfxFloat32 fDepth)
 {
-    InterlockedMin(rw_reconstructed_depth_previous_frame[iPxSample], ffxAsUInt32(fDepth));
+    InterlockedMax(rw_reconstructed_depth_previous_frame[iPxSample], ffxAsUInt32(fDepth));
 }
 #endif
 
@@ -554,7 +554,7 @@ void StoreReconstructedDepthInterpolatedFrame(FfxInt32x2 iPxPos, FfxFloat32 valu
 
 void UpdateReconstructedDepthInterpolatedFrame(FfxInt32x2 iPxSample, FfxFloat32 fDepth)
 {
-    InterlockedMin(rw_reconstructed_depth_interpolated_frame[iPxSample], ffxAsUInt32(fDepth));
+    InterlockedMax(rw_reconstructed_depth_interpolated_frame[iPxSample], ffxAsUInt32(fDepth));
 }
 #endif
 

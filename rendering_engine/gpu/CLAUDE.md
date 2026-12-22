@@ -18,6 +18,8 @@ The separate `alpha_shaderc` executable also links assets to generate material g
   Account for Vulkan, Direct3D 12, Metal, WebGPU and null when changing a shared operation.
 - Keep the [coordinate convention](coordinate_convention.hpp) consistent for swapchain and off-screen targets.
   NDC is y-up with counter-clockwise front faces and depth in `[0, 1]`.
+  A view of the scene has reversed depth, near 1 and far 0, through [view_depth.hpp](../view_depth.hpp).
+  Shadow maps and surface cache cards have near 0 and far 1.
   Window and texture coordinates start at the top left.
   Use the cube-face projection and winding helpers together.
 

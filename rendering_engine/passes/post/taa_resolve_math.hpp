@@ -51,8 +51,7 @@ namespace rendering_engine
     std::array<float, 4> catmull_rom_weights(float t);
 
     // The index, into a row-major 3x3 neighbourhood of depths, of the one
-    // closest to the camera (the smallest depth, the convention's near
-    // plane at 0); the centre (4) wins a tie.
+    // closest to the camera (view_depth.hpp); the centre (4) wins a tie.
     std::size_t closest_depth_texel(const std::array<float, 9>& depths);
 
     // An axis-aligned box in colour space.

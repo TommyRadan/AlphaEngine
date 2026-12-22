@@ -42,7 +42,7 @@ namespace rendering_engine
      *        from the mesh's object space to clip space: the card's first
      *        tangent across x and its second down y, each over the card's
      *        box from -1 to 1, and the depth from the face it looks from (0)
-     *        to the opposite face (1), each face moved out by a margin of a
+     *        to the opposite face (1, unlike a view's reversed depth), each face moved out by a margin of a
      *        thousandth of the box's largest side, so a surface lying on a
      *        face is drawn.
      */

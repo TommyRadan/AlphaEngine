@@ -38,6 +38,9 @@ namespace rendering_engine
      * draw asks nothing), through their geometry's position and first
      * texture coordinate (the vertex formats that have one keep it right
      * after the position), placed by their draw record.
+     *
+     * Its depth is a view's: reversed, near 1 and far 0, cleared to 0 and
+     * tested with @ref view_depth_compare (view_depth.hpp).
      */
     class virtual_texture_feedback_pass final : public pass
     {

@@ -35,7 +35,7 @@ namespace
 
     core::math::mat4 camera_projection()
     {
-        return core::math::perspective(field_of_view, 16.0f / 9.0f, near_clip, far_clip);
+        return core::math::perspective_reversed(field_of_view, 16.0f / 9.0f, near_clip, far_clip);
     }
 
     lens_settings portrait_lens()
@@ -124,14 +124,14 @@ TEST_CASE("depth of field: the view depth of a window depth inverts the perspect
         const float window = clip_z / clip_w;
         CHECK(rendering_engine::depth_of_field_view_depth(projection, window) == doctest::Approx(depth).epsilon(1e-3));
     }
-    CHECK(rendering_engine::depth_of_field_view_depth(projection, 0.0f) == doctest::Approx(near_clip));
-    CHECK(rendering_engine::depth_of_field_view_depth(projection, 1.0f) == doctest::Approx(far_clip).epsilon(1e-3));
+    CHECK(rendering_engine::depth_of_field_view_depth(projection, 1.0f) == doctest::Approx(near_clip));
+    CHECK(rendering_engine::depth_of_field_view_depth(projection, 0.0f) == doctest::Approx(far_clip).epsilon(1e-3));
 }
 
 TEST_CASE("depth of field: only a perspective camera whose lens asks draws it, while the renderer allows it")
 {
     const core::math::mat4 perspective = camera_projection();
-    const core::math::mat4 orthographic = core::math::ortho(-4.0f, 4.0f, -2.0f, 2.0f, 0.1f, 100.0f);
+    const core::math::mat4 orthographic = core::math::ortho_reversed(-4.0f, 4.0f, -2.0f, 2.0f, 0.1f, 100.0f);
     CHECK(rendering_engine::depth_of_field_perspective(perspective));
     CHECK_FALSE(rendering_engine::depth_of_field_perspective(orthographic));
     CHECK_FALSE(rendering_engine::depth_of_field_perspective(core::math::mat4{}));
@@ -264,7 +264,7 @@ TEST_CASE("depth of field: a frame's plan in half-resolution pixels and its para
     CHECK(frame.max_radius == doctest::Approx(0.02f * 1080.0f * 0.5f));
     CHECK(frame.kernel.size() == 25);
     CHECK(frame.tile_reach == rendering_engine::depth_of_field_tile_reach(frame.max_radius));
-    CHECK(frame.depth_scale / (0.0f + frame.depth_offset) == doctest::Approx(near_clip));
+    CHECK(frame.depth_scale / (1.0f + frame.depth_offset) == doctest::Approx(near_clip));
 
     const auto params = rendering_engine::pack_depth_of_field_params(frame);
     CHECK(params.size() == 4 * (2 + rendering_engine::depth_of_field_max_taps));

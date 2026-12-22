@@ -21,7 +21,7 @@ const core::math::mat4 rendering_engine::perspective_camera::get_projection_matr
         return m_projection;
     }
 
-    m_projection = core::math::perspective(m_field_of_view, m_aspect_ratio, m_near_clip, m_far_clip);
+    m_projection = core::math::perspective_reversed(m_field_of_view, m_aspect_ratio, m_near_clip, m_far_clip);
     m_is_projection_matrix_dirty = false;
     return m_projection;
 }

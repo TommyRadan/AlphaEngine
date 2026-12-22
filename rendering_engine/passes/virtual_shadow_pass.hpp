@@ -52,6 +52,8 @@ namespace rendering_engine
      * through @c virtual_shadow_filtered and @c virtual_face_shadow in @c shaders/include/shadows.hlsli. The
      * pool is shared by the views, each keeping its own buffer; a view that renders after another view drew
      * into the pool starts from an empty cache, as the local-light atlas does.
+     *
+     * The pool keeps the light's convention, not a view's: near 0 and far 1, cleared to 1 and tested with less.
      */
     struct virtual_shadow_pass : pass
     {

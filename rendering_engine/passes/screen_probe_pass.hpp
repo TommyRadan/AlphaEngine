@@ -60,6 +60,9 @@ namespace rendering_engine
      * the one its lighting pass left the frame before. The pass dispatches
      * nothing, and publishes nothing, without the scene, the cache, a
      * camera, the pre-pass's depth or the surface target.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct screen_probe_pass : pass
     {

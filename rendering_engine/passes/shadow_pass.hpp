@@ -74,6 +74,9 @@ namespace rendering_engine
      * the lit shaders filter the light by behind those casters
      * (@ref directional_shadow_data::transmittance). A coloured caster its
      * template cannot draw there casts dithered.
+     *
+     * The map keeps the light's convention, not a view's: near 0 and far 1,
+     * cleared to 1 and tested with less.
      */
     struct shadow_pass : pass
     {

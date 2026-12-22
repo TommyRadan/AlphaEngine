@@ -56,7 +56,7 @@ namespace rendering_engine
      * loads the scene depth rather than clearing it and draws every
      * pre-passed item (@ref material::draws_in_depth_prepass) with its
      * @ref material::depth_prepassed_pipeline — depth writes off, a
-     * less-or-equal test — so each covered pixel shades once; the other
+     * nearer-or-equal test — so each covered pixel shades once; the other
      * items keep their ordinary variant.
      *
      * A frame whose draw list is longer than the parallel draw threshold
@@ -120,6 +120,9 @@ namespace rendering_engine
      *
      * Draws into @ref frame_resources::scene_color and its depth; skipped
      * when no camera is attached.
+     *
+     * Its depth is a view's: reversed, near 1 and far 0, cleared to 0 and
+     * tested with @ref view_depth_compare (view_depth.hpp).
      */
 
     struct scene_pass : pass, depth_prepass_source, order_independent_source

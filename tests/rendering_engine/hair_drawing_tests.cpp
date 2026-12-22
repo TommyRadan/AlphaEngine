@@ -430,7 +430,7 @@ TEST_CASE("hair drawing: a view draws a hair, its opacity map once a frame and i
     REQUIRE(renderer.drawn() == 1);
 
     re::camera_proxy camera;
-    camera.projection = math::perspective(1.0f, 16.0f / 9.0f, 0.1f, 100.0f);
+    camera.projection = math::perspective_reversed(1.0f, 16.0f / 9.0f, 0.1f, 100.0f);
     re::light_proxy sun;
     sun.direction = math::normalize(math::vec3{0.2f, 0.1f, -1.0f});
     re::view_lights lights;
@@ -534,7 +534,7 @@ TEST_CASE("hair drawing: the cascades take the view's level, which a probe's cap
     REQUIRE(renderer.level(0) == re::hair_level::strands);
 
     re::camera_proxy camera;
-    camera.projection = math::perspective(1.0f, 16.0f / 9.0f, 0.1f, 100.0f);
+    camera.projection = math::perspective_reversed(1.0f, 16.0f / 9.0f, 0.1f, 100.0f);
     re::light_proxy sun;
     sun.direction = math::normalize(math::vec3{0.2f, 0.1f, -1.0f});
     re::view_lights lights;

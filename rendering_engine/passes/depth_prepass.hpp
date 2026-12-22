@@ -43,9 +43,12 @@ namespace rendering_engine
      * depth-tested or not depth-writing, or a template whose fragment stage
      * decides coverage) are skipped. The scene pass then loads the depth
      * and draws each pre-passed surface with depth writes off and a
-     * less-or-equal test (@ref material::depth_prepassed_pipeline), so a
+     * nearer-or-equal test (@ref material::depth_prepassed_pipeline), so a
      * covered pixel is shaded once, while everything the pre-pass skipped
-     * keeps its ordinary less-and-write variant against the same buffer.
+     * keeps its ordinary test-and-write variant against the same buffer.
+     *
+     * The depth is a view's: reversed, near 1 and far 0, cleared to 0 and
+     * tested with @ref view_depth_compare (view_depth.hpp).
      *
      * Both passes must produce bit-identical depth for a surface. The
      * pre-pass therefore draws each item through its material's own

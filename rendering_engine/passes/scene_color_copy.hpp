@@ -50,10 +50,10 @@ namespace rendering_engine
      * then averages each level into the next (along an odd edge, the extra
      * row or column too), so a surface reads what lies behind it blurred by
      * its roughness at the level the roughness selects. The first level's
-     * alpha keeps one minus the scene depth there, which a reader turns
-     * into the view depth of what lies behind it: 0 where the opaque queue
-     * drew nothing, and, unlike the depth itself, fine enough in 16 bits
-     * far from the eye. The further levels' alpha is 1. The texture and
+     * alpha keeps the scene depth there, reversed (view_depth.hpp), which a
+     * reader turns into the view depth of what lies behind it: 0 where the
+     * opaque queue drew nothing, and fine enough in 16 bits far from the
+     * eye. The further levels' alpha is 1. The texture and
      * the bind groups of its levels are made by @ref resize, and the copy's
      * group again when the scene colour's or depth's texture changes; the
      * levels are written as storage images and read by the materials as

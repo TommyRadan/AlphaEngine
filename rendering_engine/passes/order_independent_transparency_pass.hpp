@@ -42,6 +42,9 @@ namespace rendering_engine
      *
      * Draws nothing, and binds no target, on a frame without such a surface in
      * view or without a camera.
+     *
+     * Tests with @ref view_depth_compare against the scene depth: reversed,
+     * near 1 and far 0 (view_depth.hpp).
      */
     struct order_independent_transparency_pass : pass
     {

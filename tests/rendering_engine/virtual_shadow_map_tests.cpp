@@ -41,7 +41,7 @@ namespace
         test_camera camera{};
         camera.eye = eye;
         camera.view = math::look_at(eye, eye + math::vec3{1.0f, 0.0f, 0.0f}, math::vec3{0.0f, 0.0f, 1.0f});
-        camera.projection = math::perspective(1.0472f, 16.0f / 9.0f, 0.1f, 200.0f);
+        camera.projection = math::perspective_reversed(1.0472f, 16.0f / 9.0f, 0.1f, 200.0f);
         return camera;
     }
 

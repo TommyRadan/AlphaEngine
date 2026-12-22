@@ -240,8 +240,10 @@ bool cull_occluded(float4x4 viewProjection, float3 boxMin, float3 boxMax)
         depth_farthest(depth_farthest(cull_pyramid_depth(a, level), cull_pyramid_depth(int2(b.x, a.y), level)),
                        depth_farthest(cull_pyramid_depth(int2(a.x, b.y), level), cull_pyramid_depth(b, level)));
     // A margin above the depth buffer's precision keeps a box that touches
-    // its occluder drawn.
-    return depth_is_nearer(farthest, nearest, 1.0e-5);
+    // its occluder drawn: a ten-thousandth of the distance, since reversed
+    // depth is one over it, and what rounding leaves of an orthographic
+    // view's far depths.
+    return depth_is_nearer(farthest, nearest, nearest * 1.0e-4 + 5.0e-7);
 }
 
 #endif // AE_GPU_CULL_HLSLI

@@ -19,7 +19,7 @@ namespace
         re::camera_proxy camera{};
         const math::vec3 eye{x, 0.0f, 0.0f};
         camera.view = math::look_at(eye, eye + math::vec3{0.0f, 0.0f, -1.0f}, math::vec3{0.0f, 1.0f, 0.0f});
-        camera.projection = math::perspective(1.0f, 1.5f, 0.1f, 100.0f);
+        camera.projection = math::perspective_reversed(1.0f, 1.5f, 0.1f, 100.0f);
         return camera;
     }
 

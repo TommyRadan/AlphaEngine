@@ -42,7 +42,7 @@
  *   (@c particle_draw.hlsl, a pipeline per blend mode, and per mesh
  *   format and blend mode for a mesh emitter) over the scene colour,
  *   without a depth attachment: the fragment stage reads the scene depth
- *   for the soft fade and the depth test. In the frame's primary view it
+ *   (reversed, view_depth.hpp) for the soft fade and the depth test. In the frame's primary view it
  *   then keeps a coarse grid of the scene depth
  *   (@c particle_depth.hlsl), which the next frame's simulation bounces
  *   particles off.

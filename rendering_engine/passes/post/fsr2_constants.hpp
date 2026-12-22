@@ -88,8 +88,8 @@ namespace rendering_engine
     };
 
     /**
-     * @brief @ref fsr2_view_factors for the engine's @p projection (right-handed, depth 0 at the near plane and
-     *        1 at the far one, as @c core::math::perspective builds it).
+     * @brief @ref fsr2_view_factors for a view's @p projection (right-handed, depth 1 at the near plane and 0
+     *        at the far one, finite or at infinity: @ref view_depth_near).
      *
      * For a perspective projection, finite or infinite, the factors are exact: they are read from the matrix,
      * where FSR 2's reference derives the same values from the near and far planes and the field of view. An

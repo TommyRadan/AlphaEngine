@@ -145,8 +145,8 @@ namespace rendering_engine
     /**
      * @brief The view depth, a positive distance along the camera's forward
      *        axis, of the window depth @p depth through the perspective
-     *        @p projection (the engine's [0, 1] depth: the near plane at 0,
-     *        the far plane at 1). Mirrored by @c dof_view_depth.
+     *        @p projection of a view (view_depth.hpp: the near plane at 1,
+     *        the far plane at 0). Mirrored by @c dof_view_depth.
      */
     ALPHA_API float depth_of_field_view_depth(const core::math::mat4& projection, float depth) noexcept;
 

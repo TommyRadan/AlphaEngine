@@ -383,7 +383,7 @@ namespace rendering_engine
         camera_proxy camera{};
         camera.world = camera_world;
         camera.view = view_matrix_from_world(camera_world);
-        camera.projection = core::math::perspective(core::math::pi * 0.5f, 1.0f, capture_near, capture_far);
+        camera.projection = core::math::perspective_reversed(core::math::pi * 0.5f, 1.0f, capture_near, capture_far);
         m_capture_view_projection = camera.projection * camera.view;
         camera.frustum = core::math::frustum::from_view_projection(m_capture_view_projection);
         camera.culling_mask = layer_all & ~layer_editor;

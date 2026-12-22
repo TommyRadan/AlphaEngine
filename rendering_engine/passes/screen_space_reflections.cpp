@@ -129,16 +129,18 @@ namespace rendering_engine
                                const core::math::vec4& clip_end,
                                screen_space_ray& ray) noexcept
     {
-        // Depth spans [0, w]: a point with negative z lies before the near
+        // The near plane is at z = w: a point with z past it lies before the
         // plane.
-        if (clip_start.z < 0.0f || clip_start.w <= 0.0f)
+        const float start_ahead = clip_start.w - clip_start.z;
+        if (start_ahead < 0.0f || clip_start.w <= 0.0f)
         {
             return false;
         }
         core::math::vec4 end = clip_end;
-        if (end.z < 0.0f)
+        const float end_ahead = end.w - end.z;
+        if (end_ahead < 0.0f)
         {
-            const float t = clip_start.z / (clip_start.z - end.z);
+            const float t = start_ahead / (start_ahead - end_ahead);
             end = clip_start + (end - clip_start) * t;
         }
         if (end.w <= 0.0f)

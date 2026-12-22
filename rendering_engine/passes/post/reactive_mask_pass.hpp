@@ -46,6 +46,9 @@ namespace rendering_engine
      * to 0 every frame something reads it and nothing else is drawn when no
      * draw is reactive; while nothing reads it (temporal AA, which takes no
      * mask) the frame graph culls the pass and allocates no target.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct reactive_mask_pass : pass
     {

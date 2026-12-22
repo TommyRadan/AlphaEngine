@@ -18,7 +18,7 @@ const core::math::mat4 rendering_engine::orthographic_camera::get_projection_mat
         return m_projection;
     }
 
-    m_projection = core::math::ortho(
+    m_projection = core::math::ortho_reversed(
         -m_x_magnification, m_x_magnification, -m_y_magnification, m_y_magnification, m_near_clip, m_far_clip);
     m_is_projection_matrix_dirty = false;
     return m_projection;

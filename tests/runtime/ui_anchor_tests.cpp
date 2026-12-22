@@ -37,7 +37,7 @@ namespace
     // A camera at the origin looking along +X, the engine's forward, with +Z up.
     math::mat4 view_projection()
     {
-        const math::mat4 projection = math::perspective(1.0471976f, k_screen.x / k_screen.y, 0.1f, 1000.0f);
+        const math::mat4 projection = math::perspective_reversed(1.0471976f, k_screen.x / k_screen.y, 0.1f, 1000.0f);
         return projection * rendering_engine::view_matrix_from_world(math::mat4{});
     }
 

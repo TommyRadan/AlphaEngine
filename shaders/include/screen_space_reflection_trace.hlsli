@@ -46,13 +46,16 @@ bool ssr_clip(float4 clipStart, float4 clipEnd, out float3 start, out float3 end
 {
     start = (float3)0.0;
     end = (float3)0.0;
-    if (clipStart.z < 0.0 || clipStart.w <= 0.0)
+    // The near plane is at z = w.
+    float startAhead = clipStart.w - clipStart.z;
+    float endAhead = clipEnd.w - clipEnd.z;
+    if (startAhead < 0.0 || clipStart.w <= 0.0)
     {
         return false;
     }
-    if (clipEnd.z < 0.0)
+    if (endAhead < 0.0)
     {
-        float t = clipStart.z / (clipStart.z - clipEnd.z);
+        float t = startAhead / (startAhead - endAhead);
         clipEnd = clipStart + (clipEnd - clipStart) * t;
     }
     if (clipEnd.w <= 0.0)

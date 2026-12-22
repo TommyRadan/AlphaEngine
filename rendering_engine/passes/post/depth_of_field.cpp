@@ -108,8 +108,9 @@ namespace rendering_engine
     float depth_of_field_view_depth(const core::math::mat4& projection, float depth) noexcept
     {
         // The window depth of a point at the view depth v is
-        // (P22 (-v) + P23) / v, solved for v.
-        return element(projection, 2, 3) / (depth + element(projection, 2, 2));
+        // (P22 (-v) + P23) / v, solved for v; the sum is 0 on a far plane at
+        // infinity.
+        return element(projection, 2, 3) / std::max(depth + element(projection, 2, 2), 1e-12f);
     }
 
     bool depth_of_field_active(const depth_of_field_settings& settings,

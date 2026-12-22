@@ -21,7 +21,7 @@ namespace
 
     math::mat4 camera_projection()
     {
-        return math::perspective(1.0f, 16.0f / 9.0f, 0.1f, 100.0f);
+        return math::perspective_reversed(1.0f, 16.0f / 9.0f, 0.1f, 100.0f);
     }
 
     math::mat4 camera_view(const math::vec3& eye)
