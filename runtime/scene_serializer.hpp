@@ -275,6 +275,13 @@ namespace runtime
      *        @p layout, which becomes the scene's (@c scene::set_source_split):
      *        how a scene is converted from one form to the other.
      *
+     * A save deletes an object file only when the scene loaded the object
+     * from it or wrote it (@c scene::own_files) and the object's node is
+     * gone, also where the file was renamed since. Any other it does not
+     * write stays, with a warning that names it: it could not be read, or
+     * another program added it since the load. Only a scene saved for the
+     * first time to a path it did not come from replaces all that is there.
+     *
      * A split save gives each top-level node that lacks one (or shares one
      * with an earlier sibling, a copy's) an object GUID and keeps the orders
      * the nodes have where they still ascend; see @ref write_scene_file for
@@ -292,7 +299,9 @@ namespace runtime
      * given where the entry lacks them). Either way a file is written only
      * when its text differs from what it holds, and every object file in
      * the scene's object directory that the write does not keep — a removed
-     * object's, or all of them when writing the whole form — is deleted.
+     * object's, or all of them when writing the whole form — is deleted. A
+     * document does not say which files its @ref scene_document::read left
+     * out, so those go too: @ref save_scene keeps them.
      * @return false, with @p error set, when a file cannot be written.
      */
     ALPHA_API bool write_scene_file(const scene_document& document,
@@ -359,6 +368,10 @@ namespace runtime
      * (@c scene::source_split), and what the level gave the
      * nodes marked for save games (@c mark_save_baseline,
      * runtime/save_game.hpp). Not callable while the scenes are updating.
+     *
+     * An object of a split scene that is an instance of a prefab that cannot
+     * be read is left out with every node of its file, which a save keeps
+     * (@c scene::own_files).
      */
     ALPHA_API scene* load_scene(scene_manager& scenes, const std::filesystem::path& path, bool additive = false);
 

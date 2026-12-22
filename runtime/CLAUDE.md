@@ -35,6 +35,7 @@ Check [scheduler tests](../tests/runtime/scheduler_tests.cpp) when changing orde
 - [Reflection](reflection.hpp) drives both persistence and cloning.
   Use a handle field for data copied in memory but excluded from scene files.
   Check [scene round trips](../tests/runtime/scene_serializer_tests.cpp), cloning and prefab overrides when changing fields.
+- Saving a [split scene](scene_serializer.hpp) deletes only the object files that are the scene's own (`scene::own_files`).
 
 ## Crossing subsystem boundaries
 

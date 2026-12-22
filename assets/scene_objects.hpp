@@ -42,12 +42,15 @@
 #pragma once
 
 #include <filesystem>
+#include <limits>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/guid.hpp>
 
 namespace assets
 {
@@ -81,15 +84,36 @@ namespace assets
      *
      * Every file in @p objects whose name does not end in
      * @ref scene_object_extension is ignored. An object file that cannot be
-     * read as one, or whose GUID another file has already given, is left
-     * out, with a line in @p problems naming it. With @p keep_object_keys
-     * each object's own node carries its @c "guid" and @c "order".
+     * read as one is left out, with a line in @p problems naming it, and so
+     * is all but one of the files that give the same GUID: the one named
+     * after it is joined, or the first by name when none is. With
+     * @p keep_object_keys each object's own node carries its @c "guid" and
+     * @c "order". When @p joined is not null it receives the files that were
+     * joined, by name, with the object each gives.
      */
     ALPHA_API std::optional<std::string> join_scene_objects(std::string_view scene_text,
                                                             const std::vector<scene_object_source>& objects,
                                                             bool keep_object_keys,
                                                             std::vector<std::string>& problems,
-                                                            std::string* error = nullptr);
+                                                            std::string* error = nullptr,
+                                                            std::map<std::string, core::guid>* joined = nullptr);
+
+    /** @brief What an object file gives of its object beside its nodes (@ref read_scene_object_header). */
+    struct scene_object_header
+    {
+        /** @brief The object's identity, its @c "guid", wherever its file is named otherwise. */
+        core::guid id;
+        /** @brief Its @c "order", or NaN when the file has none. */
+        double order{std::numeric_limits<double>::quiet_NaN()};
+    };
+
+    /**
+     * @brief Reads the header of the object file @p file through the VFS,
+     *        without the nodes of a file a save wrote; @c std::nullopt when
+     *        it cannot be read or gives no @c "guid" that is 32 hex digits.
+     *        A file with a header may still be unfit to join.
+     */
+    ALPHA_API std::optional<scene_object_header> read_scene_object_header(const std::filesystem::path& file);
 
     /**
      * @brief The native scene file @p scene as one document: its text when
