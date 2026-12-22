@@ -77,6 +77,8 @@ target_sources(alpha_render PRIVATE
     virtual_shadow_map.hpp
     virtual_shadow_pass.cpp
     virtual_shadow_pass.hpp
+    aerial_perspective_pass.cpp
+    aerial_perspective_pass.hpp
     atmosphere_pass.cpp
     atmosphere_pass.hpp
     skybox_pass.cpp

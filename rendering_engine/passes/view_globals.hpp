@@ -21,6 +21,7 @@
 
 #include <core/math/mat4.hpp>
 #include <core/math/vec4.hpp>
+#include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/wind/wind_field.hpp>
 
 namespace rendering_engine
@@ -85,9 +86,19 @@ namespace rendering_engine
         // The scene's wind, all zero without one (wind/wind_field.hpp,
         // shaders/include/wind.hlsli).
         wind_block wind;
+        // The view's aerial perspective volume (aerial_perspective_data,
+        // passes/frame_resources.hpp): x where its near slices end, y where
+        // its far ones do, in kilometres, z 1 for an orthographic view, else
+        // 0; all 0, which leaves every surface as it is, on a frame the
+        // aerial perspective pass publishes none.
+        core::math::vec4 aerial_perspective;
+        // The terms the reduced lit path (render_feature::full_lit_path)
+        // estimates the same air with in the volume's place; zeros with it.
+        aerial_perspective_estimate aerial_estimate;
     };
 
-    static_assert(sizeof(view_globals) == 1200, "ViewGlobals is seven std140 mat4s, eleven vec4s and the wind's block");
+    static_assert(sizeof(view_globals) == 1296,
+                  "ViewGlobals is seven std140 mat4s, seventeen vec4s and the wind's block");
     static_assert(offsetof(view_globals, view) == 0);
     static_assert(offsetof(view_globals, projection) == 64);
     static_assert(offsetof(view_globals, view_projection) == 128);
@@ -107,6 +118,8 @@ namespace rendering_engine
     static_assert(offsetof(view_globals, reflection_lens) == 592);
     static_assert(offsetof(view_globals, subsurface) == 608);
     static_assert(offsetof(view_globals, wind) == 624);
+    static_assert(offsetof(view_globals, aerial_perspective) == 1200);
+    static_assert(offsetof(view_globals, aerial_estimate) == 1216);
 
     // The block for @p ctx's active camera, which must be non-null. With
     // @p apply_jitter the projection (and everything derived from it)

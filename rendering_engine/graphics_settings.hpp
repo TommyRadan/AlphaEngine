@@ -172,9 +172,10 @@ namespace rendering_engine
          * Such a device lights the scene on the reduced path, which leaves out the features the render feature plan
          * lists for it: ray-traced shadows and reflections, dynamic global illumination, screen-space reflections, the
          * distance field's shadows, decals, light functions, light profiles, and the maps of a standard material's glTF
-         * extensions where it has more maps than fit. A game that looks right without them turns this on in its
-         * project's settings. Off, the default, the game refuses to start there and says why. A device at or above the
-         * limits draws the full path whatever this says. Read once during rendering-engine init.
+         * extensions where it has more maps than fit. The surfaces estimate the atmosphere's air in front of them. A
+         * game that looks right without them turns this on in its project's settings. Off, the default, the game
+         * refuses to start there and says why. A device at or above the limits draws the full path whatever this says.
+         * Read once during rendering-engine init.
          */
         bool reduced_lit_path{false};
 

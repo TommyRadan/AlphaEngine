@@ -701,13 +701,15 @@ namespace rendering_engine
          * While it is enabled the renderer builds its model (again whenever
          * the settings change, the tables spread over the job pool), draws
          * the sky through it in place of the environment's cube map (the
-         * atmosphere pass and the skybox), colours every view's
-         * directional lights by the transmittance toward them from the
-         * view's camera, and lights the scene's ambient and reflections
-         * from an environment it builds from the same sky, at the ground,
-         * whenever the sun (the first enabled directional light) has moved
-         * by @ref atmosphere_settings::environment_update_angle or changed
-         * its illuminance, in place of the environment
+         * atmosphere pass and the skybox), sees every view's surfaces,
+         * particles and clouds through its air (the aerial perspective pass,
+         * unless @ref atmosphere_settings::aerial_perspective is off),
+         * colours every view's directional lights by the transmittance
+         * toward them from the view's camera, and lights the scene's ambient
+         * and reflections from an environment it builds from the same sky, at
+         * the ground, whenever the sun (the first enabled directional light)
+         * has moved by @ref atmosphere_settings::environment_update_angle or
+         * changed its illuminance, in place of the environment
          * @ref set_environment sets, which it hands back once the
          * atmosphere is disabled. Each takes effect from the next frame.
          */
@@ -826,15 +828,16 @@ namespace rendering_engine
         // them), and its revision, which moves with every model; null while
         // the world's atmosphere is disabled (see @ref set_atmosphere).
         std::unique_ptr<atmosphere_model> m_atmosphere;
-        atmosphere_settings m_atmosphere_settings{};
         uint64_t m_atmosphere_revision{0};
 
         // The environment built from the atmosphere's sky, the sun and the
         // model revision it was built for; released in @ref quit after the
         // materials that bind it.
         std::unique_ptr<environment_probe> m_atmosphere_environment;
-        atmosphere_sun m_atmosphere_environment_sun{};
         uint64_t m_atmosphere_environment_revision{0};
+        atmosphere_sun m_atmosphere_environment_sun{};
+        // Beside the sun, which fills the padding either leaves alone.
+        atmosphere_settings m_atmosphere_settings{};
 
         // The environment set_environment last set, which the world and
         // the materials take while no atmosphere environment stands in.

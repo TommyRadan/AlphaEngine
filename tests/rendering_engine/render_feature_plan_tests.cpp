@@ -130,6 +130,7 @@ TEST_CASE("render feature plan: a WebGPU device at the default limits takes the 
                                          "light_functions",
                                          "light_profiles",
                                          "material_extension_maps",
+                                         "surface_aerial_perspective",
                                          "hair_simulation"};
     for (const std::string& name : left_out)
     {
@@ -153,7 +154,8 @@ TEST_CASE("render feature plan: a WebGPU device at the default limits takes the 
                                              re::render_feature::decals,
                                              re::render_feature::light_functions,
                                              re::render_feature::light_profiles,
-                                             re::render_feature::material_extension_maps})
+                                             re::render_feature::material_extension_maps,
+                                             re::render_feature::surface_aerial_perspective})
     {
         CHECK(plan.entry(feature).missing == "the full lit path");
     }
@@ -162,9 +164,13 @@ TEST_CASE("render feature plan: a WebGPU device at the default limits takes the 
     CHECK(std::string(plan.entry(re::render_feature::screen_probes).fallback) ==
           "no screen probes; the lighting stays baked");
     CHECK(std::string(plan.entry(re::render_feature::decals).fallback) == "no decal is drawn");
+    CHECK(std::string(plan.entry(re::render_feature::surface_aerial_perspective).fallback) ==
+          "the lit surfaces estimate the air in front of them, lit all the way as it is at the camera");
     CHECK(plan.entry(re::render_feature::hair_simulation).missing ==
           "9 storage buffers per shader stage (the device has 8)");
-    // The shadow maps, the ambient occlusion, the probes and the particles stay.
+    // The shadow maps, the ambient occlusion, the probes, the particles and the air's volume, which the particles, the
+    // hair and the clouds read, stay.
+    CHECK(plan.runs(re::render_feature::aerial_perspective));
     CHECK(plan.runs(re::render_feature::screen_space_effects));
     CHECK(plan.runs(re::render_feature::reflection_probes));
     CHECK(plan.runs(re::render_feature::particles));
@@ -206,8 +212,13 @@ TEST_CASE("render feature plan: a device without compute takes every compute pat
 {
     const re::render_feature_plan plan = plan_for(gpu::backend_type::null);
     // The lit surfaces' inputs are no compute path, and a device that states no limit takes them all.
-    const std::set<std::string> full{
-        "full_lit_path", "decals", "light_functions", "light_profiles", "material_extension_maps", "shadow_map_size"};
+    const std::set<std::string> full{"full_lit_path",
+                                     "decals",
+                                     "light_functions",
+                                     "light_profiles",
+                                     "material_extension_maps",
+                                     "surface_aerial_perspective",
+                                     "shadow_map_size"};
     for (const re::render_feature_entry& entry : plan.entries())
     {
         CAPTURE(entry.name);
@@ -284,6 +295,24 @@ TEST_CASE("render feature plan: the compute paths run on every backend with comp
     {
         CHECK(none.entry(feature).missing == "compute");
     }
+}
+
+TEST_CASE("render feature plan: the aerial perspective needs compute and a half-float storage texture")
+{
+    for (const gpu::backend_type backend :
+         {gpu::backend_type::vulkan, gpu::backend_type::d3d12, gpu::backend_type::metal, gpu::backend_type::webgpu})
+    {
+        CHECK(plan_for(backend).runs(re::render_feature::aerial_perspective));
+    }
+    re::render_device_caps caps = re::render_device_profile(gpu::backend_type::vulkan);
+    caps.rgba16_float_storage = false;
+    const re::render_feature_plan plan = re::plan_render_features(caps);
+    CHECK_FALSE(plan.runs(re::render_feature::aerial_perspective));
+    CHECK(plan.entry(re::render_feature::aerial_perspective).missing == "rgba16_float storage");
+    CHECK(std::string(plan.entry(re::render_feature::aerial_perspective).fallback) ==
+          "no air in front of the surfaces; the atmosphere shows in the sky and the light alone");
+    CHECK(plan_for(gpu::backend_type::null).entry(re::render_feature::aerial_perspective).missing ==
+          "compute, rgba16_float storage");
 }
 
 TEST_CASE("render feature plan: the path tracer walks its own hierarchy where the device has no ray queries")

@@ -34,6 +34,7 @@
 #define brdfLut material_texture_2d(environment_brdf)
 #define brdfLut_sampler material_sampler(environment_brdf)
 
+#include "include/aerial_perspective.hlsli"
 #include "include/lit_shading.hlsli"
 #include "include/scene_color_copy.hlsli"
 
@@ -251,7 +252,8 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     // Over an opaque surface, the body scatters back what the water absorbs
     // of the light that reaches it, the foam covers both, and what lies
     // behind shows through what the surface does not reflect, unlit by the
-    // water's lights (as its emission, ahead of the fog). Elsewhere what lies
+    // water's lights (as its emission, ahead of the air and the fog, without
+    // the air it was already seen through). Elsewhere what lies
     // behind shows through what the surface neither reflects nor hides in its
     // body, by the blend, which weighs the colour by the opacity so the
     // reflection is not dimmed by it. The two pick their inputs, not a branch
@@ -261,8 +263,10 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
                         lerp(body.rgb * (1.0 - transmittance), WATER_FOAM_COLOR, foam),
                         body.rgb * saturate(body.a));
     lit.roughness = lerp(surface.x, WATER_FOAM_ROUGHNESS, foam);
-    lit.emissive = select(seesBehind, through.color * transmittance * ((1.0 - fresnel) * (1.0 - foam)), (float3)0.0);
+    float3 behind = light_behind_aerial_perspective(through.color, input.worldPosition);
+    lit.emissive = select(seesBehind, behind * transmittance * ((1.0 - fresnel) * (1.0 - foam)), (float3)0.0);
     float3 color = shade_lit_surface(lit, input, front_facing, environment.x > 0.5, environment.y);
     float opacity = select(seesBehind, 1.0, 1.0 - (1.0 - fresnel) * (1.0 - saturate(body.a)));
+    color -= (1.0 - opacity) * air_light(input.worldPosition, input.cameraPosition);
     return float4(color / max(opacity, 1e-3), opacity);
 }

@@ -13,6 +13,7 @@
 #ifndef AE_ATMOSPHERE_HLSLI
 #define AE_ATMOSPHERE_HLSLI
 
+#include "include/atmosphere_phase.hlsli"
 #include "include/constants.hlsli"
 
 // The std140 block rendering_engine::pack_atmosphere_block writes.
@@ -69,18 +70,6 @@ atmosphere_medium sample_atmosphere_medium(atmosphere_params p, float height)
     medium.scattering = medium.rayleighScattering + medium.mieScattering;
     medium.extinction = medium.rayleighScattering + (p.mie.x + p.mie.y) * mieDensity + p.ozone.xyz * ozoneDensity;
     return medium;
-}
-
-float rayleigh_phase(float cosTheta)
-{
-    return 3.0 / (16.0 * PI) * (1.0 + cosTheta * cosTheta);
-}
-
-float mie_phase(float cosTheta, float g)
-{
-    float g2 = g * g;
-    float denominator = max(1.0 + g2 - 2.0 * g * cosTheta, 1e-6);
-    return 3.0 / (8.0 * PI) * (1.0 - g2) * (1.0 + cosTheta * cosTheta) / ((2.0 + g2) * denominator * sqrt(denominator));
 }
 
 float distance_to_sphere(float r, float mu, float radius)
@@ -211,6 +200,41 @@ float3 atmosphere_integrate_step(float3 source, float3 extinction, float dt)
     return select(extinction > 0.0, (source - source * stepTransmittance) / max(extinction, 1e-12), source * dt);
 }
 
+// atmosphere_model::march_air: adds to the light scattered in and what is
+// let through along a ray the stretch of dt kilometres around distance t,
+// lit and dimmed as the air is at t. The ray runs along the unit viewDir
+// from radius r; phaseR and phaseM are the phase functions at its angle to
+// the sun. Below the ground the air stays the ground's.
+void atmosphere_march_air(atmosphere_params p,
+                          Texture2D transmittance,
+                          SamplerState transmittanceSampler,
+                          Texture2D multipleScattering,
+                          SamplerState multipleScatteringSampler,
+                          float r,
+                          float3 viewDir,
+                          float3 sunDir,
+                          float3 sunIlluminance,
+                          float phaseR,
+                          float phaseM,
+                          float t,
+                          float dt,
+                          inout float3 inScattering,
+                          inout float3 throughput)
+{
+    float bottom = p.radii.x;
+    float3 position = float3(0.0, 0.0, r) + viewDir * t;
+    float fromCenter = length(position);
+    float muSun = dot(position / fromCenter, sunDir);
+    float radius = max(fromCenter, bottom);
+    atmosphere_medium medium = sample_atmosphere_medium(p, radius - bottom);
+    float3 sunLight = atmosphere_sun_transmittance(p, transmittance, transmittanceSampler, radius, muSun);
+    float3 single = sunLight * (medium.rayleighScattering * phaseR + medium.mieScattering * phaseM);
+    float3 multiple =
+        atmosphere_multiple_scattering(p, multipleScattering, multipleScatteringSampler, radius, muSun) * medium.scattering;
+    inScattering += throughput * atmosphere_integrate_step((single + multiple) * sunIlluminance, medium.extinction, dt);
+    throughput *= exp(-medium.extinction * dt);
+}
+
 // atmosphere_model::sky_radiance: the sky toward the unit viewDir from
 // radius r, the sun toward the unit sunDir with illuminance sunIlluminance.
 float3 atmosphere_sky_radiance(atmosphere_params p,
@@ -231,7 +255,6 @@ float3 atmosphere_sky_radiance(atmosphere_params p,
     float phaseR = rayleigh_phase(cosTheta);
     float phaseM = mie_phase(cosTheta, p.mie.w);
 
-    float3 origin = float3(0.0, 0.0, r);
     float3 throughput = float3(1.0, 1.0, 1.0);
     float3 radiance = float3(0.0, 0.0, 0.0);
     for (uint step = 0; step < ATMOSPHERE_SKY_STEPS; ++step)
@@ -241,22 +264,25 @@ float3 atmosphere_sky_radiance(atmosphere_params p,
         t0 = t0 * t0 * tMax;
         t1 = t1 * t1 * tMax;
         float dt = t1 - t0;
-        float t = t0 + dt * 0.3;
-
-        float3 position = origin + viewDir * t;
-        float radius = length(position);
-        float muSun = dot(position / radius, sunDir);
-        atmosphere_medium medium = sample_atmosphere_medium(p, radius - bottom);
-        float3 sunLight = atmosphere_sun_transmittance(p, transmittance, transmittanceSampler, radius, muSun);
-        float3 single = sunLight * (medium.rayleighScattering * phaseR + medium.mieScattering * phaseM);
-        float3 multiple =
-            atmosphere_multiple_scattering(p, multipleScattering, multipleScatteringSampler, radius, muSun) * medium.scattering;
-        radiance += throughput * atmosphere_integrate_step((single + multiple) * sunIlluminance, medium.extinction, dt);
-        throughput *= exp(-medium.extinction * dt);
+        atmosphere_march_air(p,
+                             transmittance,
+                             transmittanceSampler,
+                             multipleScattering,
+                             multipleScatteringSampler,
+                             r,
+                             viewDir,
+                             sunDir,
+                             sunIlluminance,
+                             phaseR,
+                             phaseM,
+                             t0 + dt * 0.3,
+                             dt,
+                             radiance,
+                             throughput);
     }
     if (ground)
     {
-        float3 position = origin + viewDir * tMax;
+        float3 position = float3(0.0, 0.0, r) + viewDir * tMax;
         float muGround = dot(normalize(position), sunDir);
         radiance += throughput * sunIlluminance * atmosphere_transmittance(p, transmittance, transmittanceSampler, bottom, muGround) *
                     max(muGround, 0.0) *

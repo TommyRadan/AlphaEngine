@@ -42,6 +42,7 @@
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/particles/particle_passes.hpp>
 #include <rendering_engine/particles/particle_system.hpp>
+#include <rendering_engine/passes/aerial_perspective_pass.hpp>
 #include <rendering_engine/passes/ambient_occlusion_pass.hpp>
 #include <rendering_engine/passes/atmosphere_pass.hpp>
 #include <rendering_engine/passes/depth_prepass.hpp>
@@ -886,6 +887,12 @@ void rendering_engine::renderer::init(const render_services& services)
     // it once the sky is drawn; both do nothing until
     // post_settings::screen_space_reflections enables them.
     add_pass(std::make_unique<screen_space_reflection_pass>(device), pass_placement::in(render_stage::scene));
+    // The atmosphere's tables, with the sky-view table drawn for each view
+    // the skybox then draws the atmosphere's sky in, and the air between the
+    // camera and the view's surfaces, which the scene pass and the passes
+    // over it see them through; inert while no atmosphere is set.
+    add_pass(std::make_unique<atmosphere_pass>(device), pass_placement::in(render_stage::scene));
+    add_pass(std::make_unique<aerial_perspective_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::move(scene), pass_placement::in(render_stage::scene));
     // The surface cache's cards, captured in the primary view with the
     // scene pass's per-frame group; it records nothing without a cache or
@@ -897,9 +904,6 @@ void rendering_engine::renderer::init(const render_services& services)
     // the particles draw over the scene; it records nothing on a frame
     // without a scattering material or with the diffusion off.
     add_pass(std::make_unique<subsurface_scattering_pass>(device), pass_placement::in(render_stage::scene));
-    // The atmosphere's sky-view table, drawn for each view the skybox
-    // then draws the atmosphere's sky in; inert while none is set.
-    add_pass(std::make_unique<atmosphere_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::move(skybox), pass_placement::in(render_stage::scene));
     // The clouds blend over the sky the skybox drew; inert while the
     // world's cloud layer is disabled.

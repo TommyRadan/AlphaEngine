@@ -13,8 +13,10 @@
 // cluster. The fragment stage fades the particle out where it nears the
 // scene's depth (soft particles), tests that depth itself (the pass has
 // no depth attachment, so it can sample the depth), and tints by the
-// emitter's texture, a flipbook frame of it, or a soft dot.
+// emitter's texture, a flipbook frame of it, or a soft dot. The particle is
+// seen through the air of the atmosphere (include/aerial_perspective.hlsli).
 
+#include "include/aerial_perspective.hlsli"
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
 #include "include/depth_utils.hlsli"
@@ -63,6 +65,7 @@ struct varyings
     // x the soft fade's distance, y 1 for a texture, 0 for the soft dot,
     // 2 for a mesh, z the blend mode.
     [[vk::location(3)]] nointerpolation float4 info : TEXCOORD2;
+    [[vk::location(4)]] float3 world : TEXCOORD3;
 };
 
 // The light reaching `position` from the view's lights, for a surface
@@ -234,6 +237,7 @@ varyings vs_main(vertex_input input)
     output.shape = float4(corner, frac(frame), -view_position.z);
     float kind = mode == PARTICLE_MODE_MESH ? 2.0 : ((e.info.z & PARTICLE_FLAG_TEXTURED) != 0u ? 1.0 : 0.0);
     output.info = float4(e.timing.w, kind, float((e.info.z >> 20) & 3u), 0.0);
+    output.world = position;
     return output;
 }
 
@@ -272,15 +276,19 @@ float4 ps_main(varyings input) : SV_Target0
 
     // Additive (0): the light the particle adds; alpha (1): blended over
     // by its coverage; premultiplied (2): its colour already carries it.
+    // The air dims each of them; the light it scatters in front of the
+    // particle takes the place, by the particle's coverage, of what the
+    // scene behind it already holds, so an additive one adds none.
     uint blend = uint(input.info.z);
+    aerial_perspective_sample air = aerial_perspective_at(input.world);
     color.a *= fade;
     if (blend == 0u)
     {
-        return float4(color.rgb * color.a, 0.0);
+        return float4(color.rgb * air.transmittance * color.a, 0.0);
     }
     if (blend == 2u)
     {
-        return float4(color.rgb * fade, color.a);
+        return float4(color.rgb * air.transmittance * fade + air.inScattering * color.a, color.a);
     }
-    return color;
+    return float4(color.rgb * air.transmittance + air.inScattering, color.a);
 }

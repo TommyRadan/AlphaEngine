@@ -22,13 +22,14 @@ namespace rendering_engine
      * in, the pass renders the sky seen from the view's camera into a
      * 192 x 108 sky-view table (@c shaders/passes/atmosphere_sky_view.hlsl:
      * the sky marched through the two tables toward each of the table's
-     * directions, lit by the view's sun) and publishes both tables as
+     * directions, lit by the view's sun) and publishes the tables as
      * @ref frame_resources::atmosphere. One sky-view table serves every
      * view in turn: a view's skybox pass reads it before the next view's
      * atmosphere pass draws it again.
      *
-     * Always in the pass list, ahead of the skybox; it draws and publishes
-     * nothing on a frame without an atmosphere (a null
+     * Always in the pass list, ahead of the aerial perspective, which marches
+     * the air through the first two, and of the skybox; it draws and
+     * publishes nothing on a frame without an atmosphere (a null
      * @ref atmosphere_view::model) or without a camera.
      */
     struct atmosphere_pass : pass

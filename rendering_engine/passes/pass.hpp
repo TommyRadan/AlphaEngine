@@ -75,6 +75,7 @@ namespace rendering_engine
         inline constexpr const char* subsurface_scattering = "subsurface_scattering";
         inline constexpr const char* hair = "hair";
         inline constexpr const char* atmosphere = "atmosphere";
+        inline constexpr const char* aerial_perspective = "aerial_perspective";
         inline constexpr const char* skybox = "skybox";
         inline constexpr const char* volumetric_clouds = "volumetric_clouds";
         inline constexpr const char* order_independent_transparency = "order_independent_transparency";
@@ -302,7 +303,10 @@ namespace rendering_engine
         // renderer per view; a null model while none is drawn. The view's
         // directional lights in @ref selected_lights already carry its
         // transmittance (@ref attenuate_directional_lights), while
-        // @c atmosphere.sun is the light outside the atmosphere.
+        // @c atmosphere.sun is the light outside the atmosphere. The air
+        // between the camera and what the view draws comes in the volume the
+        // aerial perspective pass publishes
+        // (@ref frame_resources::aerial_perspective).
         atmosphere_view atmosphere{};
 
         // The scene's cloud layer, copied from @ref renderer::set_clouds

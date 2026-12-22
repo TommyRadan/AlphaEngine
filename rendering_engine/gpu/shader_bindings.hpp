@@ -64,7 +64,9 @@ namespace rendering_engine::gpu::shader_bindings
     // virtual shadow map 40, the ray-traced shadows 45, the mesh
     // pipelines' set 1 40 to 46, the shadow transmittance map 47, the
     // light profiles 48, the light functions 49, the ray-traced reflections
-    // 50 and 51 and the scene colour copy 63; 52 to 62 are free.
+    // 50 and 51, the screen probes' irradiance and the volumetric fog's set 1
+    // 52 to 54, the aerial perspective 55 and the scene colour copy 63; 56 to
+    // 62 are free.
     constexpr uint32_t material_params = 3;
     constexpr uint32_t material_albedo_map = 4;
     constexpr uint32_t material_normal_map = 5;
@@ -271,6 +273,14 @@ namespace rendering_engine::gpu::shader_bindings
     // (passes/screen_probe_pass.hpp, include/baked_lighting.hlsli), read
     // texel by texel through no sampler.
     constexpr uint32_t screen_probe_irradiance = 52;
+
+    // Set 0, published by the aerial perspective pass and bound by the scene
+    // pass: the light the air scatters into the view and what it lets
+    // through, a 3D texture over the view's frustum
+    // (passes/aerial_perspective_pass.hpp, include/aerial_perspective.hlsli).
+    // It brings no sampler of its own: it is read through the reflection
+    // history's.
+    constexpr uint32_t aerial_perspective = 55;
 
     // Set 0 as well, owned by the scene pass: the copy of the view's opaque
     // scene colour with its mip chain, which the transmissive surfaces

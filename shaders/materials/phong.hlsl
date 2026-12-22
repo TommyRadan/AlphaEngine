@@ -6,11 +6,12 @@
 // block carries; the fragment stage adds ambient + per-light diffuse and
 // specular for the packed directional lights and the point and spot lights
 // of the fragment's light cluster, the directional / spot casters'
-// shadows, and distance fog. The per-frame, lights, shadow and fog code is
-// shared with standard_material through the includes.
+// shadows, and the atmosphere's air and the fog in front of the surface. The
+// per-frame, lights, shadow and fog code is shared with standard_material
+// through the includes.
 //
-// NO_FOG (injected when the material's fog flag is off) compiles the
-// fog blend out entirely; every other keyword is ignored here.
+// NO_FOG (injected when the material's fog flag is off) compiles the air
+// and the fog out entirely; every other keyword is ignored here.
 
 #include "include/bindings.hlsli"
 #include "include/per_frame.hlsli"
@@ -19,7 +20,7 @@
 #include "include/light_clusters.hlsli"
 #include "include/shadows.hlsli"
 #include "include/ray_traced_shadows.hlsli"
-#include "include/fog.hlsli"
+#include "include/aerial_perspective.hlsli"
 #include "include/ambient_occlusion.hlsli"
 #include "include/baked_lighting.hlsli"
 #include "include/area_lights.hlsli"
@@ -197,7 +198,7 @@ float4 ps_main(vertex_output input) : SV_Target0
     }
 
 #ifndef NO_FOG
-    result = apply_fog(result, input.worldPosition, input.cameraPosition);
+    result = apply_air_and_fog(result, input.worldPosition, input.cameraPosition);
 #endif
     return float4(result, u_material.diffuseColor.a);
 }

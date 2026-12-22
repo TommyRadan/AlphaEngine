@@ -66,7 +66,10 @@ namespace rendering_engine
          *        rates back through.
          */
         bool rasterization_rate_map{false};
-        /** @brief @c rgba16_float as a storage texture, which the dynamic irradiance volumes write their pages in. */
+        /**
+         * @brief @c rgba16_float as a storage texture, which the dynamic irradiance volumes write their pages in and
+         * the aerial perspective its volume.
+         */
         bool rgba16_float_storage{false};
         /**
          * @brief What the device's formats lack of FSR 2's data (@ref fsr2_format_lack, "texture uses FSR 2 needs:
@@ -128,6 +131,8 @@ namespace rendering_engine
         variable_rate_shading,
         /** @brief The transmissive surfaces' copy of the scene colour, made in compute. */
         scene_color_copy,
+        /** @brief The air of the atmosphere in front of the scene's surfaces, marched in compute. */
+        aerial_perspective,
         /** @brief The reference path tracer. */
         path_tracer,
         /** @brief The path tracer's hits reading their materials' maps through the bindless tables. */
@@ -165,6 +170,8 @@ namespace rendering_engine
         light_profiles,
         /** @brief Every map of a standard material's glTF extensions, whatever the number of its maps. */
         material_extension_maps,
+        /** @brief The lit surfaces reading the air in front of them from @ref aerial_perspective's volume. */
+        surface_aerial_perspective,
         /** @brief The shadow maps at the size the settings ask for. */
         shadow_map_size,
     };

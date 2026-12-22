@@ -493,6 +493,12 @@ namespace assets
         // symbols it tests), which a keyword, defined as a macro, would
         // replace or switch.
         constexpr auto generated_shader_upper_names = std::to_array<std::string_view>({
+            "AERIAL_PERSPECTIVE_ESTIMATE_REACH",
+            "AERIAL_PERSPECTIVE_FAR_SLICES",
+            "AERIAL_PERSPECTIVE_NEAR_SLICES",
+            "AERIAL_PERSPECTIVE_SIZE",
+            "AERIAL_PERSPECTIVE_SLICES",
+            "AERIAL_PERSPECTIVE_SLICE_STEPS",
             "AMBIENT_OCCLUSION_DEPTH_TOLERANCE",
             "B",
             "BAKED_LEVELS",

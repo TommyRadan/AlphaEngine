@@ -14,6 +14,7 @@
 #ifndef AE_TRANSMISSION_HLSLI
 #define AE_TRANSMISSION_HLSLI
 
+#include "include/aerial_perspective.hlsli"
 #include "include/bindings.hlsli"
 #include "include/constants.hlsli"
 #include "include/per_frame.hlsli"
@@ -60,9 +61,10 @@ float3 volume_attenuation(float3 radiance, float distance, float3 attenuationCol
 
 // The opaque scene behind worldPosition seen through the surface: the scene
 // colour copy where the ray leaves it, at the level its transmission
-// roughness spreads it over, attenuated by the volume it crosses. Times
-// what the surface's specular lets through and its base colour, by the
-// caller.
+// roughness spreads it over, less the air between the camera and the surface,
+// which the surface's own colour is seen through as a whole, attenuated by the
+// volume it crosses. Times what the surface's specular lets through and its
+// base colour, by the caller.
 float3 transmission_scene_light(float3 worldPosition,
                                 float3 ray,
                                 float roughness,
@@ -81,6 +83,7 @@ float3 transmission_scene_light(float3 worldPosition,
     lod = min(lod, float(levels - 1));
     float3 behind =
         scene_color_copy.SampleLevel(screen_space_reflection_history_sampler, uv, lod).rgb;
+    behind = light_behind_aerial_perspective(behind, worldPosition);
     return volume_attenuation(behind, length(ray), attenuationColor, inverseAttenuationDistance);
 }
 

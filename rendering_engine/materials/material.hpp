@@ -231,7 +231,8 @@ namespace rendering_engine
         void set_order_independent(bool order_independent);
         void set_translucent_shadow(translucent_shadow_mode mode);
 
-        // Whether the scene fog blends over this surface (on by default).
+        // Whether the scene fog and the air of the atmosphere blend over
+        // this surface (on by default).
         // Off, a lit material rebinds to the @c NO_FOG variant of its
         // template, which carries no fog code.
         void set_fog(bool fog);
