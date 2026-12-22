@@ -1075,6 +1075,9 @@ if(ALPHAENGINE_WITH_PHYSICS)
         $<BUILD_INTERFACE:${alpha_recast_dir}/Recast/Include>
         $<BUILD_INTERFACE:${alpha_recast_dir}/Detour/Include>
         $<BUILD_INTERFACE:${alpha_recast_dir}/DetourCrowd/Include>)
+    # Detour's crowd hashes a grid cell in signed integers that overflow away
+    # from the origin and counts on them wrapping, as they do with MSVC.
+    target_compile_options(recastnavigation PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fwrapv>)
     target_link_libraries(alpha_assets PRIVATE recastnavigation)
     target_link_libraries(alpha_world PRIVATE recastnavigation)
 endif()
