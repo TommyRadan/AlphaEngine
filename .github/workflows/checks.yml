@@ -592,12 +592,16 @@ jobs:
           key: ccache-linux-webgpu-${{ matrix.configuration }}-${{ github.sha }}
           restore-keys: ccache-linux-webgpu-${{ matrix.configuration }}-
 
+      # A Debug executable that links Dawn takes about 6 GB to link, and Ninja
+      # linked up to four of them at once on a runner with 16 GB, which then
+      # received a shutdown signal. One link at a time keeps the peak at one.
       - name: Configure
         run: |
           cmake -S tests/consumer -B "${RUNNER_TEMP}/consumer" -G Ninja \
             -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} \
             -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_JOB_POOLS=link=1 -DCMAKE_JOB_POOL_LINK=link \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
             -DALPHAENGINE_WITH_WEBGPU=ON
 
