@@ -93,6 +93,16 @@ namespace rendering_engine
     std::string fsr2_device_problem(bool compute, const format_support_query& format_support);
 
     /**
+     * @brief What a device's formats lack of what FSR 2 needs, or an empty string when they hold it.
+     *
+     * @param format_support The device's @c format_support, asked for each of @ref fsr2_format_needs.
+     * @return The lack alone, without the device as its subject (`texture uses FSR 2 needs: r32_uint (storage
+     *         atomics)`), the way a feature plan's entry names what is missing; @ref fsr2_device_problem puts
+     *         "the device lacks" in front of it.
+     */
+    std::string fsr2_format_lack(const format_support_query& format_support);
+
+    /**
      * @brief Each of @p needs whose uses @p format_support lacks, with the first use it lacks, comma-separated
      *        (`r32_uint (storage atomics), rg8_unorm (storage)`); empty when the device has them all.
      */

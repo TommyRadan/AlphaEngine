@@ -99,8 +99,14 @@ namespace rendering_engine
         {
             return "the device has no compute shaders";
         }
+        const std::string lack = fsr2_format_lack(format_support);
+        return lack.empty() ? std::string{} : "the device lacks " + lack;
+    }
+
+    std::string fsr2_format_lack(const format_support_query& format_support)
+    {
         const std::string missing = missing_format_uses(k_fsr2_format_needs, format_support);
-        return missing.empty() ? std::string{} : "the device lacks texture uses FSR 2 needs: " + missing;
+        return missing.empty() ? std::string{} : "texture uses FSR 2 needs: " + missing;
     }
 
     std::string missing_format_uses(std::span<const upscaler_format_need> needs,
