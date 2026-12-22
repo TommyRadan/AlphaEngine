@@ -1144,6 +1144,20 @@
  *   (false for a layer it has not), its parts following from the next
  *   update and @c "data_layer_streamed" emitted once they settle; and
  *   @c layer(name), a data layer's state, or nil for one it has not.
+ * - @c time_of_day — the date, time and place of the loaded scenes' time of
+ *   day (runtime/components/time_of_day_component.hpp), in UTC and degrees:
+ *   @c date() (@c "2024-06-21") and @c set_date(date), which keeps the
+ *   hours; @c hours() since midnight and @c set_hours(hours), which keeps the
+ *   date, 24 being the next midnight; @c scale(), the seconds that pass per
+ *   second of game time, and @c set_scale(scale), 0 holding the time;
+ *   @c place(), the latitude and the longitude, and @c set_place(latitude,
+ *   longitude); and @c sun() and @c moon(), where they stand, as tables of
+ *   @c direction (the unit vector to it, +X east, +Y north), @c altitude and
+ *   @c azimuth (clockwise from north), the moon's with its @c distance in
+ *   kilometres, its @c phase (0 new, 0.25 first quarter, 0.5 full, 0.75 last
+ *   quarter) and its @c illuminated_fraction. While no loaded scene has a
+ *   time of day the readers give nil and the setters false; a value out of
+ *   range is an error. A change turns the lights in the same frame.
  * - @c render — the renderer's scene-wide settings: @c set_fog(settings)
  *   sets the distance fog from a table (@c mode, @c "linear" by default,
  *   @c "exponential" or @c "none"; @c color, a linear @c vec3; @c near and

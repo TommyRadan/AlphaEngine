@@ -31,6 +31,7 @@ target_sources(alpha_world PRIVATE
     script_host.hpp
     script_leaf.hpp
     streaming_bindings.cpp
+    time_of_day_bindings.cpp
     ui_bindings.cpp
     wind_bindings.cpp
     world_bindings.cpp

@@ -49,6 +49,7 @@
 #include <runtime/components/particle_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
+#include <runtime/components/time_of_day_component.hpp>
 #include <runtime/content_chunks.hpp>
 #include <runtime/crowd/crowd_world.hpp>
 #include <runtime/engine_settings.hpp>
@@ -1558,6 +1559,15 @@ namespace runtime
             order::sequences,
             game,
             [this](const frame_time& frame) { tick_sequence_players(*scenes, static_cast<float>(frame.delta)); });
+        // The date and time, on game time, after the scripts and sequences
+        // that may set them, then the sun's and the moon's places. Paused or
+        // not, so a time set in the editor shows its sky; a paused frame's
+        // delta is zero.
+        add(stage::update,
+            "time_of_day",
+            order::time_of_day,
+            always,
+            [this](const frame_time& frame) { tick_times_of_day(*scenes, frame.delta); });
         // Every behaviour tree, after the scripts' updates and before the
         // navigation steps the agents the trees send, on game time.
         add(stage::update,

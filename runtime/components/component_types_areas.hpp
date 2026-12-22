@@ -30,7 +30,7 @@ namespace runtime
     void register_sequence_component_types(type_registry& registry);
     /// The animator.
     void register_animation_component_types(type_registry& registry);
-    /// The save marker and the streaming source.
+    /// The save marker, the streaming source, the world object and the time of day.
     void register_world_component_types(type_registry& registry);
     /// The pawn, the spawn point and the game mode.
     void register_gameplay_component_types(type_registry& registry);

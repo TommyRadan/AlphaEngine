@@ -151,6 +151,7 @@ namespace runtime
         inline constexpr int gltf_spawn = -100;            ///< Pending @c instantiate_gltf_when_ready spawns.
         inline constexpr int scene_update = 0;             ///< Every scene's @c on_update, in hierarchy order.
         inline constexpr int sequences = 470;              ///< Every sequence player, after the scripts' updates.
+        inline constexpr int time_of_day = 475;            ///< The date and time advance; the sun and moon follow.
         inline constexpr int perception = 480;     ///< What the AI agents see and hear, before their trees read it.
         inline constexpr int behavior_trees = 490; ///< Every behaviour tree's tick, before navigation steps the agents.
         inline constexpr int state_trees = 492;    ///< Every state tree's tick, beside the behaviour trees.
