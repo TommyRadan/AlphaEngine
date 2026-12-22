@@ -1146,7 +1146,9 @@ jobs:
       # Each game runs with no arguments: the project.json beside its
       # executable names the project and its content root.
       - name: Run
-        timeout-minutes: 10
+        # WARP takes about four seconds for a frame of the native game, which
+        # runs three times.
+        timeout-minutes: 25
         shell: bash
         run: |
           set -euo pipefail
@@ -1513,7 +1515,7 @@ jobs:
       # Release build's.
       - name: Package and run the packages
         if: ${{ !matrix.tool }}
-        timeout-minutes: 15
+        timeout-minutes: 25
         shell: bash
         run: |
           set -euo pipefail
