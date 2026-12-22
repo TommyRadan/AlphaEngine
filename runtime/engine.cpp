@@ -38,6 +38,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/surface.hpp>
+#include <rendering_engine/graphics_preset.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/accessibility_bridge.hpp>
@@ -118,24 +119,6 @@ namespace runtime
         // second instance (see engine); nothing reaches the engine through it.
         bool g_engine_live = false;
 
-        rendering_engine::gpu::backend_type to_backend_type(rendering_engine::graphics_backend b)
-        {
-            switch (b)
-            {
-            case rendering_engine::graphics_backend::vulkan:
-                return rendering_engine::gpu::backend_type::vulkan;
-            case rendering_engine::graphics_backend::d3d12:
-                return rendering_engine::gpu::backend_type::d3d12;
-            case rendering_engine::graphics_backend::metal:
-                return rendering_engine::gpu::backend_type::metal;
-            case rendering_engine::graphics_backend::webgpu:
-                return rendering_engine::gpu::backend_type::webgpu;
-            case rendering_engine::graphics_backend::null:
-                return rendering_engine::gpu::backend_type::null;
-            }
-            throw std::logic_error{"to_backend_type: unknown graphics_backend"};
-        }
-
         // The backend the engine brings up for the configured one: a backend
         // this build has no implementation of (Direct3D 12 off Windows,
         // Metal off Apple platforms, or one its feature options leave out)
@@ -144,16 +127,16 @@ namespace runtime
         // editor and the settings panel agree with the device.
         rendering_engine::gpu::backend_type resolve_backend(rendering_engine::graphics_settings& graphics)
         {
-            const rendering_engine::gpu::backend_type wanted = to_backend_type(graphics.backend);
-            if (rendering_engine::gpu::backend_available(wanted))
+            const rendering_engine::graphics_backend running =
+                rendering_engine::running_graphics_backend(graphics.backend);
+            if (running != graphics.backend)
             {
-                return wanted;
+                LOG_WRN("graphics backend '%s' is not available in this build; using %s",
+                        rendering_engine::graphics_backend_name(graphics.backend),
+                        rendering_engine::graphics_backend_name(running));
+                graphics.backend = running;
             }
-            LOG_WRN("graphics backend '%s' is not available in this build; using %s",
-                    rendering_engine::graphics_backend_name(graphics.backend),
-                    rendering_engine::graphics_backend_name(rendering_engine::default_graphics_backend));
-            graphics.backend = rendering_engine::default_graphics_backend;
-            return to_backend_type(rendering_engine::default_graphics_backend);
+            return rendering_engine::gpu_backend_type(running);
         }
 
         rendering_engine::gpu::device_options device_options_for(const rendering_engine::graphics_settings& graphics)

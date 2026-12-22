@@ -14,7 +14,7 @@ Keep scheduling and subsystem ownership in the [runtime](../runtime/CLAUDE.md).
 4. `project.json` beside the executable
 5. The application's default project
 
-Resolve project defaults below user settings, environment variables and command-line overrides.
+Resolve project defaults above the [graphics backend's preset](../rendering_engine/graphics_preset.hpp) and below user settings, environment variables and command-line overrides.
 Preserve the source of each value so tools can explain it.
 Handle `--help` before opening a window.
 

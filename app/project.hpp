@@ -60,9 +60,10 @@
  *   (assets/release_manifest.hpp) and a content patch is named by; none
  *   when left out.
  * - @c settings holds default settings in the shape of @c settings.json.
- *   They sit between the compiled defaults and the user's settings file, so
- *   the settings file, the environment and the command line still override
- *   them (see @c core::load_settings).
+ *   They sit between the compiled defaults, with the graphics backend's
+ *   preset over them (rendering_engine/graphics_preset.hpp), and the user's
+ *   settings file, so the settings file, the environment and the command
+ *   line still override them (see @c core::load_settings).
  *
  * Any other key is warned about and ignored.
  */

@@ -9,6 +9,8 @@ target_sources(alpha_render PRIVATE
     display_output.hpp
     draw_records.hpp
     fog.hpp
+    graphics_preset.cpp
+    graphics_preset.hpp
     graphics_settings.cpp
     graphics_settings.hpp
     gpu_profiler.cpp
