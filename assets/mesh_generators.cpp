@@ -1121,7 +1121,7 @@ namespace assets::mesh_generators
         // distinguishes the platonic solids (so a dodecahedron and an
         // icosahedron at the same radius / detail do not collide), then
         // radius and detail disambiguate within a single base table.
-        std::size_t digest = 1469598103934665603ULL;
+        std::uint64_t digest = 1469598103934665603ULL;
         const auto mix = [&digest](const void* data, std::size_t bytes)
         {
             const auto* p = static_cast<const unsigned char*>(data);
