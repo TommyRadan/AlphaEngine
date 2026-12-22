@@ -309,6 +309,9 @@ namespace rendering_engine
         // each frame; disabled by default.
         cloud_settings clouds{};
 
+        // Where the wind has carried them this frame (@ref cloud_drift).
+        core::math::vec2 cloud_offset{0.0f, 0.0f};
+
         // Whether the depth pre-pass runs for the view: enabled through
         // @ref renderer::set_depth_prepass (seeded at init from
         // @c rendering_engine::graphics_settings::depth_prepass), or needed

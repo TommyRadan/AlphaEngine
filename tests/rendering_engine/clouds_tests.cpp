@@ -13,6 +13,7 @@
 #include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/lighting/clouds.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
+#include <rendering_engine/wind/wind_field.hpp>
 
 namespace math = core::math;
 using rendering_engine::cloud_settings;
@@ -152,6 +153,78 @@ TEST_CASE("clouds: without an atmosphere the clouds take the view's first direct
     CHECK(lighting.ambient.y == doctest::Approx(0.2f));
 }
 
+TEST_CASE("clouds: without a wind of the scene's their own carries them, by the seconds since the start")
+{
+    cloud_settings clouds{};
+    clouds.wind = math::vec2{12.3f, -4.7f};
+    rendering_engine::cloud_drift drift;
+    const rendering_engine::wind_field calm;
+    for (const float seconds : {0.0f, 0.016f, 1.7f, 1234.5f})
+    {
+        const math::vec2 offset = drift.advance(clouds, seconds, calm, 99.0);
+        // To the bit: what the march was handed before scenes had a wind.
+        CHECK(offset.x == clouds.wind.x * seconds);
+        CHECK(offset.y == clouds.wind.y * seconds);
+    }
+}
+
+TEST_CASE("clouds: a scene's wind carries them its way, on from where they are")
+{
+    cloud_settings clouds{};
+    clouds.bottom = 100.0f;
+    clouds.thickness = 120.0f;
+    clouds.wind = math::vec2{10.0f, 0.0f};
+    rendering_engine::wind_settings settings;
+    settings.direction = math::vec2{0.0f, 1.0f};
+    settings.speed = 8.0f;
+    settings.height_exponent = 0.25f; // twice as fast 160 metres up, in the layer's middle
+    rendering_engine::wind_field wind;
+
+    rendering_engine::cloud_drift drift;
+    CHECK(drift.advance(clouds, 3.0f, wind, 2.0).x == doctest::Approx(30.0f));
+    // The wind starts: nothing jumps, then the pattern stands further along +Y,
+    // so it is looked up further back.
+    wind.set(settings, 2.0);
+    CHECK(drift.advance(clouds, 3.0f, wind, 2.0) == math::vec2{30.0f, 0.0f});
+    math::vec2 offset = drift.advance(clouds, 3.5f, wind, 2.5);
+    CHECK(offset.x == doctest::Approx(30.0f));
+    CHECK(offset.y == doctest::Approx(-8.0f));
+    // It turns: on from there, the other way.
+    settings.direction = math::vec2{-1.0f, 0.0f};
+    wind.set(settings, 2.5);
+    offset = drift.advance(clouds, 4.0f, wind, 3.0);
+    CHECK(offset.x == doctest::Approx(38.0f));
+    CHECK(offset.y == doctest::Approx(-8.0f));
+    // It stops: their own wind takes them on from there.
+    wind.stop();
+    offset = drift.advance(clouds, 4.0f, wind, 3.0);
+    CHECK(offset.x == doctest::Approx(38.0f));
+    CHECK(offset.y == doctest::Approx(-8.0f));
+    offset = drift.advance(clouds, 5.0f, wind, 4.0);
+    CHECK(offset.x == doctest::Approx(48.0f));
+    CHECK(offset.y == doctest::Approx(-8.0f));
+}
+
+TEST_CASE("clouds: a wind a scene has from its first frame puts them where its clock says")
+{
+    const cloud_settings clouds{};
+    rendering_engine::wind_field wind;
+    wind.set(rendering_engine::wind_settings{}, 0.0);
+    rendering_engine::cloud_drift coarse;
+    rendering_engine::cloud_drift fine;
+    math::vec2 in_two{};
+    math::vec2 in_many{};
+    in_two = coarse.advance(clouds, 5.0f, wind, 4.0);
+    in_two = coarse.advance(clouds, 60.0f, wind, 60.0);
+    for (int frame = 1; frame <= 3600; ++frame)
+    {
+        in_many = fine.advance(clouds, 1.0f, wind, static_cast<double>(frame) / 60.0);
+    }
+    CHECK(in_two.x == doctest::Approx(in_many.x));
+    CHECK(in_two.x < -300.0f);
+    CHECK(in_two.y == 0.0f);
+}
+
 TEST_CASE("clouds: the GPU block carries the layer, the wind's offset and the held settings")
 {
     cloud_settings clouds{};
@@ -159,19 +232,18 @@ TEST_CASE("clouds: the GPU block carries the layer, the wind's offset and the he
     clouds.thickness = 2000.0f;
     clouds.coverage = 1.5f;
     clouds.steps = 500;
-    clouds.wind = math::vec2{10.0f, -2.0f};
     rendering_engine::cloud_lighting lighting{};
     lighting.sun_light = math::vec3{1.0f, 2.0f, 3.0f};
     const math::mat4 identity{};
     const auto block = rendering_engine::pack_cloud_block(
-        clouds, lighting, 6.0e6f, 5.0f, math::vec3{1.0f, 2.0f, 105.0f}, 3.0f, 7.0f, identity);
+        clouds, lighting, 6.0e6f, 5.0f, math::vec3{1.0f, 2.0f, 105.0f}, math::vec2{30.0f, -6.0f}, 7.0f, identity);
     CHECK(block[0] == 6.0e6f);
     CHECK(block[1] == 6.0e6f + 1000.0f);
     CHECK(block[2] == 6.0e6f + 3000.0f);
     CHECK(block[3] == 6.0e6f + 100.0f);
     CHECK(block[4] == 1.0f);
-    CHECK(block[12] == doctest::Approx(30.0f));
-    CHECK(block[13] == doctest::Approx(-6.0f));
+    CHECK(block[12] == 30.0f);
+    CHECK(block[13] == -6.0f);
     CHECK(block[15] == 128.0f);
     CHECK(block[23] == 7.0f);
     CHECK(block[26] == 3.0f);

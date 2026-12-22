@@ -767,6 +767,9 @@ namespace rendering_engine
         // gone before it.
         render_world m_world;
 
+        // Where the wind has carried the cloud layer, moved on every frame.
+        cloud_drift m_cloud_drift;
+
         // The built-in materials (see @ref materials), built in @ref init
         // after the passes, against the per-frame layouts they own, and
         // released after them.

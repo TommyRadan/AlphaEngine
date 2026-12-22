@@ -1390,6 +1390,7 @@ void rendering_engine::renderer::render()
     frame.atmosphere.model = m_atmosphere.get();
     frame.atmosphere.revision = m_atmosphere_revision;
     frame.clouds = m_world.clouds();
+    frame.cloud_offset = m_cloud_drift.advance(frame.clouds, frame.time_seconds, m_world.wind(), m_world.wind_time());
     frame.depth_prepass = m_depth_prepass_enabled;
     m_post_settings.taa.enabled = temporal_aa_active();
     frame.post = m_post_settings;
