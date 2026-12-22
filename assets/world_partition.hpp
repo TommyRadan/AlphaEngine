@@ -279,7 +279,10 @@ namespace assets
      *
      * The world's objects scene must be of the split form. False, with
      * @p error set when it is not null, when the world or its objects cannot
-     * be read, @ref partition_world fails, or a file cannot be written.
+     * be read, @ref partition_world fails, or a file cannot be written. The
+     * world file is replaced in one step, and only then are the files it no
+     * longer names removed, so after a failure it is as it was and every
+     * scene it names is there, though some may hold their new objects already.
      */
     ALPHA_API bool partition_world_file(const std::filesystem::path& content_root,
                                         std::string_view world_path,
