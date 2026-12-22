@@ -588,12 +588,13 @@ endif()
 
 # Threads — the core worker pool (core/job_pool) uses std::thread. MSVC links its
 # threading support implicitly; on Linux this pulls in pthread.
-# The web build starts no thread (cmake/web.cmake): -pthread there would
-# make a page that runs only cross-origin isolated. Its WebAssembly
-# exceptions reach the game's targets through alpha_core.
+# The web build's exceptions and, with ALPHAENGINE_WEB_THREADS, its threads
+# (cmake/web.cmake) reach the game's targets through alpha_core: one compiled
+# without them does not link with the engine. Without web threads there is no
+# -pthread, which would make a page that runs only cross-origin isolated.
 if(EMSCRIPTEN)
-    target_compile_options(alpha_core PUBLIC -fwasm-exceptions)
-    target_link_options(alpha_core PUBLIC -fwasm-exceptions)
+    target_compile_options(alpha_core PUBLIC ${alpha_web_compile_options})
+    target_link_options(alpha_core PUBLIC ${alpha_web_link_options})
 else()
     set(THREADS_PREFER_PTHREAD_FLAG ON)
     find_package(Threads REQUIRED)

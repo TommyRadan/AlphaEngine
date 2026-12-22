@@ -802,6 +802,14 @@ function(_alpha_add_web_game name cook_project)
         -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=8388608
         -sEXIT_RUNTIME=1)
+    # A threaded page makes the memory before it knows the program's static
+    # data, so Emscripten sizes it by a constant, 16 MiB, where it adds the
+    # data to the heap otherwise. The stack and the shader table alone take
+    # over 32 MiB. The memory still grows; a game whose static data needs more
+    # sets its own -sINITIAL_MEMORY after alpha_add_game(), which takes effect.
+    if(ALPHAENGINE_WEB_THREADS)
+        target_link_options(${name} PRIVATE -sINITIAL_MEMORY=134217728)
+    endif()
     set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${shell}" "${pre_js}" "${preferences_js}"
         "${content_js}")
     if(NOT cook_project)
