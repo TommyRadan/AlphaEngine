@@ -162,6 +162,27 @@ else()
     endif()
 endif()
 
+# The page as an optimised build minifies it, its attributes without quotes: the loader takes the game's own tag, not
+# that of a script whose name begins like it.
+run_loader_case(loader_minified ON
+    "<html><body><script async src=game.json.js></script><script async src=game.js></script></body></html>"
+    "game.js;game.wasm;game.data")
+if(NOT result EQUAL 0)
+    fail(loader_minified "failed: ${output}")
+else()
+    file(READ "${folder}/index.html" index)
+    foreach(expected IN ITEMS "src=game.json.js>" "window.crossOriginIsolated" "'game.js'")
+        string(FIND "${index}" "${expected}" at)
+        if(at EQUAL -1)
+            fail(loader_minified "index.html lacks ${expected}:\n${index}")
+        endif()
+    endforeach()
+    string(FIND "${index}" "src=game.js>" at)
+    if(NOT at EQUAL -1)
+        fail(loader_minified "index.html still loads game.js directly:\n${index}")
+    endif()
+endif()
+
 # A single-threaded build is no fallback of another single-threaded one,
 # one without its module is refused, and a page without the script tag the
 # loader replaces is refused.
