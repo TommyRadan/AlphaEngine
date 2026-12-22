@@ -64,7 +64,7 @@ namespace runtime::ai
         }
 
         // Appends @p root and every node under it to @p nodes.
-        void append_hierarchy(const node& root, std::vector<const node*>& nodes)
+        [[maybe_unused]] void append_hierarchy(const node& root, std::vector<const node*>& nodes)
         {
             nodes.push_back(&root);
             for (const node* child : root.children())
