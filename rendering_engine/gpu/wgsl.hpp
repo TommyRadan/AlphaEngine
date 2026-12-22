@@ -112,7 +112,8 @@ namespace rendering_engine::gpu
      * @brief What the SPIR-V module @p spirv needs that WebGPU's tier lacks, or nothing when it needs none of it.
      *
      * The features the WebGPU device grants none of (device_features: mesh shaders, ray queries, bindless
-     * descriptor arrays, image atomics, geometry shaders, tessellation) are left out, as the renderer never asks the
+     * descriptor arrays, image atomics, geometry shaders, tessellation), and a storage texture of a format outside
+     * @ref webgpu_storage_usage (webgpu_limits.hpp), are left out, as the renderer never asks the
      * device for such a variant. What no shader may need is refused: 64-bit atomics. The first such use in the module
      * is the one named.
      */

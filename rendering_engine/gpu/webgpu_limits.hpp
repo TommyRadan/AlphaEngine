@@ -5,6 +5,8 @@
 
 #include <cstdint>
 
+#include <rendering_engine/gpu/types.hpp>
+
 namespace rendering_engine::gpu
 {
     /**
@@ -39,6 +41,34 @@ namespace rendering_engine::gpu
      * (@c desktopStageLimits), which a unit test holds to this one.
      */
     inline constexpr webgpu_stage_limits webgpu_desktop_stage_limits{48, 16, 10, 8, 12};
+
+    /**
+     * @brief The storage uses a WebGPU device gives a texture format: the one list of the formats the tier writes.
+     *
+     * @c rgba8_unorm, @c rgba16_float, @c rgba32_float, @c r32_float and @c rg32_float are written; @c r32_uint is
+     * written and read back; no other format has a storage use. WGSL has no atomics on a storage texture, so none
+     * offers @c texture_usage_storage_atomic. The WebGPU device's @c format_support and @c alpha_shaderc's check of
+     * a shader's storage textures read it; @c render_device_profile (render_feature_plan.cpp) holds a copy of it for
+     * a typical WebGPU device, which names this as its twin.
+     *
+     * @return The storage uses of @p format; 0 for a format with none.
+     */
+    constexpr texture_usage webgpu_storage_usage(texture_format format) noexcept
+    {
+        switch (format)
+        {
+        case texture_format::r32_uint:
+            return texture_usage_storage | texture_usage_storage_read;
+        case texture_format::rgba8_unorm:
+        case texture_format::rgba16_float:
+        case texture_format::rgba32_float:
+        case texture_format::r32_float:
+        case texture_format::rg32_float:
+            return texture_usage_storage;
+        default:
+            return texture_usage{0};
+        }
+    }
 
     /** @brief The limits a WebGPU device asks of its adapter. */
     enum class webgpu_tier

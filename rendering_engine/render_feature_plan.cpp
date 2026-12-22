@@ -287,8 +287,8 @@ namespace rendering_engine
             caps.compute = true;
             caps.rgba16_float_storage = true;
             caps.indirect_draw = true;
-            // WebGPU's storage formats, a copy of wgpu_device::format_support
-            // (wgpu_device_texture.cpp), which names this as its twin:
+            // WebGPU's storage formats, a copy of webgpu_storage_usage
+            // (webgpu_limits.hpp), which names this as its twin:
             // written, read back only as r32_uint, never atomically.
             caps.fsr2_format_problem = fsr2_format_lack(
                 [](gpu::texture_format format)

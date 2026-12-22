@@ -158,3 +158,21 @@ TEST_CASE("webgpu limits: the fluid's kernels write their textures in the format
         CHECK(written == formats[kernel]);
     }
 }
+
+TEST_CASE("webgpu limits: the tier writes six storage formats, reads one back and offers no atomics")
+{
+    namespace gpu = rendering_engine::gpu;
+    using gpu::texture_format;
+    for (const texture_format format : {texture_format::rgba8_unorm,
+                                        texture_format::rgba16_float,
+                                        texture_format::rgba32_float,
+                                        texture_format::r32_float,
+                                        texture_format::rg32_float})
+    {
+        CHECK(gpu::webgpu_storage_usage(format) == gpu::texture_usage_storage);
+    }
+    CHECK(gpu::webgpu_storage_usage(texture_format::r32_uint) ==
+          (gpu::texture_usage_storage | gpu::texture_usage_storage_read));
+    CHECK(gpu::webgpu_storage_usage(texture_format::rg16_float) == 0u);
+    CHECK(gpu::webgpu_storage_usage(texture_format::r8_unorm) == 0u);
+}

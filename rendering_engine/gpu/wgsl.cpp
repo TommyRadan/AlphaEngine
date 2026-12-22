@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <alpha/config.hpp>
+#include <rendering_engine/gpu/webgpu_limits.hpp>
 
 namespace rendering_engine::gpu
 {
@@ -397,6 +398,67 @@ namespace rendering_engine::gpu
             }
             return std::string{text};
         }
+
+        // The engine's texture format a SPIR-V image format (spirv::ImageFormat) names, for the formats the engine
+        // has; nothing for any other.
+        std::optional<texture_format> texture_format_of_spirv_image_format(uint32_t format)
+        {
+            switch (format)
+            {
+            case 1:
+                return texture_format::rgba32_float;
+            case 2:
+                return texture_format::rgba16_float;
+            case 3:
+                return texture_format::r32_float;
+            case 4:
+                return texture_format::rgba8_unorm;
+            case 6:
+                return texture_format::rg32_float;
+            case 7:
+                return texture_format::rg16_float;
+            case 9:
+                return texture_format::r16_float;
+            case 13:
+                return texture_format::rg8_unorm;
+            case 15:
+                return texture_format::r8_unorm;
+            case 33:
+                return texture_format::r32_uint;
+            default:
+                return std::nullopt;
+            }
+        }
+
+        // A SPIR-V image format as a message names it.
+        std::string spirv_image_format_name(uint32_t format)
+        {
+            switch (format)
+            {
+            case 1:
+                return "rgba32f";
+            case 2:
+                return "rgba16f";
+            case 3:
+                return "r32f";
+            case 4:
+                return "rgba8";
+            case 6:
+                return "rg32f";
+            case 7:
+                return "rg16f";
+            case 9:
+                return "r16f";
+            case 13:
+                return "rg8";
+            case 15:
+                return "r8";
+            case 33:
+                return "r32ui";
+            default:
+                return "SPIR-V image format " + std::to_string(format);
+            }
+        }
     } // namespace
 
     std::optional<wgsl_tier_gap> find_wgsl_tier_gap(std::span<const uint32_t> spirv)
@@ -404,6 +466,7 @@ namespace rendering_engine::gpu
         constexpr uint32_t magic = 0x07230203u;
         constexpr size_t header_words = 5;
         constexpr uint32_t op_capability = 17;
+        constexpr uint32_t op_type_image = 25;
         constexpr uint32_t op_image_texel_pointer = 60;
         constexpr uint32_t capability_geometry = 2;
         constexpr uint32_t capability_tessellation = 3;
@@ -411,6 +474,7 @@ namespace rendering_engine::gpu
         constexpr uint32_t capability_ray_query = 4472;
         constexpr uint32_t capability_mesh_shading = 5283;
         constexpr uint32_t capability_runtime_descriptor_array = 5302;
+        constexpr uint32_t image_sampled_storage = 2;
         if (spirv.size() < header_words || spirv[0] != magic)
         {
             return std::nullopt;
@@ -442,6 +506,17 @@ namespace rendering_engine::gpu
                     return wgsl_tier_gap{"64-bit atomics", wgsl_tier_response::refuse};
                 default:
                     break;
+                }
+            }
+            if (opcode == op_type_image && count >= 9 && spirv[at + 7] == image_sampled_storage)
+            {
+                // Format 0, Unknown, names none: the shader's declaration decides, and is not checked here.
+                const uint32_t image_format = spirv[at + 8];
+                const std::optional<texture_format> format = texture_format_of_spirv_image_format(image_format);
+                if (image_format != 0u && (!format.has_value() || webgpu_storage_usage(*format) == 0u))
+                {
+                    return wgsl_tier_gap{"a storage texture of format " + spirv_image_format_name(image_format),
+                                         wgsl_tier_response::leave_out};
                 }
             }
             if (opcode == op_image_texel_pointer)
