@@ -114,6 +114,33 @@
 //                      (include/order_independent.hlsli)
 // A variant without a keyword carries no sampling code for that map.
 
+// On the reduced lit path (AE_REDUCED_LIT, include/lit_shading.hlsli) the
+// stage has room for 7 maps beside the scene's and the environment's, 6
+// when the surface refracts the copy of the scene. A material of more keeps
+// the factors of its glTF extensions and leaves out their maps.
+#if defined(AE_REDUCED_LIT) && !defined(AE_MATERIAL_BY_INDEX)
+#if defined(USE_ALBEDO_MAP) + defined(USE_NORMAL_MAP) + defined(USE_METALLIC_MAP) + defined(USE_ROUGHNESS_MAP) + \
+        defined(USE_ORM_MAP) + defined(USE_OCCLUSION_MAP) + defined(USE_EMISSIVE_MAP) + defined(USE_SPECULAR_MAP) + \
+        defined(USE_SPECULAR_COLOR_MAP) + defined(USE_CLEARCOAT_MAP) + defined(USE_CLEARCOAT_ROUGHNESS_MAP) + \
+        defined(USE_CLEARCOAT_NORMAL_MAP) + defined(USE_SHEEN_COLOR_MAP) + defined(USE_SHEEN_ROUGHNESS_MAP) + \
+        defined(USE_ANISOTROPY_MAP) + defined(USE_TRANSMISSION_MAP) + defined(USE_THICKNESS_MAP) + \
+        defined(USE_DIFFUSE_TRANSMISSION_MAP) + defined(USE_DIFFUSE_TRANSMISSION_COLOR_MAP) + \
+        defined(USE_TRANSMISSION) > 7
+#undef USE_SPECULAR_MAP
+#undef USE_SPECULAR_COLOR_MAP
+#undef USE_CLEARCOAT_MAP
+#undef USE_CLEARCOAT_ROUGHNESS_MAP
+#undef USE_CLEARCOAT_NORMAL_MAP
+#undef USE_SHEEN_COLOR_MAP
+#undef USE_SHEEN_ROUGHNESS_MAP
+#undef USE_ANISOTROPY_MAP
+#undef USE_TRANSMISSION_MAP
+#undef USE_THICKNESS_MAP
+#undef USE_DIFFUSE_TRANSMISSION_MAP
+#undef USE_DIFFUSE_TRANSMISSION_COLOR_MAP
+#endif
+#endif
+
 #include "include/bindings.hlsli"
 #include "include/lit_vertex.hlsli"
 #include "include/order_independent.hlsli"

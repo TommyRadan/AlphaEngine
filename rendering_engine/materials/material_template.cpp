@@ -152,6 +152,7 @@ namespace rendering_engine
         const render_feature_plan plan = plan_render_features(*m_device);
         const bool mesh_clusters = plan.runs(render_feature::mesh_shader_clusters);
         m_bindless_materials = plan.runs(render_feature::bindless_materials);
+        m_reduced_lit = !plan.runs(render_feature::full_lit_path);
         if (m_descriptor.mesh_stage && m_descriptor.frame_layout.valid() && mesh_clusters)
         {
             m_mesh_draw_layout = m_device->create_bind_group_layout(mesh_draw_layout_descriptor());
@@ -402,7 +403,7 @@ namespace rendering_engine
             if (!shaders.surface.valid())
             {
                 gpu::shader_variant surface = m_descriptor.fragment_shader;
-                surface.defines = variant_defines(key.keywords, m_descriptor.fragment_shader.defines);
+                surface.defines = fragment_defines(key.keywords);
                 surface.defines.emplace_back("AE_SURFACE_PREPASS", "");
                 shaders.surface = gpu::create_library_shader_module(*m_device, surface, gpu::shader_stage::fragment);
             }
@@ -417,7 +418,7 @@ namespace rendering_engine
             if (!shaders.capture.valid())
             {
                 gpu::shader_variant capture = m_descriptor.fragment_shader;
-                capture.defines = variant_defines(key.keywords, m_descriptor.fragment_shader.defines);
+                capture.defines = fragment_defines(key.keywords);
                 capture.defines.emplace_back("AE_SURFACE_CAPTURE", "");
                 shaders.capture = gpu::create_library_shader_module(*m_device, capture, gpu::shader_stage::fragment);
             }
@@ -672,6 +673,18 @@ namespace rendering_engine
         return defines;
     }
 
+    gpu::shader_defines material_template::fragment_defines(uint64_t keywords) const
+    {
+        gpu::shader_defines defines = variant_defines(keywords, m_descriptor.fragment_shader.defines);
+        // A template over the scene's per-frame group may shade with its
+        // lights, which the reduced lit path binds fewer inputs of.
+        if (m_reduced_lit && has_frame_layout())
+        {
+            defines.emplace_back("AE_REDUCED_LIT", "");
+        }
+        return defines;
+    }
+
     uint32_t material_template::allocate_record()
     {
         assert(draws_by_index() && "only a template drawing by index keeps records");
@@ -786,7 +799,7 @@ namespace rendering_engine
         shaders.vertex = gpu::create_library_shader_module(*m_device, vertex, gpu::shader_stage::vertex);
 
         gpu::shader_variant fragment = m_descriptor.fragment_shader;
-        fragment.defines = variant_defines(keywords, m_descriptor.fragment_shader.defines);
+        fragment.defines = fragment_defines(keywords);
         shaders.fragment = gpu::create_library_shader_module(*m_device, fragment, gpu::shader_stage::fragment);
 
         return m_shaders.emplace(keywords, shaders).first->second;

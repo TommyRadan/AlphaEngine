@@ -31,6 +31,17 @@
 // rendering_engine/lighting/shading_tables.hpp), each with its
 // SamplerState as <name>_sampler; resources or macros that read its own
 // material's.
+//
+// A fragment stage compiled with AE_REDUCED_LIT is the reduced lit path's
+// (rendering_engine::render_feature::full_lit_path), for a device whose
+// stages reach WebGPU's default 16 sampled textures and 8 storage buffers.
+// It reads none of the decals, the light functions and profiles, the
+// ray-traced and screen-space reflections, the ray-traced shadow and the
+// screen probes, each left out where its own include reads it. Seven
+// textures of the scene's group are left (the shadow map, the local lights'
+// atlas, the transmittance map, the ambient occlusion, the probe atlas, the
+// lightmaps and, for a transmissive surface, the scene colour's copy),
+// beside the environment's three and the material's own.
 #ifndef AE_LIT_SHADING_HLSLI
 #define AE_LIT_SHADING_HLSLI
 

@@ -23,9 +23,13 @@
 // of perceptual roughness: what the trace through the previous frame met,
 // read at the mip the roughness blurs it to, blended over `fallback` (the
 // probes' and the environment's) by the hit's weight; `fallback` alone
-// where the trace misses.
+// where the trace misses, and on the reduced lit path (AE_REDUCED_LIT,
+// include/lit_shading.hlsli), which traces nothing.
 float3 screen_space_reflections(float3 worldPosition, float3 R, float roughness, float3 fallback)
 {
+#ifdef AE_REDUCED_LIT
+    return fallback;
+#else
     ScreenSpaceReflectionParams params;
     params.trace = u_frame.reflectionTrace;
     params.history = u_frame.reflectionHistory;
@@ -61,6 +65,7 @@ float3 screen_space_reflections(float3 worldPosition, float3 R, float roughness,
     float3 reflected =
         screen_space_reflection_history.SampleLevel(screen_space_reflection_history_sampler, hitUv, mip).rgb;
     return lerp(fallback, reflected, weight);
+#endif
 }
 
 #endif // AE_SCREEN_SPACE_REFLECTIONS_HLSLI

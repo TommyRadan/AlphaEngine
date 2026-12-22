@@ -113,12 +113,87 @@ TEST_CASE("render feature plan: WebGPU draws clusters through vertex pipelines a
     CHECK(plan.clamp_texture_size(4096) == 4096);
 }
 
+TEST_CASE("render feature plan: a WebGPU device at the default limits takes the reduced lit path")
+{
+    const re::render_feature_plan desktop = plan_for(gpu::backend_type::webgpu);
+    CHECK(desktop.runs(re::render_feature::full_lit_path));
+    const re::render_feature_plan plan = re::plan_render_features(re::render_device_profile_webgpu_defaults());
+
+    // Everything the desktop tier falls back from and what the reduced lit path leaves out.
+    std::set<std::string> expected = fallback_names(desktop);
+    const std::set<std::string> left_out{"full_lit_path",
+                                         "surface_cache",
+                                         "screen_space_reflections",
+                                         "distance_field_shadows",
+                                         "decals",
+                                         "light_functions",
+                                         "light_profiles",
+                                         "material_extension_maps"};
+    for (const std::string& name : left_out)
+    {
+        CHECK(expected.insert(name).second);
+    }
+    CHECK(fallback_names(plan) == expected);
+
+    const re::render_feature_entry& lit = plan.entry(re::render_feature::full_lit_path);
+    CHECK(std::string(lit.fallback) == "the reduced lit path");
+    CHECK(lit.missing == "48 sampled textures per shader stage (the device has 16), "
+                         "10 storage buffers per shader stage (the device has 8)");
+    for (const re::render_feature feature : {re::render_feature::ray_traced_shadows,
+                                             re::render_feature::ray_traced_reflections,
+                                             re::render_feature::screen_probes})
+    {
+        CHECK(plan.entry(feature).missing == "ray queries, the full lit path");
+    }
+    for (const re::render_feature feature : {re::render_feature::surface_cache,
+                                             re::render_feature::screen_space_reflections,
+                                             re::render_feature::distance_field_shadows,
+                                             re::render_feature::decals,
+                                             re::render_feature::light_functions,
+                                             re::render_feature::light_profiles,
+                                             re::render_feature::material_extension_maps})
+    {
+        CHECK(plan.entry(feature).missing == "the full lit path");
+    }
+    CHECK(std::string(plan.entry(re::render_feature::ray_traced_reflections).fallback) ==
+          "the reflection probes and the environment");
+    CHECK(std::string(plan.entry(re::render_feature::screen_probes).fallback) ==
+          "no screen probes; the lighting stays baked");
+    CHECK(std::string(plan.entry(re::render_feature::decals).fallback) == "no decal is drawn");
+    // The shadow maps, the ambient occlusion, the probes and the particles stay.
+    CHECK(plan.runs(re::render_feature::screen_space_effects));
+    CHECK(plan.runs(re::render_feature::reflection_probes));
+    CHECK(plan.runs(re::render_feature::particles));
+    CHECK(plan.runs(re::render_feature::scene_color_copy));
+}
+
+TEST_CASE("render feature plan: a device short of one of the desktop tier's limits takes the reduced lit path")
+{
+    re::render_device_caps caps = re::render_device_profile(gpu::backend_type::vulkan);
+    REQUIRE(re::plan_render_features(caps).runs(re::render_feature::full_lit_path));
+    caps.max_sampled_textures_per_stage = 48;
+    caps.max_storage_buffers_per_stage = 10;
+    CHECK(re::plan_render_features(caps).fallbacks().empty());
+
+    caps.max_storage_buffers_per_stage = 9;
+    const re::render_feature_plan plan = re::plan_render_features(caps);
+    CHECK(plan.entry(re::render_feature::full_lit_path).missing ==
+          "10 storage buffers per shader stage (the device has 9)");
+    // Its ray queries no longer reach the lit surfaces; the path tracer's stay.
+    CHECK(plan.entry(re::render_feature::ray_traced_shadows).missing == "the full lit path");
+    CHECK(plan.runs(re::render_feature::path_tracer_hardware));
+}
+
 TEST_CASE("render feature plan: a device without compute takes every compute path's fallback")
 {
     const re::render_feature_plan plan = plan_for(gpu::backend_type::null);
+    // The lit surfaces' inputs are no compute path, and a device that states no limit takes them all.
+    const std::set<std::string> full{
+        "full_lit_path", "decals", "light_functions", "light_profiles", "material_extension_maps", "shadow_map_size"};
     for (const re::render_feature_entry& entry : plan.entries())
     {
-        CHECK(entry.full == (entry.feature == re::render_feature::shadow_map_size));
+        CAPTURE(entry.name);
+        CHECK(entry.full == (full.count(entry.name) == 1));
     }
     CHECK(plan.entry(re::render_feature::gpu_culling).missing == "compute, indirect draws");
     CHECK(plan.entry(re::render_feature::ray_traced_reflections).missing == "ray queries, compute");
@@ -153,6 +228,8 @@ TEST_CASE("render feature plan: the null device's caps plan as its features read
     CHECK(caps.compute == device.features().compute);
     CHECK(caps.ray_query == device.features().ray_query);
     CHECK(caps.max_texture_size_2d == device.limits().max_texture_size_2d);
+    CHECK(caps.max_sampled_textures_per_stage == device.limits().max_sampled_textures_per_stage);
+    CHECK(caps.max_storage_buffers_per_stage == device.limits().max_storage_buffers_per_stage);
     const re::render_feature_plan plan = re::plan_render_features(device);
     CHECK(plan.runs(re::render_feature::gpu_culling) == (caps.compute && caps.indirect_draw));
 }

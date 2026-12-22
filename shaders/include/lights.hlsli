@@ -145,9 +145,13 @@ float3 light_function_fetch(int layer, float2 uv, bool repeat)
 
 // What a point or spot light's function multiplies its colour by toward a
 // point whose normalized fragment-to-light direction is L: 1 for a light
-// without one.
+// without one, and for every light on the reduced lit path (AE_REDUCED_LIT,
+// include/lit_shading.hlsli).
 float3 local_light_function(LocalLight light, float3 L, bool spot)
 {
+#ifdef AE_REDUCED_LIT
+    return ((float3)(1.0));
+#else
     if (light.cone.z < 0.0)
     {
         return ((float3)(1.0));
@@ -160,6 +164,7 @@ float3 local_light_function(LocalLight light, float3 L, bool spot)
     float tanOuter = sqrt(max(1.0 - cosOuter * cosOuter, 0.0)) / cosOuter;
     int kind = spot ? LIGHT_FUNCTION_SPOT : LIGHT_FUNCTION_POINT;
     return light_function_fetch(int(light.cone.z), light_function_uv(kind, d, tanOuter), false);
+#endif
 }
 
 // A point or spot light's colour toward a point whose normalized
@@ -170,10 +175,14 @@ float3 local_light_color(LocalLight light, float3 L, bool spot)
 }
 
 // Directional light i's colour at worldPosition, shaped by its light
-// function: the tile of its plane the point falls in.
+// function: the tile of its plane the point falls in. The reduced lit path
+// takes the colour as it is.
 float3 directional_light_color(int i, float3 worldPosition)
 {
     DirectionalLight light = u_lights.directional[i];
+#ifdef AE_REDUCED_LIT
+    return light.color.rgb;
+#else
     if (light.function.w < 0.0)
     {
         return light.color.rgb;
@@ -183,15 +192,20 @@ float3 directional_light_color(int i, float3 worldPosition)
     float2 plane = float2(dot(worldPosition, tangent), dot(worldPosition, cross(forward, tangent))) /
                    max(light.direction.w, 1e-3);
     return light.color.rgb * light_function_fetch(int(light.function.w), frac(plane), true);
+#endif
 }
 
 // How much of a light's radiance its IES profile lets leave toward a point
 // whose normalized fragment-to-light direction is L: its table filtered
 // bilinearly between its four nearest entries, wrapping around the axis
 // and clamped at the nadir and the zenith (assets::sample_ies_table is the
-// CPU twin), and 1 for a light without a profile.
+// CPU twin), and 1 for a light without a profile and on the reduced lit
+// path.
 float light_profile(LocalLight light, float3 L)
 {
+#ifdef AE_REDUCED_LIT
+    return 1.0;
+#else
     if (light.profile.w < 0.0)
     {
         return 1.0;
@@ -217,6 +231,7 @@ float light_profile(LocalLight light, float3 L)
     float c = light_profiles.Load(int4(x0, y1, layer, 0));
     float d = light_profiles.Load(int4(x1, y1, layer, 0));
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+#endif
 }
 
 // How much of a point or spot light's radiance reaches distance `dist`:

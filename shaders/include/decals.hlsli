@@ -155,9 +155,11 @@ void apply_decal(Decal decal,
 // blend order. geometricNormal is the surface's interpolated normal, which
 // the angle fade compares with each decal's direction. Called in uniform
 // control flow: it takes the position's screen derivatives for the atlas
-// lookups, which the loop then makes with explicit gradients.
+// lookups, which the loop then makes with explicit gradients. The reduced
+// lit path (AE_REDUCED_LIT, include/lit_shading.hlsli) draws no decal.
 void apply_decals(float3 worldPosition, float3 geometricNormal, inout DecalSurface surface)
 {
+#ifndef AE_REDUCED_LIT
     float3 positionDx = ddx(worldPosition);
     float3 positionDy = ddy(worldPosition);
     float3 viewPosition = mul(u_light_clusters.view, float4(worldPosition, 1.0)).xyz;
@@ -167,6 +169,7 @@ void apply_decals(float3 worldPosition, float3 geometricNormal, inout DecalSurfa
         apply_decal(decals[light_cluster_indices[cluster.x + k]], worldPosition, positionDx, positionDy,
                     geometricNormal, surface);
     }
+#endif
 }
 #endif
 

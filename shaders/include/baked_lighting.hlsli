@@ -208,9 +208,13 @@ bool volume_irradiance(float3 worldPosition, float3 N, out float3 light)
 // reaches a texel past it (rendering_engine::clamp_lightmap_uv is the C++
 // twin).
 // The screen probes' light at the pixel worldPosition projects to, with 1
-// in alpha where they hold it.
+// in alpha where they hold it; nowhere on the reduced lit path
+// (AE_REDUCED_LIT, include/lit_shading.hlsli).
 float4 screen_probe_light(float3 worldPosition)
 {
+#ifdef AE_REDUCED_LIT
+    return float4(0.0, 0.0, 0.0, 0.0);
+#else
     uint width;
     uint height;
     screenProbeIrradiance.GetDimensions(width, height);
@@ -226,6 +230,7 @@ float4 screen_probe_light(float3 worldPosition)
     float2 uv = ndc_to_uv(clip.xy / clip.w);
     int2 texel = int2(clamp(uv, 0.0, 1.0) * float2(width, height));
     return screenProbeIrradiance.Load(int3(min(texel, int2(width, height) - 1), 0));
+#endif
 }
 
 float3 scene_diffuse_irradiance(float3 worldPosition, float3 N, float4 bakedCoord, float3 environment)

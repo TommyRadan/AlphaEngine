@@ -26,9 +26,11 @@ static const float RAY_TRACED_SHADOW_DEPTH_TOLERANCE = 0.02;
 // The shadow term, 1 lit and 0 shadowed, of directional light lightIndex
 // along L at the fragment at svPosition (its SV_Position) and worldPosition
 // with shading normal N: the traced one where the fragment is the surface it
-// was traced for, the cascades' (directional_shadow) everywhere else.
+// was traced for, the cascades' (directional_shadow) everywhere else, and on
+// the reduced lit path (AE_REDUCED_LIT, include/lit_shading.hlsli).
 float sun_shadow(float4 svPosition, float3 worldPosition, int lightIndex, float3 N, float3 L)
 {
+#ifndef AE_REDUCED_LIT
     uint width;
     uint height;
     uint levels;
@@ -41,6 +43,7 @@ float sun_shadow(float4 svPosition, float3 worldPosition, int lightIndex, float3
     {
         return texel.x;
     }
+#endif
     return directional_shadow(worldPosition, lightIndex, N, L);
 }
 

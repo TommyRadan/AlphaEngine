@@ -3,6 +3,7 @@
 
 #include <rendering_engine/render_feature_plan.hpp>
 
+#include <rendering_engine/gpu/webgpu_limits.hpp>
 #include <rendering_engine/upscaler_selection.hpp>
 
 namespace rendering_engine
@@ -63,6 +64,18 @@ namespace rendering_engine
              "the image-based lighting and the shading tables are convolved on the CPU"},
             {"sized_points", "a point size from the vertex stage", "each point draws one pixel"},
             {"gpu_timing", "timestamp queries", "no per-pass GPU times"},
+            {"full_lit_path",
+             "the desktop tier's sampled textures and storage buffers per shader stage",
+             "the reduced lit path"},
+            {"screen_space_reflections", "compute and the full lit path", "the reflection probes and the environment"},
+            {"distance_field_shadows", "compute and the full lit path", "the shadow maps"},
+            {"decals", "the full lit path", "no decal is drawn"},
+            {"light_functions", "the full lit path", "the lights shine without their patterns"},
+            {"light_profiles", "the full lit path", "the lights shine evenly in every direction of their cone"},
+            {"material_extension_maps",
+             "the full lit path",
+             "a standard material of more maps than its stage has room for keeps its glTF extensions' factors "
+             "without their maps"},
             {"shadow_map_size", "a 2D texture of the size asked for", "the shadow maps held to the device's limit"},
         }};
 
@@ -77,8 +90,35 @@ namespace rendering_engine
             missing += what;
         }
 
+        /** @brief Appends to @p missing the @p wanted bindings of @p kind a stage reaches where @p limit is below
+         *         them; a @p limit of 0 is none known. */
+        void need_per_stage(uint32_t limit, uint32_t wanted, const char* kind, std::string& missing)
+        {
+            if (limit != 0 && limit < wanted)
+            {
+                const std::string what = std::to_string(wanted) + " " + kind + " per shader stage (the device has " +
+                                         std::to_string(limit) + ")";
+                need(false, what.c_str(), missing);
+            }
+        }
+
+        std::string full_lit_path_missing(const render_device_caps& caps)
+        {
+            std::string missing;
+            need_per_stage(caps.max_sampled_textures_per_stage,
+                           gpu::webgpu_desktop_stage_limits.sampled_textures,
+                           "sampled textures",
+                           missing);
+            need_per_stage(caps.max_storage_buffers_per_stage,
+                           gpu::webgpu_desktop_stage_limits.storage_buffers,
+                           "storage buffers",
+                           missing);
+            return missing;
+        }
+
         std::string missing_of(render_feature feature, const render_device_caps& caps)
         {
+            const bool full_lit_path = full_lit_path_missing(caps).empty();
             std::string missing;
             switch (feature)
             {
@@ -120,11 +160,29 @@ namespace rendering_engine
             case render_feature::ray_traced_shadows:
             case render_feature::ray_traced_reflections:
             case render_feature::screen_probes:
+                need(caps.ray_query, "ray queries", missing);
+                need(caps.compute, "compute", missing);
+                need(full_lit_path, "the full lit path", missing);
+                break;
             case render_feature::path_tracer_hardware:
                 need(caps.ray_query, "ray queries", missing);
                 need(caps.compute, "compute", missing);
                 break;
             case render_feature::surface_cache:
+            case render_feature::screen_space_reflections:
+            case render_feature::distance_field_shadows:
+                need(caps.compute, "compute", missing);
+                need(full_lit_path, "the full lit path", missing);
+                break;
+            case render_feature::full_lit_path:
+                missing = full_lit_path_missing(caps);
+                break;
+            case render_feature::decals:
+            case render_feature::light_functions:
+            case render_feature::light_profiles:
+            case render_feature::material_extension_maps:
+                need(full_lit_path, "the full lit path", missing);
+                break;
             case render_feature::distance_fields:
             case render_feature::morph_targets:
             case render_feature::screen_space_effects:
@@ -156,6 +214,24 @@ namespace rendering_engine
             }
             return missing;
         }
+
+        /** @brief What runs in place of @p feature: its rule's fallback, or what is left of it without the full lit
+         *         path. */
+        const char* fallback_of(render_feature feature, const render_device_caps& caps)
+        {
+            if (!full_lit_path_missing(caps).empty())
+            {
+                if (feature == render_feature::ray_traced_reflections)
+                {
+                    return "the reflection probes and the environment";
+                }
+                if (feature == render_feature::screen_probes)
+                {
+                    return "no screen probes; the lighting stays baked";
+                }
+            }
+            return k_rules[static_cast<std::size_t>(feature)].fallback;
+        }
     } // namespace
 
     std::vector<const render_feature_entry*> render_feature_plan::fallbacks() const
@@ -182,7 +258,7 @@ namespace rendering_engine
             entry.feature = feature;
             entry.name = k_rules[index].name;
             entry.needs = k_rules[index].needs;
-            entry.fallback = k_rules[index].fallback;
+            entry.fallback = fallback_of(feature, caps);
             entry.missing = missing_of(feature, caps);
             entry.full = entry.missing.empty();
         }
@@ -215,6 +291,8 @@ namespace rendering_engine
         caps.fsr2_format_problem =
             fsr2_format_lack([&device](gpu::texture_format format) { return device.format_support(format); });
         caps.max_texture_size_2d = device.limits().max_texture_size_2d;
+        caps.max_sampled_textures_per_stage = device.limits().max_sampled_textures_per_stage;
+        caps.max_storage_buffers_per_stage = device.limits().max_storage_buffers_per_stage;
         return caps;
     }
 
@@ -310,10 +388,21 @@ namespace rendering_engine
             // WebGPU's default limit, which a browser's device has; the
             // native backend asks its adapter for more.
             caps.max_texture_size_2d = 8192;
+            // The desktop tier's, which the page asks for.
+            caps.max_sampled_textures_per_stage = gpu::webgpu_desktop_stage_limits.sampled_textures;
+            caps.max_storage_buffers_per_stage = gpu::webgpu_desktop_stage_limits.storage_buffers;
             break;
         case gpu::backend_type::null:
             break;
         }
+        return caps;
+    }
+
+    render_device_caps render_device_profile_webgpu_defaults()
+    {
+        render_device_caps caps = render_device_profile(gpu::backend_type::webgpu);
+        caps.max_sampled_textures_per_stage = gpu::webgpu_default_stage_limits.sampled_textures;
+        caps.max_storage_buffers_per_stage = gpu::webgpu_default_stage_limits.storage_buffers;
         return caps;
     }
 
