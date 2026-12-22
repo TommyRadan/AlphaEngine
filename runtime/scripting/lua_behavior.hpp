@@ -629,7 +629,8 @@
  *   step; false when it is broken or has no fracture) and @c restore();
  *   a soft body: @c pin (@c "none", @c "min_x",
  *   @c "max_x", @c "min_y", @c "max_y", @c "min_z" or @c "max_z"),
- *   @c wind, @c wind_drag, @c wind_turbulence, @c pressure,
+ *   @c wind, @c wind_share (how much of the scene's wind blows on it
+ *   besides), @c wind_drag, @c wind_turbulence, @c pressure,
  *   @c gravity_factor, @c linear_damping, @c skin_joint,
  *   @c skin_max_distance, the read-only @c skinned, @c simulated,
  *   @c sleeping and @c particle_count, @c add_velocity(v), @c wake(),

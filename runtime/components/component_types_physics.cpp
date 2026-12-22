@@ -734,6 +734,7 @@ namespace
         soft_body_field(body, "double_sided", &physics::soft_body_settings::double_sided);
         soft_body_field(body, "allow_sleeping", &physics::soft_body_settings::allow_sleeping);
         soft_body_field(body, "wind", &physics::soft_body_settings::wind);
+        soft_body_field(body, "wind_share", &physics::soft_body_settings::wind_share);
         soft_body_field(body, "wind_drag", &physics::soft_body_settings::wind_drag);
         soft_body_field(body, "wind_turbulence", &physics::soft_body_settings::wind_turbulence);
         soft_body_field(body, "layer", &physics::soft_body_settings::layer);

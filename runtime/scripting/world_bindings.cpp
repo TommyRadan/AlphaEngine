@@ -1637,6 +1637,7 @@ namespace
         type["wind"] =
             sol::property([](const soft_body_ref& self) { return self.resolve().wind(); },
                           [](const soft_body_ref& self, const math::vec3& wind) { self.resolve().set_wind(wind); });
+        type["wind_share"] = soft_body_setting(&settings::wind_share);
         type["wind_drag"] = soft_body_setting(&settings::wind_drag);
         type["wind_turbulence"] = soft_body_setting(&settings::wind_turbulence);
         type["pressure"] = soft_body_setting(&settings::pressure);

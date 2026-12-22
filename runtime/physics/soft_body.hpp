@@ -186,6 +186,11 @@ namespace runtime::physics
          *        that meets it, so cloth flutters and billows.
          */
         core::math::vec3 wind{};
+        /**
+         * @brief How much of the scene's wind (@ref soft_body_state::scene_wind)
+         *        blows on it besides its own @ref wind; 0 for none.
+         */
+        float wind_share{1.0f};
         /** @brief How hard the wind pushes: its drag coefficient times the air's density. */
         float wind_drag{1.0f};
         /** @brief How much the wind gusts, 0 (steady) to 1 (from calm to twice as strong). */
@@ -229,6 +234,10 @@ namespace runtime::physics
          *        built once there is one for every joint its mesh names.
          */
         std::vector<core::math::dmat4> joint_matrices;
+
+        /** @brief The velocity of the scene's wind at the body, written by the owner before each step; 0 without one.
+         */
+        core::math::vec3 scene_wind{};
 
         // Applied to every particle that is not pinned and cleared at the
         // next step.

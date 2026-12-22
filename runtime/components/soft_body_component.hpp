@@ -38,7 +38,8 @@ namespace runtime
      * again from the key with @c assets::mesh_generators), its vertices
      * welded into particles along its seams. The side @ref pin names is
      * pinned: those particles follow the node (a flag's edge on its pole),
-     * the rest hang from them, blow in the @ref wind and collide with the
+     * the rest hang from them, blow in the @ref wind and the scene's
+     * (runtime/wind.hpp, by the settings' @c wind_share) and collide with the
      * world's bodies. A mesh with nothing pinned falls and rolls on its own,
      * the node left where it was; a closed one with a @c pressure keeps its
      * volume like a ball.
@@ -140,7 +141,7 @@ namespace runtime
         physics::soft_body_pin pin() const;
         void set_pin(physics::soft_body_pin pin);
 
-        /** @brief The wind in metres per second, in world space. */
+        /** @brief The body's own wind in metres per second, in world space, besides the scene's. */
         core::math::vec3 wind() const;
         void set_wind(const core::math::vec3& wind);
 

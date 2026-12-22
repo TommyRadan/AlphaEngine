@@ -430,9 +430,15 @@ namespace runtime::physics
             motion.SkinVertices(to_world, entry.joints.data(), static_cast<JPH::uint>(entry.joints.size()), hard, temp);
         }
 
-        static float wind_speed(const soft_body_settings& settings)
+        // The wind on the body: its own and its share of the scene's.
+        static math::vec3 wind_on(const soft_body_state& state)
         {
-            return math::length(settings.wind);
+            const float share = finite_or(state.settings.wind_share, 0.0f);
+            if (!(share > 0.0f) || state.scene_wind == math::vec3{})
+            {
+                return state.settings.wind;
+            }
+            return state.settings.wind + state.scene_wind * share;
         }
 
         // Applies the settings that change in place, drives the pinned
@@ -453,7 +459,8 @@ namespace runtime::physics
             motion.SetFacesDoubleSided(settings.double_sided);
             body.SetFriction(std::max(0.0f, finite_or(settings.friction, 0.2f)));
             body.SetRestitution(std::clamp(finite_or(settings.restitution, 0.0f), 0.0f, 1.0f));
-            const bool windy = wind_speed(settings) > 0.0f && settings.wind_drag > 0.0f;
+            const math::vec3 wind = wind_on(state);
+            const bool windy = math::length(wind) > 0.0f && settings.wind_drag > 0.0f;
             // Setting it resets the body's sleep timer, so only a change is
             // set. A skinned body moves with its joints, so it never sleeps.
             const bool skinned = entry.built_mesh->skinned();
@@ -506,7 +513,7 @@ namespace runtime::physics
 
             if (windy)
             {
-                blow(motion, entry, settings, delta_seconds);
+                blow(motion, entry, wind, delta_seconds);
                 wake = true;
             }
             entry.time += delta_seconds;
@@ -521,11 +528,11 @@ namespace runtime::physics
         // velocity over the step is capped at its speed relative to the
         // wind: the wind can bring a particle to its own speed, never past
         // it, which keeps a light cloth in a strong wind stable.
-        static void
-        blow(JPH::SoftBodyMotionProperties& motion, record& entry, const soft_body_settings& settings, float dt)
+        static void blow(JPH::SoftBodyMotionProperties& motion, record& entry, const math::vec3& blowing, float dt)
         {
+            const soft_body_settings& settings = entry.state->settings;
             JPH::Array<JPH::SoftBodyVertex>& vertices = motion.GetVertices();
-            const JPH::Vec3 wind = to_jolt(settings.wind);
+            const JPH::Vec3 wind = to_jolt(blowing);
             const float turbulence = std::clamp(finite_or(settings.wind_turbulence, 0.0f), 0.0f, 1.0f);
             const float drag = finite_or(settings.wind_drag, 0.0f);
             const float t = entry.time;

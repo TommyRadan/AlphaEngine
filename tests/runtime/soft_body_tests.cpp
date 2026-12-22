@@ -268,6 +268,37 @@ TEST_CASE("soft body: a flag in the wind flies steadily and states its cost")
                                << " ms a step at 5 iterations (unit-test build)");
 }
 
+TEST_CASE("soft body: the scene's wind blows on it by its share, as its own does")
+{
+    const math::vec3 blowing{8.0f, 3.0f, 0.0f};
+    // The particles of a flag after a second in its own wind and the scene's.
+    const auto flown = [](const math::vec3& own, const math::vec3& scene, float share)
+    {
+        tests::physics_fixture fixture;
+        flag cloth{fixture};
+        cloth.state.settings.wind = own;
+        cloth.state.settings.wind_share = share;
+        cloth.state.scene_wind = scene;
+        fixture.world.attach(cloth.pole, cloth.state);
+        for (int i = 0; i < 60; ++i)
+        {
+            fixture.world.step(tests::physics_fixture::step_seconds);
+        }
+        REQUIRE(cloth.state.simulated);
+        return particles_of(cloth.state);
+    };
+    const math::vec3 calm{};
+    const std::vector<math::vec3> hanging = flown(calm, calm, 1.0f);
+    const std::vector<math::vec3> flying = flown(blowing, calm, 1.0f);
+    CHECK(hanging != flying);
+    CHECK(flown(calm, blowing, 1.0f) == flying);
+    CHECK(flown(calm, blowing * 2.0f, 0.5f) == flying);
+    CHECK(flown(blowing * 0.5f, blowing, 0.5f) == flying);
+    // Without a share the scene's wind passes it by, and without a scene's wind the share changes nothing.
+    CHECK(flown(calm, blowing, 0.0f) == hanging);
+    CHECK(flown(blowing, calm, 0.0f) == flying);
+}
+
 TEST_CASE("soft body: a pinned edge follows its node")
 {
     tests::physics_fixture fixture;

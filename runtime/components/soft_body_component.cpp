@@ -31,6 +31,7 @@
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_world.hpp>
+#include <runtime/wind.hpp>
 
 namespace runtime
 {
@@ -479,6 +480,11 @@ namespace runtime
             self.take_mesh(*component, owner);
         }
         self.skin(owner);
+        const engine_services* services = services_of(owner);
+        const wind_system* wind = services != nullptr ? services->wind : nullptr;
+        self.state.scene_wind = wind != nullptr && wind->active()
+                                    ? wind->at(self.state.simulated ? self.state.origin : owner.world_position())
+                                    : core::math::vec3{};
     }
 
     void soft_body_component::on_update(node& owner)

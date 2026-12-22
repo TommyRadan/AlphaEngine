@@ -25,6 +25,7 @@
 #include <runtime/physics/physics_world.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/wind.hpp>
 
 // A figure with an animator and a cape skinned to its chest, in a scene whose services hold a physics world, stepped
 // by hand as the engine's stages are: the components' fixed updates hand the cape its joint, the world steps, the
@@ -219,6 +220,45 @@ TEST_CASE("soft body component: a cape follows its wearer's chest and swings beh
     CHECK(math::distance(translation_of(fixture.chest->world_matrix()), translation_of(chest_at_bind)) > 1.0f);
     MESSAGE("A 16 x 20 cape (" << mesh->positions.size() << " particles) on a walking figure takes " << stepping / steps
                                << " ms a physics step at 5 iterations (unit-test build)");
+}
+
+TEST_CASE("soft body component: a cape blows in the scene's wind, and hangs again once it stops")
+{
+    // How far the cape's hem is, on average, from the plane it hangs in at rest, two seconds on.
+    const auto lift = [](caped_figure& fixture)
+    {
+        for (int i = 0; i < 120; ++i)
+        {
+            fixture.step();
+        }
+        const std::shared_ptr<const physics::soft_body_mesh> mesh = fixture.body().mesh();
+        const math::mat4 to_chest = math::inverse(math::mat4{fixture.chest->world_matrix()});
+        float away = 0.0f;
+        for (std::size_t p = 0; p < mesh->positions.size(); ++p)
+        {
+            const math::vec3 at = fixture.body().particle_position(p);
+            const math::vec4 local = to_chest * math::vec4{at.x, at.y, at.z, 1.0f};
+            away += -0.15f - local.x;
+        }
+        return away / static_cast<float>(mesh->positions.size());
+    };
+    runtime::wind_system wind;
+    caped_figure fixture;
+    fixture.services.wind = &wind;
+    fixture.step();
+    fixture.step();
+    REQUIRE(fixture.body().is_simulated());
+    const float calm = lift(fixture);
+
+    rendering_engine::wind_settings settings;
+    settings.direction = math::vec2{-1.0f, 0.0f}; // from the chest towards the cape
+    settings.speed = 12.0f;
+    settings.gust_strength = 0.0f;
+    wind.set(settings);
+    CHECK(lift(fixture) > calm + 0.05f);
+
+    wind.clear();
+    CHECK(lift(fixture) == doctest::Approx(calm).epsilon(0.02).scale(1.0));
 }
 
 TEST_CASE("soft body component: a cape without its joint simulates pinned to its node")
