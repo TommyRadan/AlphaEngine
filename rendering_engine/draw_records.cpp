@@ -22,10 +22,16 @@ namespace rendering_engine
 {
     void draw_record_table::reserve_slots(std::size_t slots)
     {
-        if (slots > m_records.size())
+        const std::size_t first = m_records.size();
+        if (slots <= first)
         {
-            m_records.resize(slots, gpu_draw_data{});
-            m_dirty.resize(slots, 0);
+            return;
+        }
+        m_records.resize(slots, gpu_draw_data{});
+        m_dirty.resize(slots, 1);
+        for (std::size_t slot = first; slot < slots; ++slot)
+        {
+            m_dirty_slots.push_back(static_cast<uint32_t>(slot));
         }
     }
 
