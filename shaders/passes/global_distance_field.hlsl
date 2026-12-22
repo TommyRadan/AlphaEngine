@@ -2,11 +2,14 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 // The global distance field's composition
-// (rendering_engine::global_distance_field_volume): one workgroup per chunk
-// of one level, 8x8x8 cells, each cell the least distance of the chunk's
-// instances' fields at its centre, clamped to the level's reach, written at
-// its world cell wrapped by the level's resolution, beside the handle index
-// plus one of the proxy that gave it (0 where none is within reach).
+// (rendering_engine::global_distance_field_volume): a chunk of one level,
+// 8x8x8 cells, per workgroup along x, and a half of it along z per
+// workgroup along y, since a whole chunk would take 512 threads where
+// WebGPU's default limits allow a workgroup 256. Each cell is the least
+// distance of the chunk's instances' fields at its centre, clamped to the
+// level's reach, written at its world cell wrapped by the level's
+// resolution, beside the handle index plus one of the proxy that gave it
+// (0 where none is within reach).
 
 #include "include/global_distance_field_layout.hlsli"
 
@@ -36,11 +39,11 @@ struct Chunk
 
 #include "include/mesh_distance_field.hlsli"
 
-[numthreads(8, 8, 8)]
+[numthreads(8, 8, 4)]
 void cs_main(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID)
 {
     Chunk chunk = chunks[u_level.firstChunk + group.x];
-    int3 cell = chunk.chunk.xyz * int(GDF_CHUNK) + int3(local);
+    int3 cell = chunk.chunk.xyz * int(GDF_CHUNK) + int3(local + uint3(0, 0, group.y * 4));
     float3 centre = (float3(cell) + 0.5) * u_level.voxel;
     float distance = u_level.reach;
     uint nearest = 0u;

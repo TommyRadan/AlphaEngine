@@ -3,10 +3,16 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <span>
 #include <string>
+#include <vector>
 
+#include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/webgpu_limits.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -16,6 +22,25 @@ namespace
     using rendering_engine::gpu::webgpu_default_stage_limits;
     using rendering_engine::gpu::webgpu_desktop_stage_limits;
     using rendering_engine::gpu::webgpu_stage_limits;
+
+    // Compiles the kernel at path to the SPIR-V its WGSL is translated from
+    // and calls visit with each instruction's opcode and words.
+    void for_each_kernel_instruction(const char* path,
+                                     const rendering_engine::gpu::shader_defines& defines,
+                                     const std::function<void(uint32_t, std::span<const uint32_t>)>& visit)
+    {
+        constexpr std::size_t header_words = 5;
+        const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+        const std::vector<uint32_t> spirv = rendering_engine::gpu::compile_library_shader(
+            path, rendering_engine::gpu::shader_stage::compute, defines, rendering_engine::gpu::shader_target::spirv);
+        std::size_t at = header_words;
+        while (at < spirv.size() && (spirv[at] >> 16u) != 0)
+        {
+            const std::size_t count = std::min<std::size_t>(spirv[at] >> 16u, spirv.size() - at);
+            visit(spirv[at] & 0xFFFFu, {spirv.data() + at, count});
+            at += count;
+        }
+    }
 } // namespace
 
 TEST_CASE("webgpu limits: the desktop tier raises WebGPU's defaults and lowers none")
@@ -75,4 +100,25 @@ TEST_CASE("webgpu limits: the page asks for the desktop tier the engine names, a
         ++entries;
     }
     CHECK(entries == 5);
+}
+
+TEST_CASE("webgpu limits: the distance field's kernel keeps to the threads a workgroup has by default" *
+          doctest::skip(!rendering_engine::gpu::has_shader_compiler))
+{
+    // WebGPU's default maxComputeInvocationsPerWorkgroup, which no tier raises.
+    constexpr uint32_t most_threads = 256;
+    constexpr uint32_t op_execution_mode = 16;
+    constexpr uint32_t mode_local_size = 17;
+    uint32_t threads = 0;
+    for_each_kernel_instruction("passes/global_distance_field.hlsl",
+                                {},
+                                [&threads](uint32_t opcode, std::span<const uint32_t> words)
+                                {
+                                    if (opcode == op_execution_mode && words.size() == 6 && words[2] == mode_local_size)
+                                    {
+                                        threads = words[3] * words[4] * words[5];
+                                    }
+                                });
+    CHECK(threads > 0);
+    CHECK(threads <= most_threads);
 }
