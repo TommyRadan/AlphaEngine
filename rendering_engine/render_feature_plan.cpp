@@ -57,7 +57,9 @@ namespace rendering_engine
              "the bindless tier and compute",
              "the path tracer's hits read their maps from a texture array they are resampled into"},
             {"fluids", "compute", "no fluid is simulated"},
-            {"hair_simulation", "compute", "the hair draws as cards in its rest shape, placed by its roots"},
+            {"hair_simulation",
+             "compute and 9 storage buffers in its stage",
+             "the hair draws as cards in its rest shape, placed by its roots"},
             {"lightmap_baking", "compute", "no lightmap or irradiance volume is baked"},
             {"gpu_prefilter",
              "compute writing cube mip levels",
@@ -78,6 +80,10 @@ namespace rendering_engine
              "without their maps"},
             {"shadow_map_size", "a 2D texture of the size asked for", "the shadow maps held to the device's limit"},
         }};
+
+        /** @brief The storage buffers the hair's kernels reach at most (shaders/passes/hair_simulation.hlsl, kernel 1).
+         */
+        constexpr uint32_t k_hair_simulation_storage_buffers = 9;
 
         /** @brief Appends @p what to @p missing when @p have is false. */
         void need(bool have, const char* what, std::string& missing)
@@ -190,9 +196,13 @@ namespace rendering_engine
             case render_feature::scene_color_copy:
             case render_feature::path_tracer:
             case render_feature::fluids:
-            case render_feature::hair_simulation:
             case render_feature::lightmap_baking:
                 need(caps.compute, "compute", missing);
+                break;
+            case render_feature::hair_simulation:
+                need(caps.compute, "compute", missing);
+                need_per_stage(
+                    caps.max_storage_buffers_per_stage, k_hair_simulation_storage_buffers, "storage buffers", missing);
                 break;
             case render_feature::gpu_prefilter:
                 need(caps.compute_prefilter, "compute writing cube mip levels", missing);
