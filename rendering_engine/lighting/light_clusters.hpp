@@ -9,8 +9,9 @@
  * The frustum is cut into @ref light_cluster_tiles_x by
  * @ref light_cluster_tiles_y screen tiles, evenly in NDC, and
  * @ref light_cluster_slices depth slices, spaced exponentially in view
- * depth between the near and far planes (linearly when the near plane is
- * at or behind the eye). Each frame the @ref light_cluster_pass assigns
+ * depth between the near plane and the far plane, or
+ * @ref light_cluster_slice_reach when that is nearer (linearly to the far
+ * plane when the near plane is at or behind the eye). Each frame the @ref light_cluster_pass assigns
  * every local light whose bounding sphere (@ref local_light_bounds)
  * meets a cluster's view-space box to that cluster, and the lit materials
  * shade a fragment with its cluster's lights only.
@@ -45,6 +46,14 @@ namespace rendering_engine
 
     /** @brief Depth slices between the near and far planes. */
     inline constexpr uint32_t light_cluster_slices = 24;
+
+    /**
+     * @brief The view depth the exponential slices end at when the far plane
+     *        lies beyond it, or at infinity: the last slice then holds
+     *        everything past its start, and the others stay fine enough where
+     *        the lights are.
+     */
+    inline constexpr float light_cluster_slice_reach = 10000.0f;
 
     /** @brief Clusters in one view's grid. */
     inline constexpr uint32_t light_cluster_count =
@@ -100,8 +109,9 @@ namespace rendering_engine
 
     /**
      * @brief The depth slicing of a view through @p projection: its near and
-     *        far planes (view_depth.hpp), sliced exponentially, or linearly
-     *        when the near plane is not in front of the eye.
+     *        far planes (view_depth.hpp), sliced exponentially as far as
+     *        @ref light_cluster_slice_reach, or linearly to the far plane when
+     *        the near plane is not in front of the eye.
      */
     light_cluster_depth make_light_cluster_depth(const core::math::mat4& projection) noexcept;
 
@@ -161,8 +171,8 @@ namespace rendering_engine
      *        against for @p cluster of the grid @p params describes: the
      *        box around the cluster's tile and slice, the edge tiles grown
      *        one tile past the view, the first and last slices past the near
-     *        and far planes, and every box by a relative epsilon. The C++
-     *        twin of the kernel's.
+     *        and far planes, and every box by an epsilon relative to its
+     *        depth. The C++ twin of the kernel's.
      */
     core::math::aabb light_cluster_bounds(const gpu_light_cluster_params& params, uint32_t cluster) noexcept;
 

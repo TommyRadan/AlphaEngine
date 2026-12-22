@@ -54,6 +54,7 @@ runtime::gameplay::camera_view runtime::gameplay::view_of(node& target, const ca
             view.field_of_view = perspective->get_field_of_view();
             view.near_clip = perspective->get_near_clip();
             view.far_clip = perspective->get_far_clip();
+            view.infinite_far = perspective->has_infinite_far();
         }
     }
     view.position = column(world, 3);
@@ -84,6 +85,8 @@ runtime::gameplay::blend_views(const camera_view& from, const camera_view& to, f
     view.field_of_view = from.field_of_view + ((to.field_of_view - from.field_of_view) * t);
     view.near_clip = from.near_clip + ((to.near_clip - from.near_clip) * t);
     view.far_clip = from.far_clip + ((to.far_clip - from.far_clip) * t);
+    // Between the two views neither one's distance is cut off.
+    view.infinite_far = (from.infinite_far && t < 1.0f) || (to.infinite_far && t > 0.0f);
     return view;
 }
 
@@ -236,6 +239,7 @@ void runtime::gameplay::camera_manager::update(double seconds, scene& output_sce
     {
         lens_camera->set_far_clip(view.far_clip);
     }
+    lens_camera->set_infinite_far(view.infinite_far);
     lens_camera->set_priority(m_priority);
     // What the target's camera renders, and how, the output camera renders.
     if (camera_component* source = target->get_component<camera_component>(); source != nullptr && source->get())

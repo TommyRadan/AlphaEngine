@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <vector>
 
@@ -213,6 +214,18 @@ TEST_CASE("fsr2 constants: a perspective projection gives FSR 2's depth factors 
     const math::mat4 projection = math::perspective_reversed(fov_y, aspect, near_plane, far_plane);
     const math::vec4 clip = projection * math::vec4{0.0f, 0.0f, -10.0f, 1.0f};
     CHECK(view_depth(factors.device_to_view_depth, clip.z / clip.w) == doctest::Approx(10.0f).epsilon(1e-3));
+}
+
+TEST_CASE("fsr2 constants: a far plane at infinity gives FSR 2's factors for an infinite inverted depth")
+{
+    constexpr float near_plane = 0.5f;
+    const re::fsr2_view_factors factors =
+        re::fsr2_projection_factors(math::perspective_reversed_infinite(1.0f, 16.0f / 9.0f, near_plane));
+    CHECK(factors.device_to_view_depth[0] == -std::numeric_limits<float>::epsilon());
+    CHECK(factors.device_to_view_depth[1] == doctest::Approx(near_plane));
+    CHECK(view_depth(factors.device_to_view_depth, 1.0f) == doctest::Approx(near_plane));
+    CHECK(view_depth(factors.device_to_view_depth, near_plane / 1000.0f) == doctest::Approx(1000.0f).epsilon(1e-3));
+    CHECK(std::isfinite(view_depth(factors.device_to_view_depth, 0.0f)));
 }
 
 TEST_CASE("fsr2 constants: an orthographic projection orders depth as it does, out to its far plane")

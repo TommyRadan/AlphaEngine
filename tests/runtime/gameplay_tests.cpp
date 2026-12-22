@@ -547,6 +547,18 @@ TEST_CASE("gameplay: blend_views moves the position and the lens linearly and th
     CHECK(near(gameplay::blend_views(from, to, -1.0f).position, from.position));
 }
 
+TEST_CASE("gameplay: blend_views keeps an endless view's far plane away until the blend has left it")
+{
+    const gameplay::camera_view bounded;
+    gameplay::camera_view endless;
+    endless.infinite_far = true;
+    CHECK_FALSE(gameplay::blend_views(bounded, endless, 0.0f).infinite_far);
+    CHECK(gameplay::blend_views(bounded, endless, 0.5f).infinite_far);
+    CHECK(gameplay::blend_views(bounded, endless, 1.0f).infinite_far);
+    CHECK(gameplay::blend_views(endless, bounded, 0.5f).infinite_far);
+    CHECK_FALSE(gameplay::blend_views(endless, bounded, 1.0f).infinite_far);
+}
+
 TEST_CASE("gameplay: a blend runs over its time along its curve, then follows its target")
 {
     gameplay_fixture fixture;

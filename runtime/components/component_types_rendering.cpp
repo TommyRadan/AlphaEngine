@@ -1544,6 +1544,12 @@ namespace
             .field("far_clip", far_clip_of, set_far_clip)
             .when(has_camera)
             .field(
+                "infinite_far",
+                [](const camera_component& c) { return perspective_of(c)->has_infinite_far(); },
+                [](camera_component& c, bool value)
+                { dynamic_cast<rendering_engine::perspective_camera&>(*c.get()).set_infinite_far(value); })
+            .when(is_perspective)
+            .field(
                 "depth_of_field",
                 [](const camera_component& c) { return lens_of(c).depth_of_field; },
                 [](camera_component& c, bool value)

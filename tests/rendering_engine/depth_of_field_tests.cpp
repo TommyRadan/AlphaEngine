@@ -128,6 +128,17 @@ TEST_CASE("depth of field: the view depth of a window depth inverts the perspect
     CHECK(rendering_engine::depth_of_field_view_depth(projection, 0.0f) == doctest::Approx(far_clip).epsilon(1e-3));
 }
 
+TEST_CASE("depth of field: the view depth of a background with no far plane is finite and past every surface")
+{
+    const core::math::mat4 projection =
+        core::math::perspective_reversed_infinite(field_of_view, 16.0f / 9.0f, near_clip);
+    CHECK(rendering_engine::depth_of_field_view_depth(projection, near_clip / 1000.0f) ==
+          doctest::Approx(1000.0f).epsilon(1e-3));
+    const float background = rendering_engine::depth_of_field_view_depth(projection, 0.0f);
+    CHECK(std::isfinite(background));
+    CHECK(background > 1.0e6f);
+}
+
 TEST_CASE("depth of field: only a perspective camera whose lens asks draws it, while the renderer allows it")
 {
     const core::math::mat4 perspective = camera_projection();

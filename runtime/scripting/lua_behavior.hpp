@@ -525,9 +525,9 @@
  *   @c viewport (a @c vec4: x, y, width and height as fractions of its
  *   target), @c target (a render texture, or @c nil for the window), and
  *   for a perspective camera @c field_of_view (vertical, in radians),
- *   @c near_clip, @c far_clip; a decal (@c node:decal()): @c size,
- *   @c color, @c albedo_strength, @c normal_strength,
- *   @c surface_strength, @c roughness, @c metalness, @c sort_order,
+ *   @c near_clip, @c far_clip, @c infinite_far; a decal
+ *   (@c node:decal()): @c size, @c color, @c albedo_strength,
+ *   @c normal_strength, @c surface_strength, @c roughness, @c metalness, @c sort_order,
  *   @c angle_fade_start and @c angle_fade_end (degrees),
  *   @c fade_distance_start, @c fade_distance_end, @c enabled, and
  *   @c albedo_map, @c normal_map and @c surface_map (the paths they were

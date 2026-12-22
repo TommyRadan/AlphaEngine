@@ -21,7 +21,9 @@ const core::math::mat4 rendering_engine::perspective_camera::get_projection_matr
         return m_projection;
     }
 
-    m_projection = core::math::perspective_reversed(m_field_of_view, m_aspect_ratio, m_near_clip, m_far_clip);
+    m_projection = m_infinite_far
+                       ? core::math::perspective_reversed_infinite(m_field_of_view, m_aspect_ratio, m_near_clip)
+                       : core::math::perspective_reversed(m_field_of_view, m_aspect_ratio, m_near_clip, m_far_clip);
     m_is_projection_matrix_dirty = false;
     return m_projection;
 }
@@ -84,6 +86,21 @@ void rendering_engine::perspective_camera::set_far_clip(float value)
 float rendering_engine::perspective_camera::get_far_clip() const noexcept
 {
     return m_far_clip;
+}
+
+void rendering_engine::perspective_camera::set_infinite_far(bool value)
+{
+    if (value == m_infinite_far)
+    {
+        return;
+    }
+    m_infinite_far = value;
+    invalidate_projection_matrix();
+}
+
+bool rendering_engine::perspective_camera::has_infinite_far() const noexcept
+{
+    return m_infinite_far;
 }
 
 std::unique_ptr<rendering_engine::perspective_camera>

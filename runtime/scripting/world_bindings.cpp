@@ -935,6 +935,9 @@ namespace
         type["far_clip"] = sol::property(
             [](const camera_ref& self) { return self.perspective("far_clip").get_far_clip(); },
             [](const camera_ref& self, float value) { self.perspective("far_clip").set_far_clip(value); });
+        type["infinite_far"] = sol::property(
+            [](const camera_ref& self) { return self.perspective("infinite_far").has_infinite_far(); },
+            [](const camera_ref& self, bool value) { self.perspective("infinite_far").set_infinite_far(value); });
         // The lens (rendering_engine::lens_settings), whose depth of field
         // the renderer draws while depth_of_field is on.
         using lens = rendering_engine::lens_settings;
