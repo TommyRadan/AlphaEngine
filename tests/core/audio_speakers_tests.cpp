@@ -60,6 +60,14 @@ namespace
         std::shared_ptr<std::uint32_t> m_opened = std::make_shared<std::uint32_t>(0);
     };
 
+    // Whether the mixer takes a layout of more than two channels. A browser plays two, so on the web a larger layout
+    // falls back to stereo (core::audio::set_speakers).
+#if defined(__EMSCRIPTEN__)
+    constexpr bool plays_surround = false;
+#else
+    constexpr bool plays_surround = true;
+#endif
+
     // A mixer of @p speakers over a device of @p native channels, with a listener at the origin facing +X (its
     // right -Y).
     struct fixture
@@ -218,7 +226,8 @@ TEST_CASE("audio speakers: the 5.1 to stereo downmix uses the standard coefficie
     CHECK(core::output_channels(core::audio_speakers::stereo, 1) == 1);
 }
 
-TEST_CASE("audio speakers: through a six-channel device, a source to the front left lands in the front-left speaker")
+TEST_CASE("audio speakers: through a six-channel device, a source to the front left lands in the front-left speaker" *
+          doctest::skip(!plays_surround))
 {
     fixture audio{core::audio_speakers::surround_51, 6};
     REQUIRE(*audio.opened == 6);
@@ -236,7 +245,8 @@ TEST_CASE("audio speakers: through a six-channel device, a source to the front l
     }
 }
 
-TEST_CASE("audio speakers: behind and to the right, the voice lands in the back right; the LFE takes its send")
+TEST_CASE("audio speakers: behind and to the right, the voice lands in the back right; the LFE takes its send" *
+          doctest::skip(!plays_surround))
 {
     fixture audio{core::audio_speakers::surround_51, 6};
     core::audio_play_params params = at_azimuth(-110.0f);
@@ -269,7 +279,8 @@ TEST_CASE("audio speakers: behind and to the right, the voice lands in the back 
     }
 }
 
-TEST_CASE("audio speakers: through an eight-channel device, a source to the left lands in the side-left speaker")
+TEST_CASE("audio speakers: through an eight-channel device, a source to the left lands in the side-left speaker" *
+          doctest::skip(!plays_surround))
 {
     fixture audio{core::audio_speakers::surround_71, 8};
     REQUIRE(*audio.opened == 8);
@@ -292,7 +303,8 @@ TEST_CASE("audio speakers: through an eight-channel device, a source to the left
     }
 }
 
-TEST_CASE("audio speakers: a 5.1 mix on a stereo device is folded into it by the downmix")
+TEST_CASE("audio speakers: a 5.1 mix on a stereo device is folded into it by the downmix" *
+          doctest::skip(!plays_surround))
 {
     fixture audio{core::audio_speakers::surround_51, 2};
     REQUIRE(*audio.opened == 2);
@@ -325,7 +337,7 @@ TEST_CASE("audio speakers: a bus's effects run on every channel, made anew when 
     const core::audio_effect_id effect = audio.mixer->add_effect(core::audio_buses::master, reverb);
     REQUIRE(effect != 0);
     audio.mixer->set_speakers(core::audio_speakers::surround_51);
-    REQUIRE(*audio.opened == 6);
+    REQUIRE(*audio.opened == (plays_surround ? 6 : 2));
     REQUIRE(audio.mixer->effect_params(effect) != nullptr);
 
     // An impulse through the reverb: each channel but the LFE gets a tail of its own.
@@ -390,12 +402,14 @@ TEST_CASE("audio speakers: headphones place a spatial voice through the head mod
 
 TEST_CASE("audio settings: the speakers are a setting the mixer takes and gives back")
 {
+    const core::audio_speakers taken =
+        plays_surround ? core::audio_speakers::surround_71 : core::audio_speakers::stereo;
     fixture audio{core::audio_speakers::stereo, 0};
     core::audio_settings settings;
     settings.speakers = core::audio_speakers::surround_71;
     core::apply_settings(*audio.mixer, settings);
-    CHECK(audio.mixer->speakers() == core::audio_speakers::surround_71);
-    CHECK(*audio.opened == 8);
-    CHECK(core::capture_settings(*audio.mixer).speakers == core::audio_speakers::surround_71);
+    CHECK(audio.mixer->speakers() == taken);
+    CHECK(*audio.opened == core::channel_count(taken));
+    CHECK(core::capture_settings(*audio.mixer).speakers == taken);
     CHECK(core::to_json(settings)["speakers"] == "7.1");
 }

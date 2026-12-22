@@ -180,6 +180,8 @@ namespace
 
 TEST_CASE("audio ambisonics: a source encoded at 90 degrees decodes mostly to the left, on any speakers")
 {
+    // The web build plays stereo alone (core::audio::set_speakers).
+#if !defined(__EMSCRIPTEN__)
     // 5.1: the left speakers (front left, back left) against the right ones; the LFE silent without a send.
     {
         fixture audio{core::audio_speakers::surround_51, 6};
@@ -198,6 +200,7 @@ TEST_CASE("audio ambisonics: a source encoded at 90 degrees decodes mostly to th
         CHECK(std::max_element(energy.begin(), energy.end()) - energy.begin() == 6);
         CHECK(energy[6] > 4.0f * energy[7]);
     }
+#endif
     // Stereo: two cardioids to the sides.
     {
         fixture audio{core::audio_speakers::stereo, 2};
