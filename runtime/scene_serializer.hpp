@@ -325,8 +325,9 @@ namespace runtime
      *
      * A split save gives each top-level node that lacks one (or shares one
      * with an earlier sibling, a copy's) an object GUID and keeps the orders
-     * the nodes have where they still ascend; see @ref write_scene_file for
-     * what is written.
+     * the nodes have where they still ascend, giving the others one beside
+     * those of the objects held back: a new last node goes after them all.
+     * See @ref write_scene_file for what is written.
      */
     ALPHA_API bool save_scene(scene& scene, const std::filesystem::path& path, scene_layout layout);
 

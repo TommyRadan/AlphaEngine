@@ -1183,16 +1183,46 @@ namespace runtime
             return a.order != b.order ? a.order < b.order : a.id < b.id;
         }
 
+        // Gives @p keys from @p first up to @p end ascending orders between
+        // @p low and @p high, a whole step apart where one of them is open.
+        void number_between(std::vector<object_key>& keys,
+                            std::size_t first,
+                            std::size_t end,
+                            const std::optional<double>& low,
+                            const std::optional<double>& high)
+        {
+            const auto count = static_cast<double>(end - first);
+            for (std::size_t i = first; i < end; ++i)
+            {
+                const auto step = static_cast<double>(i - first + 1);
+                if (low.has_value() && high.has_value())
+                {
+                    keys[i].order = *low + (*high - *low) * step / (count + 1.0);
+                }
+                else if (high.has_value())
+                {
+                    keys[i].order = *high - (count - step + 1.0);
+                }
+                else
+                {
+                    keys[i].order = low.value_or(0.0) + step;
+                }
+            }
+        }
+
         // Gives @p keys, the top-level nodes in sibling order, the GUIDs and
         // orders a split save writes: a nil or repeated GUID gets a new one,
         // and the orders are made to ascend in sibling order while changing
         // as few as possible — the longest run of objects whose orders
         // already ascend keeps them, and each one between is placed between
         // its neighbours (after the last, before the first) — so moving,
-        // adding or removing one object rewrites no other object's file. No key
-        // takes the GUID of an object in @p held, whose file is not this
-        // save's to write.
-        void assign_object_orders(std::vector<object_key>& keys, const std::vector<object_key>& held)
+        // adding or removing one object rewrites no other object's file.
+        // @p held are the objects the scene holds back, whose files are not
+        // this save's to write: no key takes the GUID of one, and an order
+        // given here falls beside theirs, not on one. An object after the
+        // last is after them all, one before the first before them all, and
+        // one between two ahead of those held back between the two.
+        void assign_object_orders(std::vector<object_key>& keys, std::vector<object_key> held)
         {
             std::set<core::guid> seen;
             for (const object_key& other : held)
@@ -1207,6 +1237,8 @@ namespace runtime
                     seen.insert(key.id);
                 }
             }
+            std::erase_if(held, [](const object_key& other) { return !std::isfinite(other.order); });
+            std::sort(held.begin(), held.end(), joined_before);
             const std::size_t count = keys.size();
             // The longest ascending run among the objects with an order:
             // tails[n] ends the best run of n + 1, previous links each back.
@@ -1250,43 +1282,46 @@ namespace runtime
                 {
                     ++end;
                 }
-                const std::size_t gap = end - first;
-                for (std::size_t m = 0; m < gap; ++m)
+                std::optional<double> low = first > 0 ? std::optional<double>{keys[first - 1].order} : std::nullopt;
+                std::optional<double> high = end < count ? std::optional<double>{keys[end].order} : std::nullopt;
+                if (low.has_value() && high.has_value())
                 {
-                    const double step = static_cast<double>(m + 1);
-                    if (first > 0 && end < count)
-                    {
-                        const double low = keys[first - 1].order;
-                        const double high = keys[end].order;
-                        keys[first + m].order = low + (high - low) * step / static_cast<double>(gap + 1);
-                    }
-                    else if (first > 0)
-                    {
-                        keys[first + m].order = keys[first - 1].order + step;
-                    }
-                    else if (end < count)
-                    {
-                        keys[first + m].order = keys[end].order - static_cast<double>(gap - m);
-                    }
-                    else
-                    {
-                        keys[first + m].order = step;
-                    }
+                    const auto next = std::upper_bound(held.begin(), held.end(), keys[first - 1], joined_before);
+                    high = next != held.end() ? std::min(*high, next->order) : *high;
                 }
+                else if (high.has_value() && !held.empty())
+                {
+                    high = std::min(*high, held.front().order);
+                }
+                else if (!held.empty())
+                {
+                    low = std::max(low.value_or(held.back().order), held.back().order);
+                }
+                number_between(keys, first, end, low, high);
                 first = end;
             }
             // Orders bisected past what a double holds, or tied where a new
-            // GUID sorts the wrong way: number them all afresh.
-            for (std::size_t i = 1; i < count; ++i)
+            // GUID sorts the wrong way: number them all afresh, each where it
+            // was among the objects held back.
+            const bool ascending = std::adjacent_find(keys.begin(),
+                                                      keys.end(),
+                                                      [](const object_key& a, const object_key& b)
+                                                      { return !joined_before(a, b); }) == keys.end();
+            auto next = held.begin();
+            for (std::size_t first = 0; first < count && !ascending;)
             {
-                if (!joined_before(keys[i - 1], keys[i]))
+                next = std::upper_bound(next, held.end(), keys[first], joined_before);
+                std::size_t end = first + 1;
+                while (end < count && (next == held.end() || !joined_before(*next, keys[end])))
                 {
-                    for (std::size_t j = 0; j < count; ++j)
-                    {
-                        keys[j].order = static_cast<double>(j + 1);
-                    }
-                    break;
+                    ++end;
                 }
+                number_between(keys,
+                               first,
+                               end,
+                               next != held.begin() ? std::optional<double>{(next - 1)->order} : std::nullopt,
+                               next != held.end() ? std::optional<double>{next->order} : std::nullopt);
+                first = end;
             }
         }
 
