@@ -287,7 +287,7 @@ namespace runtime::crowd
         const std::vector<archetype>& archetypes() const noexcept;
 
         /** @brief Spawns an agent of @p kind at @p position, standing, with no goal; a null handle for no such
-         * archetype. */
+         * archetype. It lives until it is despawned, whatever scene its spawner belongs to. */
         agent_handle spawn(archetype_id kind, const core::math::dvec3& position);
 
         /** @brief Spawns an agent of @p kind at each of @p positions, in order. */
