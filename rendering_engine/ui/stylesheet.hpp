@@ -139,7 +139,7 @@ namespace rendering_engine::ui
         std::vector<compound_selector> compounds;
 
         /** @brief Names, then classes and states, then types: compared in that order. */
-        std::array<int, 3> specificity() const;
+        ALPHA_API std::array<int, 3> specificity() const;
 
         bool operator==(const selector&) const = default;
     };
