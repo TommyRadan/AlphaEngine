@@ -135,7 +135,7 @@ namespace
     }
 
     // The flow field crowd.flow_field's options describe.
-    crowd::flow_field field_of(const runtime::script_host::state& host, const sol::table& options)
+    crowd::flow_field field_of([[maybe_unused]] const runtime::script_host::state& host, const sol::table& options)
     {
         const core::math::dvec3 goal = required_vec3(options, "goal", "crowd.flow_field");
         const core::math::dvec3 min = required_vec3(options, "min", "crowd.flow_field");
