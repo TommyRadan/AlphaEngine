@@ -6,11 +6,13 @@
 // rendering_engine/passes/shadow_casters.hpp): each cascade of the
 // directional shadow pass and each tile of the local-light shadow atlas
 // uploads its own and binds it by offset. Beside the light's
-// view-projection it carries the camera's position and the clock, which a
-// material graph's caster stages read where its graph does
-// (include/material_graph_caster.hlsli).
+// view-projection it carries the camera's position, the clock and the
+// scene's wind, which a material graph's caster stages read where its graph
+// does (include/material_graph_caster.hlsli).
 #ifndef AE_SHADOW_LIGHT_HLSLI
 #define AE_SHADOW_LIGHT_HLSLI
+
+#include "include/wind.hlsli"
 
 struct LightFrame
 {
@@ -20,6 +22,8 @@ struct LightFrame
     float4 cameraPosition;
     // x seconds since the start, y this frame's delta, as u_frame.time.
     float4 time;
+    // The scene's wind, as u_frame.wind.
+    WindBlock wind;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<LightFrame> u_light;

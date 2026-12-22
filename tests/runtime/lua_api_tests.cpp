@@ -84,6 +84,7 @@
 #include <runtime/scripting/lua_behavior.hpp>
 #include <runtime/scripting/script_host.hpp>
 #include <runtime/scripting/settings_bindings.hpp>
+#include <runtime/wind.hpp>
 #include <tests/support/test_support.hpp>
 
 // The Lua API scripts see. Each case writes its scripts to a temporary directory and runs them on a
@@ -2198,7 +2199,7 @@ local checker = { properties = { problems = "" } }
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
                        "assets", "materials", "log", "localization", "content", "world", "perception", "gameplay", "net",
                        "ai", "smart_objects", "ui", "music", "crowd",
-                       "dialogue", "window", "settings", "input.simulate", "accessibility" }
+                       "dialogue", "window", "wind", "settings", "input.simulate", "accessibility" }
 
 function checker:on_start()
     local problems = {}
@@ -2209,7 +2210,7 @@ function checker:on_start()
                       localization = localization, content = content, world = world, perception = perception,
                       gameplay = gameplay,
                       net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music, crowd = crowd,
-                      dialogue = dialogue, window = window, settings = settings,
+                      dialogue = dialogue, window = window, wind = wind, settings = settings,
                       accessibility = accessibility }
     -- A dotted owner names a table inside a global one.
     local function resolve(owner)
@@ -2281,6 +2282,67 @@ return checker
     fixture.frame();
     CHECK_FALSE(checker->has_failed());
     CHECK(text(*checker, "problems") == "");
+}
+
+TEST_CASE("lua: a script reads the wind, sets it and gives it back")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* vane = fixture.attach("vane", "vane.lua", R"(
+local vane = { properties = { calm = false, component = vec3(), zone = vec3(), turned = vec3(), kept = 0, level = 0,
+                              cleared = vec3(), none = false, no_direction = false, wrong_kind = false, later = false } }
+function vane:on_start()
+    self.calm = not wind.active() and wind.settings() == nil and wind.at(vec3(1, 2, 3)) == vec3(0, 0, 0)
+    local breeze = self.node:scene():create_node("breeze")
+    breeze:add_component("wind", { direction = vec2(1, 0), speed = 5, gust_strength = 0, gust_turn = 0,
+                                   height_exponent = 0 })
+    local lee = self.node:scene():create_node("lee")
+    lee.position = vec3(50, 0, 0)
+    lee:add_component("wind_zone", { shape = "sphere", radius = 5, scale = 0.5 })
+end
+function vane:on_update()
+    if not wind.active() then
+        return
+    end
+    self.component = wind.at(vec3(0, 0, 0))
+    self.zone = wind.at(vec3(50, 0, 0))
+    wind.set({ direction = vec2(0, 2) })
+    self.turned = wind.at(vec3(0, 0, 0))
+    self.kept = wind.settings().speed
+    wind.set({ speed = 10 })
+    self.level = wind.level(vec3(0, 0, 0))
+    self.later = wind.at(vec3(0, 0, 0), wind.time() + 5) == wind.at(vec3(0, 0, 0))
+    self.no_direction = not pcall(wind.set, { direction = vec2(0, 0) })
+    self.wrong_kind = not pcall(wind.set, { speed = "fast" })
+    wind.clear()
+    self.cleared = wind.at(vec3(0, 0, 0))
+end
+return vane
+)");
+    REQUIRE(vane != nullptr);
+    fixture.frame();
+    fixture.engine.wind->update(*fixture.engine.scenes, 1.0);
+    fixture.frame();
+
+    CHECK_FALSE(vane->has_failed());
+    CHECK(flag(*vane, "calm"));
+    const auto vector = [vane](const char* name)
+    {
+        const std::optional<runtime::field_value> value = vane->property(name);
+        REQUIRE(value.has_value());
+        const auto* held = std::get_if<core::math::vec3>(&*value);
+        REQUIRE(held != nullptr);
+        return *held;
+    };
+    CHECK(vector("component").x == doctest::Approx(5.0f));
+    CHECK(vector("zone").x == doctest::Approx(2.5f));
+    CHECK(vector("turned").x == doctest::Approx(0.0f));
+    CHECK(vector("turned").y == doctest::Approx(5.0f));
+    CHECK(number(*vane, "kept") == doctest::Approx(5.0f));
+    CHECK(number(*vane, "level") == doctest::Approx(0.5f));
+    CHECK(vector("cleared").x == doctest::Approx(5.0f));
+    CHECK(flag(*vane, "later"));
+    CHECK(flag(*vane, "no_direction"));
+    CHECK(flag(*vane, "wrong_kind"));
 }
 
 TEST_CASE("lua: the render settings check their arguments, then need a running renderer")

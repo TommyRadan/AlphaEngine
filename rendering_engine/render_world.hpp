@@ -34,6 +34,7 @@
 #include <rendering_engine/ui_proxy.hpp>
 #include <rendering_engine/volumes/fluid.hpp>
 #include <rendering_engine/volumes/volume.hpp>
+#include <rendering_engine/wind/wind_field.hpp>
 
 namespace rendering_engine
 {
@@ -764,6 +765,25 @@ namespace rendering_engine
             return m_clouds;
         }
 
+        /**
+         * @brief Sets the scene's wind (@ref wind_field), blown until
+         *        @p time seconds, the time its frame is drawn at: what the
+         *        shaders sample (@c shaders/include/wind.hlsli).
+         */
+        void set_wind(wind_field wind, double time);
+
+        /** @brief The scene's wind; none by default. */
+        const wind_field& wind() const noexcept
+        {
+            return m_wind;
+        }
+
+        /** @brief The time the frame draws the wind at, in seconds of the simulation's clock. */
+        double wind_time() const noexcept
+        {
+            return m_wind_time;
+        }
+
     private:
         // Queues @p mesh for the next update_spatial_index, unless it is
         // queued already.
@@ -838,5 +858,9 @@ namespace rendering_engine
 
         // Disabled by default.
         cloud_settings m_clouds{};
+
+        // No wind by default.
+        wind_field m_wind{};
+        double m_wind_time{0.0};
     };
 } // namespace rendering_engine

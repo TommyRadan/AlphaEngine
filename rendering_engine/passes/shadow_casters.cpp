@@ -187,6 +187,7 @@ namespace rendering_engine
             block.camera_position = core::math::vec4{eye[0], eye[1], eye[2], 1.0f};
         }
         block.time = core::math::vec4{ctx.time_seconds, ctx.delta_seconds, 0.0f, 0.0f};
+        block.wind = ctx.wind;
         return block;
     }
 

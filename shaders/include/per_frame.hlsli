@@ -8,7 +8,7 @@
 // The lights and the shadow data stay in their own blocks of the same set
 // (lights.hlsli, shadows.hlsli).
 //
-// A constant buffer, 624 bytes, mirroring rendering_engine::view_globals
+// A constant buffer, 1200 bytes, mirroring rendering_engine::view_globals
 // (rendering_engine/passes/view_globals.hpp) byte-for-byte:
 //     0   float4x4 viewMatrix
 //    64   float4x4 projectionMatrix            carries the temporal-AA jitter
@@ -40,10 +40,14 @@
 //                                              subsurface diffusion runs
 //                                              (include/subsurface.hlsli),
 //                                              else 0
+//   624   WindBlock wind                       the scene's wind
+//                                              (include/wind.hlsli), all
+//                                              zero without one
 #ifndef AE_PER_FRAME_HLSLI
 #define AE_PER_FRAME_HLSLI
 
 #include "include/bindings.hlsli"
+#include "include/wind.hlsli"
 
 struct ViewGlobals
 {
@@ -65,6 +69,7 @@ struct ViewGlobals
     float4 reflectionHistory;
     float4 reflectionLens;
     float4 subsurface;
+    WindBlock wind;
 };
 
 [[vk::binding(BINDING_PER_FRAME, 0)]] ConstantBuffer<ViewGlobals> u_frame;

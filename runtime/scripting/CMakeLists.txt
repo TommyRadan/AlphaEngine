@@ -32,6 +32,7 @@ target_sources(alpha_world PRIVATE
     script_leaf.hpp
     streaming_bindings.cpp
     ui_bindings.cpp
+    wind_bindings.cpp
     world_bindings.cpp
 )
 # Lua's physics table, with the engine's physics.

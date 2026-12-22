@@ -16,6 +16,8 @@ Game content can override a library path under its own `shaders/` directory.
 - Match stage locations to the vertex format.
   Match constant and storage buffer layouts to the CPU data, including alignment and padding.
   Matrices are column-major and use `mul(matrix, vector)`.
+- Where the CPU evaluates the same function, compile one definition as HLSL and as C++.
+  The [wind](include/wind_field.hlsli) does so through [`wind_field.cpp`](../rendering_engine/wind/wind_field.cpp).
 - Use [coordinate helpers](include/coordinates.hlsli) for shared screen-space conventions.
   For fullscreen passes, pair [the vertex stage](passes/fullscreen.hlsl) with [its varyings](include/fullscreen.hlsli).
   Follow [per-draw](include/per_draw.hlsli) and [per-material](include/per_material.hlsli) declarations for material shaders.

@@ -146,6 +146,7 @@ target_sources(alpha_tests PRIVATE
     virtual_texture_tests.cpp
     volume_tests.cpp
     water_tests.cpp
+    wind_field_tests.cpp
     webgpu_limits_tests.cpp
     wgsl_tests.cpp
     wireframe_edges_tests.cpp

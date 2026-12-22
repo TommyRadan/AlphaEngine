@@ -86,6 +86,15 @@ float graph_time()
 #endif
 }
 
+// Whether the scene has a wind, and its velocity at a world position in
+// metres per second (include/wind.hlsli). The shadow caster reads it from
+// its light block, so a shadow sways with what casts it.
+#ifdef AE_SHADOW_CASTER
+AE_WIND_SAMPLER(graph_wind_active, graph_wind, u_light.wind)
+#else
+AE_WIND_SAMPLER(graph_wind_active, graph_wind, u_frame.wind)
+#endif
+
 // The world normal the tangent-space normal tangentNormal (in [-1, 1])
 // stands for: the normal_map node. A variant without tangents
 // (HAS_TANGENTS) has no frame to turn it by, and keeps the unit

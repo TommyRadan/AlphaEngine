@@ -1186,6 +1186,16 @@
  *   the engine's threads) and @c validation (the API's validation checks
  *   every call), or @c nil while the engine does not render; a script
  *   that checks a time budget reads it to know what the time stands for.
+ * - @c wind — the wind of the loaded scenes (runtime/wind.hpp), which a
+ *   @c "wind" component gives them and @c "wind_zone" components change
+ *   around their nodes: @c at(position[, time]), its velocity at a world
+ *   point in metres per second, now or at a time of the simulation's clock;
+ *   @c level(position), how strongly it blows there from 0 to 1;
+ *   @c set{direction, speed, gust_strength, gust_size, gust_turn,
+ *   height_exponent, ground_height, seed}, which blows by them in place of
+ *   the component, each left out keeping what the wind has now, and
+ *   @c clear(), which gives it back; @c active(), @c settings() (@c nil
+ *   without a wind) and @c time(), the clock it is read at.
  * - @c window — @c fullscreen() and @c set_fullscreen(b) (a browser enters
  *   fullscreen only from a click or key), @c relative_mouse() and
  *   @c set_relative_mouse(b) (the pointer lock, in a browser); without a

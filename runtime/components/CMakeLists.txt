@@ -76,6 +76,9 @@ target_sources(alpha_world PRIVATE
     volume_component.hpp
     water_component.cpp
     water_component.hpp
+    wind_component.hpp
+    wind_zone_component.cpp
+    wind_zone_component.hpp
     world_object_component.hpp
 )
 

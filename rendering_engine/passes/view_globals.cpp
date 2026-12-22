@@ -71,6 +71,7 @@ namespace rendering_engine
 
         globals.subsurface = core::math::vec4{
             subsurface_diffusion_active(ctx.post.subsurface, ctx.subsurface_draws) ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+        globals.wind = ctx.wind;
 
         return globals;
     }

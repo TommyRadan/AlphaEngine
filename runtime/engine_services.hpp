@@ -60,6 +60,7 @@ namespace runtime
     struct ui_pointer;
     class ui_screens;
     class accessibility_service;
+    class wind_system;
     class world_streamer;
     class network_hub;
     struct debris_pool;
@@ -195,6 +196,8 @@ namespace runtime
         runtime::ui_screens* ui_screens{nullptr};
         /** @brief What a screen reader is told and the actions it takes (runtime/accessibility_bridge.hpp). */
         runtime::accessibility_service* accessibility{nullptr};
+        /** @brief The wind of the loaded scenes: how it blows at a point, and setting it (runtime/wind.hpp). */
+        wind_system* wind{nullptr};
         /** @brief The streamed world's cells around the streaming sources (runtime/world_streaming.hpp). */
         world_streamer* world{nullptr};
         /**

@@ -413,6 +413,9 @@ namespace runtime
         /** @brief Registers the @c world table over @p host's world streamer. */
         void bind_world_streaming(script_host::state& host);
 
+        /** @brief Registers the @c wind table over @p host's wind (runtime/wind.hpp). */
+        void bind_wind(script_host::state& host);
+
         /**
          * @brief Registers the @c scenes and @c prefab tables over @p host's
          *        scene manager, and adds @c name and @c enabled to the scene

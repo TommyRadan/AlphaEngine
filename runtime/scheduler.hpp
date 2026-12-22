@@ -129,6 +129,7 @@ namespace runtime
         // stage::scripts_fixed
         inline constexpr int input_step = -100;  ///< @c core::input latches the step's pressed / released edges.
         inline constexpr int player_input = -50; ///< Each player's input is handed to the pawn it possesses.
+        inline constexpr int wind = -25;         ///< The scenes' wind and its zones are read, at the step's time.
         inline constexpr int fixed_update = 0;   ///< Every scene's @c on_fixed_update, in hierarchy order.
 
         // stage::physics

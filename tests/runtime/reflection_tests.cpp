@@ -47,6 +47,8 @@
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/components/vehicle_component.hpp>
+#include <runtime/components/wind_component.hpp>
+#include <runtime/components/wind_zone_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
@@ -316,6 +318,8 @@ TEST_CASE("reflection: every built-in component type is registered under its sce
         {"vehicle", typeid(runtime::vehicle_component)},
         {"audio_source", typeid(runtime::audio_source_component)},
         {"audio_listener", typeid(runtime::audio_listener_component)},
+        {"wind", typeid(runtime::wind_component)},
+        {"wind_zone", typeid(runtime::wind_zone_component)},
         {"lua_behavior", typeid(runtime::lua_behavior)},
     };
     for (const auto& [name, type] : expected)

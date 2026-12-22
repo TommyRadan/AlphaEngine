@@ -68,6 +68,7 @@
 #include <runtime/ui_pointer.hpp>
 #include <runtime/ui_reload.hpp>
 #include <runtime/ui_screens.hpp>
+#include <runtime/wind.hpp>
 #include <runtime/world_streaming.hpp>
 
 #if defined(__EMSCRIPTEN__)
@@ -591,6 +592,8 @@ namespace runtime
         m_services.ui_screens = ui_screens.get();
         accessibility = std::make_unique<runtime::accessibility_service>();
         m_services.accessibility = accessibility.get();
+        wind = std::make_unique<runtime::wind_system>();
+        m_services.wind = wind.get();
         world = std::make_unique<runtime::world_streamer>(*scenes, *io, *jobs);
         m_services.world = world.get();
         gameplay = std::make_unique<runtime::gameplay::game_framework>();
@@ -611,6 +614,8 @@ namespace runtime
         m_tool_context.reset();
         gameplay.reset();
         world.reset();
+        m_services.wind = nullptr;
+        wind.reset();
         m_services.accessibility = nullptr;
         accessibility.reset();
         m_services.ui_screens = nullptr;
@@ -1444,6 +1449,13 @@ namespace runtime
             order::player_input,
             game,
             [this](const frame_time&) { gameplay->feed_input(); });
+        // The wind at the step's time, before the scripts and the bodies it
+        // blows on read it.
+        add(stage::scripts_fixed,
+            "wind",
+            order::wind,
+            game,
+            [this](const frame_time&) { wind->update(*scenes, time->fixed_time()); });
         add(stage::scripts_fixed,
             "fixed_update",
             order::fixed_update,
@@ -1777,7 +1789,11 @@ namespace runtime
             "render_proxies",
             order::render_proxies,
             always,
-            [this](const frame_time&) { extract_render_proxies(*scenes); });
+            [this](const frame_time&)
+            {
+                extract_render_proxies(*scenes);
+                extract_wind(*scenes, *wind, *time);
+            });
         // A screen reader is told what the UI laid out just now shows, and its actions reach the widgets.
         add(stage::render_extract,
             "accessibility",

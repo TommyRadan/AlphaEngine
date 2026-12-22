@@ -4,8 +4,9 @@
 /**
  * @file components.hpp
  * @brief The engine's components that make a node visible or animated: meshes, renderables, lights, cameras,
- * decals, particle effects, UI elements, animators and GPU-animated crowds, and the sequence player that plays a
- * cutscene's timeline on them (audio and physics have headers of their own).
+ * decals, particle effects, UI elements, animators and GPU-animated crowds, the sequence player that plays a
+ * cutscene's timeline on them, and the wind that moves them, which the engine's @c alpha::wind_system
+ * (@c engine_services::wind) tells and sets (audio and physics have headers of their own).
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -27,11 +28,15 @@
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
+#include <runtime/components/wind_component.hpp>
+#include <runtime/components/wind_zone_component.hpp>
+#include <runtime/wind.hpp>
 
 namespace alpha
 {
     using assets::parse_sequence;
     using assets::sequence;
+    using rendering_engine::wind_settings;
     using runtime::animated_instances_component;
     using runtime::animator_component;
     using runtime::camera_component;
@@ -48,4 +53,8 @@ namespace alpha
     using runtime::sequence_event;
     using runtime::sequence_player_component;
     using runtime::ui_element_component;
+    using runtime::wind_component;
+    using runtime::wind_system;
+    using runtime::wind_zone_component;
+    using runtime::wind_zone_shape;
 } // namespace alpha
