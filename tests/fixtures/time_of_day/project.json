@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "A day over Mount Everest",
+    "content_root": "content",
+    "startup_scene": "scenes/day.scene.json"
+}
