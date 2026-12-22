@@ -3,6 +3,7 @@
 
 #include <core/job_pool.hpp>
 
+#include <algorithm>
 #include <exception>
 #include <string>
 #include <utility>
@@ -193,14 +194,20 @@ void core::job_pool::parallel_for(std::size_t count, const std::function<void(st
     if (m_workers.empty() || count <= chunk)
     {
         PROFILE_SCOPE("parallel_for inline");
-        invoke_logged(
-            [&]
-            {
-                for (std::size_t i = 0; i < count; ++i)
+        // In the chunks the workers would take, so an index that throws skips
+        // the rest of its own chunk alone here too.
+        for (std::size_t begin = 0; begin < count; begin += std::min(chunk, count - begin))
+        {
+            const std::size_t end = begin + std::min(chunk, count - begin);
+            invoke_logged(
+                [&]
                 {
-                    body(i);
-                }
-            });
+                    for (std::size_t i = begin; i < end; ++i)
+                    {
+                        body(i);
+                    }
+                });
+        }
         return;
     }
 

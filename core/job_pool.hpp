@@ -118,8 +118,8 @@ namespace core
          * other threads picked up retire — it never spins, and it never takes
          * a low-priority job while its batch is pending. When there are no
          * workers, or the batch is no larger than one chunk, the whole range
-         * runs inline on the caller with no threading overhead, so small
-         * workloads cost nothing.
+         * runs inline on the caller, chunk after chunk, with no threading
+         * overhead, so small workloads cost nothing.
          *
          * @param count Number of indices to process.
          * @param body  Invoked as @c body(i) for each @c i. Must be safe to run
