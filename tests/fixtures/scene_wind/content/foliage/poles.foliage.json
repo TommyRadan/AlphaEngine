@@ -1,0 +1,15 @@
+{
+    "format": "alphaengine.foliage_layer",
+    "version": 1,
+    "area": { "min": [-1.0, -1.5], "max": [1.0, 1.5] },
+    "types": [
+        {
+            "name": "pole",
+            "levels": [ { "mesh": "box:0.12x0.12x4:1x1x8:position_uv_normal_tangent" } ],
+            "color": [0.9, 0.9, 0.9, 1.0],
+            "height": 2.0,
+            "flutter": 0.0,
+            "scatter": { "density": 1.5, "scale": [1.0, 1.0], "seed": 3 }
+        }
+    ]
+}
