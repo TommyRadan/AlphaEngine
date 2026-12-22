@@ -111,6 +111,8 @@ TEST_CASE("shader library: the generated bindings header always comes from the e
 #if defined(ALPHAENGINE_TOOLS)
 TEST_CASE("shader library: a shader checked out with CRLF line endings reads as its embedded copy")
 {
+    // A copy: the root the accessor refers to changes on the next line.
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
     const std::filesystem::path previous = shader_library::override_root();
     shader_library::set_override_root({});
     const std::string embedded{shader_library::source("include/constants.hlsli")};
