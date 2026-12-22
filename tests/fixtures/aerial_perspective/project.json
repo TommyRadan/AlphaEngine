@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Mountains at 1, 10 and 60 km",
+    "content_root": "content",
+    "startup_scene": "scenes/mountains.scene.json"
+}
