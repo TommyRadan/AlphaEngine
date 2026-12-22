@@ -1123,7 +1123,8 @@ function destructible:restore() end
 
 ---@class soft_body
 ---@field pin "none"|"min_x"|"max_x"|"min_y"|"max_y"|"min_z"|"max_z" the side of the mesh pinned to the node
----@field wind vec3 metres per second, world space
+---@field wind vec3 metres per second, world space, blowing besides the scene's wind
+---@field wind_share number how much of the scene's wind (the wind table) blows on it, 1 by default; 0 for none
 ---@field wind_drag number how hard the wind pushes
 ---@field wind_turbulence number 0 steady to 1 gusting from calm to twice as strong
 ---@field pressure number the gas inside a closed mesh, 0 for none
