@@ -47,8 +47,10 @@ namespace rendering_engine
         };
 
         /**
-         * @brief Makes room for slots [0, @p slots); new slots hold a zero
-         *        record and are clean. Never shrinks.
+         * @brief Makes room for slots [0, @p slots); new slots hold a
+         *        default record and are dirty, since the buffer holds
+         *        nothing at them yet: a write of a record equal to the
+         *        default would leave them unfilled. Never shrinks.
          */
         void reserve_slots(std::size_t slots);
 

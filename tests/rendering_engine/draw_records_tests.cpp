@@ -37,6 +37,7 @@ TEST_CASE("draw records: only records that change become dirty")
     draw_record_table table;
     table.reserve_slots(8);
     CHECK(table.slot_count() == 8);
+    take(table, 0);
     CHECK(table.dirty_count() == 0);
 
     CHECK(table.write(3, placed_at(1.0f)));
@@ -56,6 +57,7 @@ TEST_CASE("draw records: dirty slots come out as ascending runs, merged across s
 {
     draw_record_table table;
     table.reserve_slots(64);
+    take(table, 0);
     for (const uint32_t slot : {40u, 2u, 3u, 7u, 4u, 20u, 41u})
     {
         table.write(slot, placed_at(static_cast<float>(slot) + 1.0f));
@@ -70,6 +72,21 @@ TEST_CASE("draw records: dirty slots come out as ascending runs, merged across s
     CHECK(take(table, 3) == std::vector<draw_record_table::range>{{2, 8}, {20, 21}});
 }
 
+TEST_CASE("draw records: a new slot is uploaded even when its record equals the default")
+{
+    // An object at the origin whose material has slot 0: its record is what
+    // a new slot holds, but the buffer has nothing there.
+    draw_record_table table;
+    table.reserve_slots(2);
+    table.write(0, rendering_engine::make_draw_data(math::mat4{1.0f}, math::mat4{1.0f}, math::mat4{1.0f}));
+    CHECK(take(table, 0) == std::vector<draw_record_table::range>{{0, 2}});
+
+    // The same for the slots a later object adds, and only for those.
+    table.reserve_slots(3);
+    table.write(2, rendering_engine::make_draw_data(math::mat4{1.0f}, math::mat4{1.0f}, math::mat4{1.0f}));
+    CHECK(take(table, 0) == std::vector<draw_record_table::range>{{2, 3}});
+}
+
 TEST_CASE("draw records: growing keeps the records and marking all dirties every slot")
 {
     draw_record_table table;
@@ -80,7 +97,7 @@ TEST_CASE("draw records: growing keeps the records and marking all dirties every
     table.reserve_slots(3);
     CHECK(table.slot_count() == 4);
     CHECK(table.at(1).model == placed_at(5.0f).model);
-    CHECK(table.dirty_count() == 0);
+    CHECK(take(table, 0) == std::vector<draw_record_table::range>{{2, 4}});
     table.mark_all();
     CHECK(take(table, 0) == std::vector<draw_record_table::range>{{0, 4}});
 }
