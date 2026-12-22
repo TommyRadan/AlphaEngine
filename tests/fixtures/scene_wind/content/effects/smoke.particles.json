@@ -1,0 +1,15 @@
+{
+    "emitters": [
+        {
+            "max_particles": 1024,
+            "rate": 400,
+            "shape": { "type": "sphere", "radius": 0.2 },
+            "lifetime": 1.0,
+            "speed": 0.0,
+            "size": 0.12,
+            "color": [1.0, 0.35, 0.05, 1.0],
+            "forces": { "gravity": [0, 0, 0], "wind": 2.0 },
+            "render": { "mode": "billboard", "blend": "alpha", "lit": false }
+        }
+    ]
+}

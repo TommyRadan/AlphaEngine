@@ -1202,6 +1202,27 @@ jobs:
           room --frames 150 --screenshot dynamic-gi-settled.png 2>&1 | tee dynamic-gi-settled.log
           python3 tests/fixtures/dynamic_gi/check_dynamic_gi.py dynamic-gi-before.png dynamic-gi-after.png \
             dynamic-gi-settled.png dynamic-gi-stats.jsonl
+      # The scene's wind (tests/fixtures/scene_wind): a script turns it about
+      # a second and a half in, and foliage, a particle effect and the clouds
+      # follow it. check_scene_wind.py fails unless the poles lean, the smoke
+      # trails and the clouds move the way it blows before the turn and after
+      # it.
+      - name: Check a scene's wind
+        if: matrix.name == 'linux-gcc-tools'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native"
+          rm -rf scene-wind
+          cp -r tests/fixtures/scene_wind scene-wind
+          for frame in 30 44 75 89; do
+            ${{ matrix.launcher }} "${game}" --project scene-wind --width 640 --height 360 --frame-time 0.0333333 \
+              --fail-on-error --frames "${frame}" --screenshot "scene-wind-${frame}.png" 2>&1 \
+              | tee "scene-wind-${frame}.log"
+          done
+          python3 tests/fixtures/scene_wind/check_scene_wind.py scene-wind-30.png scene-wind-44.png \
+            scene-wind-75.png scene-wind-89.png
       # Each game runs with no arguments: the project.json beside its
       # executable names the project and its content root.
       - name: Run
