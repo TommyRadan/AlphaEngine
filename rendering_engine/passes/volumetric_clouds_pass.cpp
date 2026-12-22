@@ -20,6 +20,7 @@
 #include <rendering_engine/lighting/clouds.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/passes/transient_pool.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace
 {
@@ -206,7 +207,7 @@ namespace rendering_engine
         composite.vertex_buffers.push_back(vertex_layout);
         composite.depth.test_enabled = true;
         composite.depth.write_enabled = false;
-        composite.depth.compare = gpu::compare_function::less_equal;
+        composite.depth.compare = view_depth_compare_equal;
         composite.blend.enabled = true;
         composite.blend.src = gpu::blend_factor::one;
         composite.blend.dst = gpu::blend_factor::src_alpha;

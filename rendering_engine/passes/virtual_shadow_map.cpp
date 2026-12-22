@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include <core/math/frustum.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace
 {
@@ -166,12 +167,9 @@ namespace rendering_engine
         float far_depth = 0.0f;
         for (int i = 0; i < 4; ++i)
         {
-            const float x = (i & 1) != 0 ? 1.0f : -1.0f;
-            const float y = (i & 2) != 0 ? 1.0f : -1.0f;
-            const math::vec4 n = inverse_view_proj * math::vec4{x, y, 0.0f, 1.0f};
-            const math::vec4 f = inverse_view_proj * math::vec4{x, y, 1.0f, 1.0f};
-            near_points[i] = math::vec3{n.x, n.y, n.z} / n.w;
-            far_points[i] = math::vec3{f.x, f.y, f.z} / f.w;
+            const math::vec2 corner{(i & 1) != 0 ? 1.0f : -1.0f, (i & 2) != 0 ? 1.0f : -1.0f};
+            near_points[i] = unproject_point(inverse_view_proj, corner, view_depth_near);
+            far_points[i] = unproject_point(inverse_view_proj, corner, view_depth_far);
             near_depth = std::min(near_depth, -(view * math::vec4{near_points[i], 1.0f}).z);
             far_depth = std::max(far_depth, -(view * math::vec4{far_points[i], 1.0f}).z);
         }

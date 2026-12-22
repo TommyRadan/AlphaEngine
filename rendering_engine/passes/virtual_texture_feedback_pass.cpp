@@ -21,6 +21,7 @@
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/resources/virtual_texture.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace rendering_engine
 {
@@ -163,7 +164,7 @@ namespace rendering_engine
         descriptor.vertex_buffers.push_back(vertices);
         descriptor.depth.test_enabled = true;
         descriptor.depth.write_enabled = true;
-        descriptor.depth.compare = gpu::compare_function::less;
+        descriptor.depth.compare = view_depth_compare;
         descriptor.blend.enabled = false;
         descriptor.rasterizer.cull = gpu::cull_mode::none;
         descriptor.rasterizer.front = gpu::front_face::counter_clockwise;
@@ -302,7 +303,7 @@ namespace rendering_engine
         pass.color[0].load = gpu::load_op::clear;
         pass.color[0].clear_color = {0.0f, 0.0f, 0.0f, 0.0f};
         pass.depth.load = gpu::load_op::clear;
-        pass.depth.clear_depth = 1.0f;
+        pass.depth.clear_depth = view_depth_far;
         std::unique_ptr<gpu::render_pass_encoder> render = encoder.begin_render_pass(pass);
         render->set_pipeline(m_pipeline);
         const uint32_t offset = view.dynamic_offset();

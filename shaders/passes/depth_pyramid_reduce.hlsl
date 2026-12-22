@@ -8,6 +8,7 @@
 // so every texel of the level above is under some texel of this one.
 
 #include "include/bindings.hlsli"
+#include "include/depth_utils.hlsli"
 
 [[vk::binding(BINDING_DEPTH_PYRAMID_PREVIOUS, 0)]] [[vk::image_format("r32f")]] RWTexture2D<float> previous;
 [[vk::binding(BINDING_DEPTH_PYRAMID_TARGET, 0)]] [[vk::image_format("r32f")]] RWTexture2D<float> target;
@@ -37,12 +38,12 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     {
         last.y = previousSize.y - 1;
     }
-    float farthest = 0.0;
+    float farthest = DEPTH_NEAR;
     for (int y = first.y; y <= last.y; ++y)
     {
         for (int x = first.x; x <= last.x; ++x)
         {
-            farthest = max(farthest, previous[int2(x, y)]);
+            farthest = depth_farthest(farthest, previous[int2(x, y)]);
         }
     }
     target[texel] = farthest;

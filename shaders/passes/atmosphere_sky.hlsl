@@ -10,6 +10,7 @@
 
 #include "include/atmosphere.hlsli"
 #include "include/bindings.hlsli"
+#include "include/depth_utils.hlsli"
 
 struct varyings
 {
@@ -35,12 +36,9 @@ struct atmosphere_sky_params
 
 varyings vs_main([[vk::location(0)]] float2 position : POSITION)
 {
-    // The view matrix had its translation stripped, so the unprojected
-    // far-plane point is the view ray.
-    float4 world = mul(u_sky.invViewProj, float4(position, 1.0, 1.0));
     varyings output;
-    output.viewDir = world.xyz / world.w;
-    output.position = float4(position, 1.0, 1.0);
+    output.viewDir = unproject_ray(u_sky.invViewProj, position);
+    output.position = float4(position, DEPTH_FAR, 1.0);
     return output;
 }
 

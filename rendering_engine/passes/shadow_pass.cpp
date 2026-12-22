@@ -22,6 +22,7 @@
 #include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace
 {
@@ -100,11 +101,10 @@ namespace
         float reach{1.0f};
     };
 
-    // Unprojects the eight corners of the clip volume (x and y in
-    // [-1, 1], depth 0 on the near plane and 1 on the far plane) through
-    // the camera and pairs them into the frustum's four side edges. The
-    // camera looks down -z in view space, so forward depth is
-    // -(view * p).z.
+    // Unprojects the eight corners of the camera's clip volume (x and y
+    // in [-1, 1], its depth as view_depth.hpp has it) and pairs them into
+    // the frustum's four side edges. The camera looks down -z in view
+    // space, so forward depth is -(view * p).z.
     std::array<frustum_edge, 4> camera_frustum_edges(const math::mat4& view, const math::mat4& projection)
     {
         const math::mat4 inverse_view_proj = math::inverse(projection * view);
@@ -114,15 +114,13 @@ namespace
         {
             for (int yi = 0; yi < 2; ++yi)
             {
-                const float x = xi == 0 ? -1.0f : 1.0f;
-                const float y = yi == 0 ? -1.0f : 1.0f;
-
-                const math::vec4 near_h = inverse_view_proj * math::vec4{x, y, 0.0f, 1.0f};
-                const math::vec4 far_h = inverse_view_proj * math::vec4{x, y, 1.0f, 1.0f};
+                const math::vec2 corner{xi == 0 ? -1.0f : 1.0f, yi == 0 ? -1.0f : 1.0f};
 
                 frustum_edge& edge = edges[count++];
-                edge.near_point = math::vec3{near_h.x / near_h.w, near_h.y / near_h.w, near_h.z / near_h.w};
-                edge.far_point = math::vec3{far_h.x / far_h.w, far_h.y / far_h.w, far_h.z / far_h.w};
+                edge.near_point =
+                    rendering_engine::unproject_point(inverse_view_proj, corner, rendering_engine::view_depth_near);
+                edge.far_point =
+                    rendering_engine::unproject_point(inverse_view_proj, corner, rendering_engine::view_depth_far);
                 edge.near_depth = -(view * math::vec4{edge.near_point, 1.0f}).z;
                 edge.far_depth = -(view * math::vec4{edge.far_point, 1.0f}).z;
             }

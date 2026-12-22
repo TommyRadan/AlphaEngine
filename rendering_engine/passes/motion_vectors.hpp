@@ -67,11 +67,6 @@ namespace rendering_engine
                                         float depth,
                                         const core::math::vec2& jitter);
 
-    // The view-space depth (positive in front of the camera) of the NDC
-    // depth @p depth, through @p inverse_projection, the inverse of the
-    // camera's projection.
-    float view_depth(const core::math::mat4& inverse_projection, float depth);
-
     // Whether a fragment of a moved draw at view-space depth
     // @p fragment_depth is the surface the scene depth holds at
     // @p scene_depth (see @ref object_velocity_depth_tolerance).

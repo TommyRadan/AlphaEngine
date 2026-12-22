@@ -17,6 +17,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/ray_traced_reflection_common.hlsli"
 #include "include/ray_tracing_masks.hlsli"
 #include "include/surface_target.hlsli"
@@ -93,7 +94,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     float4 texel = surfaceTarget.Load(int3(pixel, 0));
     float depth = sceneDepth.Load(int3(pixel, 0)).r;
     float cutoff = u_params.frame.z;
-    if (texel.w < 0.5 || texel.z >= cutoff || depth >= 1.0)
+    if (texel.w < 0.5 || texel.z >= cutoff || depth_is_background(depth))
     {
         reflection[pixel] = float4(0.0, 0.0, 0.0, 0.0);
         return;
@@ -102,8 +103,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     float roughness = texel.z;
 
     float2 uv = ((float2)(pixel) + 0.5) / float2(width, height);
-    float4 view = mul(u_params.inverseProjection, float4(uv_to_ndc(uv), depth, 1.0));
-    float3 viewPosition = view.xyz / view.w;
+    float3 viewPosition = unproject_point(u_params.inverseProjection, uv_to_ndc(uv), depth);
     float3 worldPosition = mul(u_params.viewToWorld, float4(viewPosition, 1.0)).xyz;
     // The camera's position, the world matrix's translation.
     float3 eye = float3(u_params.viewToWorld[0].w, u_params.viewToWorld[1].w, u_params.viewToWorld[2].w);

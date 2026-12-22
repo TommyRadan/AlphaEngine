@@ -11,6 +11,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 
 struct varyings
 {
@@ -25,7 +26,7 @@ varyings vs_main([[vk::location(0)]] float2 position : POSITION)
 {
     varyings output;
     output.texCoord = ndc_to_uv(position);
-    output.position = float4(position, 1.0, 1.0);
+    output.position = float4(position, DEPTH_FAR, 1.0);
     return output;
 }
 

@@ -47,6 +47,7 @@
 #include "include/bindings.hlsli"
 #include "include/constants.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/lights.hlsli"
 #include "include/per_frame.hlsli"
 #include "include/shadows.hlsli"
@@ -604,11 +605,9 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
 
     // Its world position, unprojected from the pixel's NDC (the sampled
     // depth is its NDC z): the surface under it, or the far plane where
-    // nothing was drawn (the scene pass clears depth to 1), which the max
-    // distance then caps.
+    // nothing was drawn, which the max distance then caps.
     float2 uv = (((float2)(fullPixel)) + 0.5) / ((float2)(fullSize));
-    float4 world = mul(u_frame.inverseViewProjectionMatrix, float4(uv_to_ndc(uv), depth, 1.0));
-    float3 target = world.xyz / world.w;
+    float3 target = unproject_point(u_frame.inverseViewProjectionMatrix, uv_to_ndc(uv), depth);
 
     float3 origin = u_frame.cameraPosition.xyz;
     float3 toTarget = target - origin;

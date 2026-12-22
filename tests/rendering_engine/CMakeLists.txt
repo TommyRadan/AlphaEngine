@@ -139,6 +139,7 @@ target_sources(alpha_tests PRIVATE
     upscaler_selection_tests.cpp
     variable_rate_shading_tests.cpp
     vertex_input_tests.cpp
+    view_depth_tests.cpp
     view_history_tests.cpp
     view_list_tests.cpp
     virtual_shadow_map_tests.cpp

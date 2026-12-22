@@ -23,6 +23,7 @@
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/types.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace rendering_engine
 {
@@ -459,9 +460,11 @@ namespace rendering_engine
 
         // The depth comparison while @c depth_test is on. Never chosen by
         // @ref material_params: every key @ref make_pipeline_variant_key
-        // builds compares @c less, and only the depth pre-pass twins
-        // (@ref depth_prepassed_variant) ask for another one.
-        gpu::compare_function depth_compare{gpu::compare_function::less};
+        // builds compares with @ref view_depth_compare, and only the depth
+        // pre-pass twins (@ref depth_prepassed_variant) and the surface
+        // cache's captures (@ref surface_capture_variant) ask for another
+        // one.
+        gpu::compare_function depth_compare{view_depth_compare};
 
         // The pipeline has no fragment stage: the variant's vertex shader
         // alone rasterizes depth into a depth-only target. Set only on the
@@ -521,24 +524,26 @@ namespace rendering_engine
     // @c ORDER_INDEPENDENT keyword, with @c blending normalised to @c none
     // (the targets' own blend state applies, @ref order_independent_blend_state).
     // @c opacity does not take part: it lives in the parameter block, not
-    // the pipeline. The key compares depth with @c less and has a fragment
-    // stage.
+    // the pipeline. The key compares depth with @ref view_depth_compare
+    // and has a fragment stage.
     ALPHA_API pipeline_variant_key make_pipeline_variant_key(
         const material_params& params, uint64_t keywords, gpu::front_face front = gpu::front_face::counter_clockwise);
 
     // The depth comparison the scene pass draws depth pre-passed geometry
-    // with. @c less_equal rather than @c equal: the pre-pass and the scene
-    // pass run the same vertex module with an invariant @c gl_Position, so
-    // a surface's own fragments compare equal and pass either way, and
-    // anything behind the nearest surface fails either way; @c less_equal
-    // only differs where a fragment would come out nearer than the stored
-    // depth, where it still shades the surface instead of leaving a hole.
-    constexpr gpu::compare_function depth_prepassed_compare = gpu::compare_function::less_equal;
+    // with. @ref view_depth_compare_equal rather than @c equal: the
+    // pre-pass and the scene pass run the same vertex module with an
+    // invariant @c gl_Position, so a surface's own fragments compare equal
+    // and pass either way, and anything behind the nearest surface fails
+    // either way; it only differs where a fragment would come out nearer
+    // than the stored depth, where it still shades the surface instead of
+    // leaving a hole.
+    constexpr gpu::compare_function depth_prepassed_compare = view_depth_compare_equal;
 
     // The depth pre-pass twin of @p key: the same keywords (so the same
     // vertex module and vertex layout), cull mode, front face and polygon
-    // mode, but @c depth_only, depth-tested with @c less and written, and
-    // with no blending (there is no colour attachment to blend into).
+    // mode, but @c depth_only, depth-tested with @ref view_depth_compare
+    // and written, and with no blending (there is no colour attachment to
+    // blend into).
     ALPHA_API pipeline_variant_key depth_prepass_variant(const pipeline_variant_key& key);
 
     // The twin of @p key that draws its wireframe as a line list over a
@@ -551,7 +556,9 @@ namespace rendering_engine
 
     // The surface cache's capture twin of @p key: the same keywords (so the
     // same vertex module and layout) and polygon mode, opaque, both faces
-    // drawn, depth-tested with @c less and written, with @c capture set.
+    // drawn, depth-tested and written, with @c capture set. A card is
+    // projected with its own depth, 0 at the side it is captured from
+    // (surface_cache_plan.hpp), so it compares with @c less.
     ALPHA_API pipeline_variant_key surface_capture_variant(const pipeline_variant_key& key);
 
     // The formats of the surface cache's atlas a capture draws into:
@@ -568,8 +575,8 @@ namespace rendering_engine
 
     // Fixed-function state for a key. Depth is encoded once: the test is
     // enabled or not, and the comparison is the key's @c depth_compare
-    // (@c less for every key a material's params produce). Blend maps
-    // each preset onto its factors — @c normal is src_alpha /
+    // (@ref view_depth_compare for every key a material's params produce).
+    // Blend maps each preset onto its factors — @c normal is src_alpha /
     // one_minus_src_alpha, @c additive src_alpha / one, @c subtractive
     // src_alpha / one with @c reverse_subtract (destination minus the
     // alpha-weighted source, the mirror of additive), @c multiply zero /

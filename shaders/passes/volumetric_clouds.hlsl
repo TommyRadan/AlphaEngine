@@ -16,6 +16,7 @@
 #include "include/bindings.hlsli"
 #include "include/constants.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/fullscreen.hlsli"
 
 // The std140 block rendering_engine::pack_cloud_block writes.
@@ -122,8 +123,7 @@ float cloud_density(cloud_params p, float2 position, float altitude, float h, bo
 float4 ps_main(fullscreen_varyings input) : SV_Target0
 {
     cloud_params p = u_clouds;
-    float4 world = mul(p.invViewProj, float4(uv_to_ndc(input.texCoord), 1.0, 1.0));
-    float3 dir = normalize(world.xyz / world.w);
+    float3 dir = normalize(unproject_ray(p.invViewProj, uv_to_ndc(input.texCoord)));
 
     float planet = p.radii.x;
     float bottom = p.radii.y;

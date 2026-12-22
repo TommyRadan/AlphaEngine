@@ -20,6 +20,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/particles.hlsli"
 #include "include/wind.hlsli"
 
@@ -152,8 +153,7 @@ float3 collision_point(int2 texel)
     int2 clamped = clamp(texel, int2(0, 0), int2(size) - 1);
     float depth = u_collision[clamped.y * size.x + clamped.x];
     float2 uv = (float2(clamped) + 0.5) / float2(size);
-    float4 world = mul(u_params.collisionInverseViewProjection, float4(uv_to_ndc(uv), depth, 1.0));
-    return world.xyz / world.w;
+    return unproject_point(u_params.collisionInverseViewProjection, uv_to_ndc(uv), depth);
 }
 
 // Bounces particle `p` (its world position and velocity) off the depth
@@ -173,7 +173,7 @@ void collide(Emitter e, inout float3 position, inout float3 velocity, float radi
     uint2 size = u_params.counts.zw;
     int2 texel = int2(min(ndc_to_uv(ndc.xy) * float2(size), float2(size) - 1.0));
     float depth = u_collision[texel.y * size.x + texel.x];
-    if (ndc.z <= depth || depth >= 1.0)
+    if (!depth_is_nearer(depth, ndc.z, 0.0) || depth_is_background(depth))
     {
         return;
     }

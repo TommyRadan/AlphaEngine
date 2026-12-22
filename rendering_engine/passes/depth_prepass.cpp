@@ -7,6 +7,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/passes/surface_target.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace rendering_engine
 {
@@ -85,7 +86,7 @@ namespace rendering_engine
                 return;
             }
             gpu::render_target_descriptor descriptor = gpu::render_target_descriptor::depth_only(
-                gpu::texture_format::depth24, ctx.viewport_width, ctx.viewport_height);
+                view_scene_depth_format, ctx.viewport_width, ctx.viewport_height);
             descriptor.depth.texture = scene_depth;
             if (ctx.surface_target)
             {
@@ -154,7 +155,7 @@ namespace rendering_engine
         descriptor.use_depth = true;
         descriptor.depth.load = gpu::load_op::clear;
         descriptor.depth.store = gpu::store_op::store;
-        descriptor.depth.clear_depth = 1.0f;
+        descriptor.depth.clear_depth = view_depth_far;
         if (m_surface)
         {
             // What no surface variant draws keeps no surface.

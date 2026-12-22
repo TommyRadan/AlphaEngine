@@ -8,6 +8,7 @@
 // already wrote a nearer depth.
 
 #include "include/bindings.hlsli"
+#include "include/depth_utils.hlsli"
 
 struct varyings
 {
@@ -27,13 +28,9 @@ struct Skybox
 
 varyings vs_main([[vk::location(0)]] float2 position : POSITION)
 {
-    // Unproject the far-plane clip point back to world space. The
-    // view matrix had its translation stripped, so the eye sits at
-    // the origin and the unprojected point doubles as the ray.
-    float4 world = mul(u_sky.invViewProj, float4(position, 1.0, 1.0));
     varyings output;
-    output.viewDir = world.xyz / world.w;
-    output.position = float4(position, 1.0, 1.0);
+    output.viewDir = unproject_ray(u_sky.invViewProj, position);
+    output.position = float4(position, DEPTH_FAR, 1.0);
     return output;
 }
 

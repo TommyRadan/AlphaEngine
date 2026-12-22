@@ -100,9 +100,8 @@ namespace rendering_engine
 
     /**
      * @brief The depth slicing of a view through @p projection: its near and
-     *        far planes unprojected from NDC depth 0 and 1, sliced
-     *        exponentially, or linearly when the near plane is not in front
-     *        of the eye.
+     *        far planes (view_depth.hpp), sliced exponentially, or linearly
+     *        when the near plane is not in front of the eye.
      */
     light_cluster_depth make_light_cluster_depth(const core::math::mat4& projection) noexcept;
 

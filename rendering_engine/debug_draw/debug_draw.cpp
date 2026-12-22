@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <core/math/math.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace rendering_engine::debug_draw
 {
@@ -181,18 +182,13 @@ namespace rendering_engine::debug_draw
                          float duration,
                          bool depth_test)
         {
-            // The engine's projections put the near plane at clip depth 0
-            // and the far plane at 1 (core::math::perspective).
+            // Depth 0 and 1 are the two depth planes, whichever is the near one.
             const math::mat4 inverse_vp = math::inverse(view_projection);
             std::array<math::vec3, 8> corners{};
             for (std::size_t i = 0; i < corners.size(); ++i)
             {
-                const float x = (i & 1u) != 0 ? 1.0f : -1.0f;
-                const float y = (i & 2u) != 0 ? 1.0f : -1.0f;
-                const float z = (i & 4u) != 0 ? 1.0f : 0.0f;
-                const math::vec4 clip = inverse_vp * math::vec4{x, y, z, 1.0f};
-                const float inv_w = clip.w != 0.0f ? 1.0f / clip.w : 1.0f;
-                corners[i] = math::vec3{clip.x * inv_w, clip.y * inv_w, clip.z * inv_w};
+                const math::vec2 corner{(i & 1u) != 0 ? 1.0f : -1.0f, (i & 2u) != 0 ? 1.0f : -1.0f};
+                corners[i] = unproject_point(inverse_vp, corner, (i & 4u) != 0 ? 1.0f : 0.0f);
             }
             add_hexahedron(list, corners, color, duration, depth_test);
         }

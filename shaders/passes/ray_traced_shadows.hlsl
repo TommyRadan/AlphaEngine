@@ -14,6 +14,7 @@
 // (include/ray_traced_shadows.hlsli).
 
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/ray_tracing_masks.hlsli"
 
 // The pass's parameters, 160 bytes, matching ray_traced_shadow_pass:
@@ -41,8 +42,7 @@ float3 view_position(int2 pixel, int2 size)
     int2 clamped = clamp(pixel, int2(0, 0), size - 1);
     float depth = sceneDepth.Load(int3(clamped, 0)).r;
     float2 uv = ((float2)(clamped) + 0.5) / (float2)(size);
-    float4 view = mul(u_params.inverseProjection, float4(uv_to_ndc(uv), depth, 1.0));
-    return view.xyz / view.w;
+    return unproject_point(u_params.inverseProjection, uv_to_ndc(uv), depth);
 }
 
 [numthreads(8, 8, 1)]
@@ -59,7 +59,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     }
     float lightIndex = u_params.light.w;
     float depth = sceneDepth.Load(int3(pixel, 0)).r;
-    if (depth >= 1.0)
+    if (depth_is_background(depth))
     {
         // No surface: a view depth no fragment has.
         shadow[pixel] = float4(1.0, 0.0, lightIndex, 1.0);

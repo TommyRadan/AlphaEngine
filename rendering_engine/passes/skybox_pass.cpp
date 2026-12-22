@@ -20,6 +20,7 @@
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/passes/projection_jitter.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace
 {
@@ -62,9 +63,9 @@ namespace rendering_engine
 
         rebuild_bind_group();
 
-        // Sky behind everything: depth tested against the loaded scene
-        // depth with less-or-equal so the far-plane fragments pass where
-        // the scene left the cleared 1.0, but never write depth. No
+        // Sky behind everything: its fragments lie on the far plane and are
+        // tested against the loaded scene depth so that they pass where the
+        // scene left it cleared, but never write depth. No
         // culling — the oversized triangle's winding is irrelevant.
         gpu::vertex_buffer_layout vertex_layout{};
         vertex_layout.stride = sizeof(float) * 2;
@@ -73,7 +74,7 @@ namespace rendering_engine
         gpu::depth_state depth{};
         depth.test_enabled = true;
         depth.write_enabled = false;
-        depth.compare = gpu::compare_function::less_equal;
+        depth.compare = view_depth_compare_equal;
 
         gpu::blend_state blend{};
         blend.enabled = false;

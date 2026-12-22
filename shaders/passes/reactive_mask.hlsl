@@ -21,6 +21,7 @@
 // draw marks the pixels its depth is in.
 
 #include "include/bindings.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/per_draw.hlsli"
 
 // The block rendering_engine::reactive_mask_pass uploads per draw (std140,
@@ -84,16 +85,11 @@ vertex_output vs_main(vertex_input input)
     return output;
 }
 
-float view_depth(float depth)
-{
-    float4 view = mul(u_draw.inverseProjection, float4(0.0, 0.0, depth, 1.0));
-    return -view.z / view.w;
-}
-
 float ps_main(vertex_output input) : SV_Target0
 {
-    float sceneDistance = view_depth(sceneDepth.Load(int3(int2(input.position.xy), 0)).r);
-    float fragmentDistance = view_depth(input.position.z);
+    float depth = sceneDepth.Load(int3(int2(input.position.xy), 0)).r;
+    float sceneDistance = unproject_view_depth(u_draw.inverseProjection, depth);
+    float fragmentDistance = unproject_view_depth(u_draw.inverseProjection, input.position.z);
     float slack = sceneDistance * u_draw.params.x + u_draw.params.y;
     if (fragmentDistance > sceneDistance + slack)
     {

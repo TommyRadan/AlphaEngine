@@ -12,6 +12,7 @@
 // the frames accumulated in g.
 
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 
 // 160 bytes, matching pack_ray_traced_reflection_temporal_params:
 //     0   float4x4 inverseViewProjection   clip to world (jittered, as rasterised)
@@ -50,15 +51,14 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     }
     float depth = sceneDepth.Load(int3(pixel, 0)).r;
     float4 surface = surfaceTarget.Load(int3(pixel, 0));
-    if (depth >= 1.0 || surface.w < 0.5)
+    if (depth_is_background(depth) || surface.w < 0.5)
     {
         history[pixel] = float4(0.0, 0.0, 0.0, 0.0);
         historyDepth[pixel] = float2(0.0, 0.0);
         return;
     }
     float2 uv = ((float2)(pixel) + 0.5) / (float2)(size);
-    float4 world = mul(u_params.inverseViewProjection, float4(uv_to_ndc(uv), depth, 1.0));
-    world /= world.w;
+    float4 world = float4(unproject_point(u_params.inverseViewProjection, uv_to_ndc(uv), depth), 1.0);
     float4 current = trace.Load(int3(pixel, 0));
     float4 sample = float4(current.rgb * current.a, current.a);
 

@@ -115,21 +115,6 @@ TEST_CASE("motion vectors: an object moving under a still camera moves the way i
     CHECK(still.y == 0.0f);
 }
 
-TEST_CASE("motion vectors: a depth turns back into the view-space distance it came from")
-{
-    const math::mat4 projection = camera_projection();
-    const math::mat4 inverse_projection = math::inverse(projection);
-    for (const float distance : {0.5f, 5.0f, 60.0f})
-    {
-        const math::vec4 clip = projection * math::vec4{0.0f, 0.0f, -distance, 1.0f};
-        CHECK(re::view_depth(inverse_projection, clip.z / clip.w) == doctest::Approx(distance).epsilon(1e-3));
-    }
-
-    const math::mat4 orthographic = math::ortho(-5.0f, 5.0f, -5.0f, 5.0f, 0.1f, 50.0f);
-    const math::vec4 clip = orthographic * math::vec4{0.0f, 0.0f, -20.0f, 1.0f};
-    CHECK(re::view_depth(math::inverse(orthographic), clip.z / clip.w) == doctest::Approx(20.0f).epsilon(1e-3));
-}
-
 TEST_CASE("motion vectors: a moved fragment writes only where it is the surface the scene depth holds")
 {
     CHECK(re::object_fragment_visible(10.0f, 10.0f));
