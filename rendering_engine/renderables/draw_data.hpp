@@ -128,6 +128,10 @@ namespace rendering_engine
         uint32_t lightmap_max_level{0};
         uint32_t lightmap_uv_base{0};
         float lightmap_fill{1.0f};
+
+        // Whether two records draw the same: every field by value, so the
+        // sign of a zero does not count.
+        bool operator==(const gpu_draw_data&) const noexcept = default;
     };
 
     static_assert(sizeof(gpu_draw_data) == 240, "a draw record is three mat4s, a uvec4, a vec4 and a uvec4");

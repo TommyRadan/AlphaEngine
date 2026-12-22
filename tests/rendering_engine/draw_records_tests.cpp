@@ -53,6 +53,28 @@ TEST_CASE("draw records: only records that change become dirty")
     CHECK(take(table, 0).empty());
 }
 
+TEST_CASE("draw records: a record whose lightmap alone moves becomes dirty")
+{
+    draw_record_table table;
+    table.reserve_slots(1);
+    rendering_engine::gpu_draw_data record = placed_at(1.0f);
+    table.write(0, record);
+    take(table, 0);
+
+    record.lightmap_scale_offset = math::vec4{0.5f, 0.5f, 0.25f, 0.0f};
+    CHECK(table.write(0, record));
+    record.lightmap_page = 1;
+    CHECK(table.write(0, record));
+    record.lightmap_max_level = 3;
+    CHECK(table.write(0, record));
+    record.lightmap_uv_base = 12;
+    CHECK(table.write(0, record));
+    record.lightmap_fill = 0.5f;
+    CHECK(table.write(0, record));
+    CHECK_FALSE(table.write(0, record));
+    CHECK(take(table, 0) == std::vector<draw_record_table::range>{{0, 1}});
+}
+
 TEST_CASE("draw records: dirty slots come out as ascending runs, merged across small gaps")
 {
     draw_record_table table;
