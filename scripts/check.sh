@@ -544,10 +544,11 @@ web_leg() { # threads(ON|OFF) leg-name host-tools-dir [single-threaded consumer 
         failures=$((failures + 1))
     local unpacked="$dir/web-packages"
     rm -rf "$unpacked"
+    mkdir -p "$unpacked"
     if cmake --build "$dir/consumer" --target package >> "$log" 2>&1; then
         local zip
         for zip in "$dir/consumer/packages/"*.zip; do
-            unzip -q "$zip" -d "$unpacked/$(basename "$zip" .zip)"
+            unzip -q "$zip" -d "$unpacked/$(basename "$zip" .zip)" >> "$log" 2>&1 || failures=$((failures + 1))
         done
         while read -r folder; do
             if [ -n "$single" ]; then

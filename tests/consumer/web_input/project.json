@@ -2,5 +2,8 @@
     "format": "alphaengine.project",
     "version": 1,
     "name": "Consumer web input",
-    "startup_scene": "scenes/main.scene.json"
+    "startup_scene": "scenes/main.scene.json",
+    "settings": {
+        "graphics": { "reduced_lit_path": true }
+    }
 }

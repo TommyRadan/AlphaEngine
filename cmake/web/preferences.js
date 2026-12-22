@@ -15,8 +15,9 @@
 (function ()
 {
     // The main thread keeps the preferences; a worker of a threaded build
-    // reaches the same file system through it.
-    if (typeof ENVIRONMENT_IS_PTHREAD !== 'undefined' && ENVIRONMENT_IS_PTHREAD)
+    // reaches the same file system through it, and its AudioWorklet needs none.
+    if ((typeof ENVIRONMENT_IS_PTHREAD !== 'undefined' && ENVIRONMENT_IS_PTHREAD) ||
+        typeof AudioWorkletGlobalScope !== 'undefined')
     {
         return;
     }

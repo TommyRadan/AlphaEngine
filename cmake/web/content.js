@@ -21,7 +21,9 @@
 // before main (alpha_add_game()'s --pre-js, cmake/web.cmake).
 (function ()
 {
-    if (typeof ENVIRONMENT_IS_PTHREAD !== 'undefined' && ENVIRONMENT_IS_PTHREAD)
+    // The page fetches; the workers of a threaded build and its AudioWorklet, which has no TextDecoder, run this too.
+    if ((typeof ENVIRONMENT_IS_PTHREAD !== 'undefined' && ENVIRONMENT_IS_PTHREAD) ||
+        typeof AudioWorkletGlobalScope !== 'undefined')
     {
         return;
     }

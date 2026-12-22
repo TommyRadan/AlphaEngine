@@ -10,11 +10,13 @@ target_sources(alpha_tests PRIVATE
     sdl_input_tests.cpp
 )
 
-# The web build has no crash handler and loads no library at run time
-# (cmake/web.cmake).
+# The web build has no crash handler, loads no library at run time
+# (cmake/web.cmake) and opens its window in a page, which Node, where its unit
+# tests run, has not.
 if(NOT EMSCRIPTEN)
     target_sources(alpha_tests PRIVATE
         crash_handler_tests.cpp
         dynamic_library_tests.cpp
+        window_tests.cpp
     )
 endif()

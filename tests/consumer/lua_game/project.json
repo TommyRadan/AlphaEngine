@@ -3,6 +3,9 @@
     "version": 1,
     "name": "Consumer Lua game",
     "startup_scene": "scenes/main.scene.json",
+    "settings": {
+        "graphics": { "reduced_lit_path": true }
+    },
     "chunks": [
         {
             "name": "bonus",
