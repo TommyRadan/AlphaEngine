@@ -541,6 +541,7 @@ jobs:
           cmake --build "${RUNNER_TEMP}/consumer" --target package
           unpacked="${RUNNER_TEMP}/web-packages"
           rm -rf "${unpacked}"
+          mkdir -p "${unpacked}"
           for zip in "${RUNNER_TEMP}/consumer/packages/"*.zip; do
             unzip -q "${zip}" -d "${unpacked}/$(basename "${zip}" .zip)"
           done
