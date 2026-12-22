@@ -52,6 +52,8 @@ namespace rendering_engine
         bool bindless{false};
         /** @brief Compute writing cube mip levels, for the GPU convolution of the image-based lighting. */
         bool compute_prefilter{false};
+        /** @brief Points drawn at the size their vertex stage writes. */
+        bool point_size{false};
         /** @brief Readable timestamps. */
         bool timestamp_queries{false};
         /**
@@ -134,6 +136,8 @@ namespace rendering_engine
         lightmap_baking,
         /** @brief The image-based lighting and the shading tables convolved on the GPU. */
         gpu_prefilter,
+        /** @brief Points drawn at their size, as sprites. Reported only: the device draws one pixel without it. */
+        sized_points,
         /** @brief Per-pass GPU times from timestamp queries. */
         gpu_timing,
         /** @brief The shadow maps at the size the settings ask for. */

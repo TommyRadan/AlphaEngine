@@ -58,10 +58,11 @@ TEST_CASE("render feature plan: a Vulkan desktop device runs every full path")
     CHECK(plan.runs(re::render_feature::async_compute));
 }
 
-TEST_CASE("render feature plan: Direct3D 12 falls back on what needs the bindless tier and on async compute alone")
+TEST_CASE("render feature plan: Direct3D 12 falls back on the bindless tier, async compute and sized points alone")
 {
     const re::render_feature_plan plan = plan_for(gpu::backend_type::d3d12);
-    CHECK(fallback_names(plan) == std::set<std::string>{"bindless_materials", "async_compute", "path_tracer_maps"});
+    CHECK(fallback_names(plan) ==
+          std::set<std::string>{"bindless_materials", "async_compute", "path_tracer_maps", "sized_points"});
     CHECK(std::string(plan.entry(re::render_feature::bindless_materials).fallback) ==
           "each material instance binds a group of its own");
     CHECK(plan.entry(re::render_feature::async_compute).missing == "an async compute queue");
@@ -96,6 +97,7 @@ TEST_CASE("render feature plan: WebGPU draws clusters through vertex pipelines a
                                                         "path_tracer_maps",
                                                         "variable_rate_shading",
                                                         "gpu_prefilter",
+                                                        "sized_points",
                                                         "gpu_timing"});
     CHECK(std::string(plan.entry(re::render_feature::mesh_shader_clusters).fallback) ==
           "the clusters drawn through vertex pipelines");
@@ -223,6 +225,19 @@ TEST_CASE("render feature plan: WebGPU convolves the image-based lighting on the
     CHECK(std::string(web.entry(re::render_feature::gpu_timing).fallback) == "no per-pass GPU times");
     CHECK(plan_for(gpu::backend_type::d3d12).runs(re::render_feature::gpu_prefilter));
     CHECK(plan_for(gpu::backend_type::d3d12).runs(re::render_feature::gpu_timing));
+}
+
+TEST_CASE("render feature plan: a point draws one pixel where the vertex stage cannot size it")
+{
+    CHECK(plan_for(gpu::backend_type::vulkan).runs(re::render_feature::sized_points));
+    CHECK(plan_for(gpu::backend_type::metal).runs(re::render_feature::sized_points));
+    for (const gpu::backend_type backend : {gpu::backend_type::d3d12, gpu::backend_type::webgpu})
+    {
+        const re::render_feature_plan plan = plan_for(backend);
+        CHECK_FALSE(plan.runs(re::render_feature::sized_points));
+        CHECK(std::string(plan.entry(re::render_feature::sized_points).fallback) == "each point draws one pixel");
+        CHECK(plan.entry(re::render_feature::sized_points).missing == "point sizes");
+    }
 }
 
 TEST_CASE("render feature plan: variable-rate shading needs compute beside a rate image or a rate map")

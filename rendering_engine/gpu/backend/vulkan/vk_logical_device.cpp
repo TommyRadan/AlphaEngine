@@ -143,6 +143,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 features.samplerAnisotropy,
                 grants.sampler_anisotropy,
                 "samplerAnisotropy (anisotropic filtering is unavailable)");
+        request(
+            supported.largePoints, features.largePoints, grants.point_size, "largePoints (each point draws one pixel)");
         request(supported.depthBiasClamp,
                 features.depthBiasClamp,
                 grants.depth_bias_clamp,

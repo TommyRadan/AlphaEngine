@@ -161,6 +161,10 @@ namespace rendering_engine::gpu
         // by it takes the difference into account (the baked lighting's
         // lightmap UVs, lighting/baked_lighting.hpp).
         bool vertex_index_includes_base_vertex{true};
+        // A vertex stage's PointSize sizes the points it draws, and the
+        // fragment stage reads its place on the sprite (Vulkan's
+        // largePoints, and Metal). Without it a point draws one pixel.
+        bool point_size{false};
         // Acceleration structures and inline ray queries from compute and
         // pixel shaders (gpu/acceleration_structure.hpp): Vulkan's
         // VK_KHR_acceleration_structure with VK_KHR_ray_query, Direct3D
