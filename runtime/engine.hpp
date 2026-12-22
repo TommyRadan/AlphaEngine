@@ -499,7 +499,9 @@ namespace runtime
         // The engine's own systems; dropped in quit, before the subsystems
         // they run go down.
         std::vector<system_registration> m_engine_systems;
+#if ALPHAENGINE_TOOLS
         // Seconds of real time since the UI file watcher last polled.
         double m_ui_reload_wait{0.0};
+#endif
     };
 } // namespace runtime
