@@ -3,9 +3,11 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <core/os/tcp_socket.hpp>
 
@@ -63,4 +65,21 @@ TEST_CASE("tcp socket: connecting to a port nothing listens on fails with a reas
     core::os::tcp_listener listener;
     REQUIRE(listener.listen(0));
     CHECK(core::os::tcp_connect("localhost", listener.port(), &error).is_open());
+}
+
+TEST_CASE("tcp socket: clients that connect before the listener accepts any of them all get their turn")
+{
+    core::os::tcp_listener listener;
+    REQUIRE(listener.listen(0));
+    std::vector<core::os::tcp_connection> clients;
+    for (int i = 0; i < 32; ++i)
+    {
+        std::string error;
+        clients.push_back(core::os::tcp_connect("127.0.0.1", listener.port(), &error));
+        REQUIRE_MESSAGE(clients.back().is_open(), "client " << i << ": " << error);
+    }
+    for (std::size_t i = 0; i < clients.size(); ++i)
+    {
+        CHECK(listener.accept(1000).has_value());
+    }
 }

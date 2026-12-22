@@ -267,8 +267,10 @@ namespace core::os
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(every_interface ? INADDR_ANY : INADDR_LOOPBACK);
         address.sin_port = htons(port);
+        // The longest queue the system gives: clients connect faster than a server accepts them one by one, and Windows
+        // refuses those a full queue has no room for.
         if (::bind(socket, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 ||
-            ::listen(socket, every_interface ? 16 : 1) != 0)
+            ::listen(socket, SOMAXCONN) != 0)
         {
             set_error(error, last_error());
             close_native(socket);
