@@ -87,6 +87,12 @@ namespace assets
          *        and its tangents follow them.
          */
         std::optional<hlod_textures> textures;
+        /**
+         * @brief How many of the mesh's triangles, its first ones, are of a
+         *        streamed terrain's tiles: those whose border
+         *        @ref build_parent_hlod keeps where it is.
+         */
+        std::size_t tile_triangles{0};
     };
 
     /** @brief One mesh a cell's HLOD takes: its reference, where the node draws it and its material's colour. */
@@ -320,6 +326,14 @@ namespace assets
      *        @ref build_textured_cell_hlod bakes, each texel taking the
      *        nearest child's surface through its baked textures (a child
      *        without them, its colour).
+     *
+     * The children's triangles of a streamed terrain's tiles
+     * (@ref cell_hlod::tile_triangles) are joined where two children meet
+     * and simplified apart from the rest, towards their share of the target,
+     * keeping the vertices along the border of the ground they cover
+     * together where they are. A cell's HLOD keeps those along each edge a
+     * tile shares, so HLODs of any two levels side by side meet along the
+     * edge between them.
      *
      * @return @c std::nullopt when the children have nothing to merge.
      */

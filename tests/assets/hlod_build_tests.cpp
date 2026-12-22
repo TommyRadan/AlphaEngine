@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -11,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,6 +22,7 @@
 #include <nlohmann/json.hpp>
 
 #include <assets/cook.hpp>
+#include <assets/cooked_model.hpp>
 #include <assets/derived_data_cache.hpp>
 #include <assets/foliage.hpp>
 #include <assets/hlod_build.hpp>
@@ -863,6 +866,194 @@ TEST_CASE("hlod build: a streamed terrain's tile beside meshes the regular simpl
 
     // The tile's edge along x = 10, which it shares with its +X neighbour, keeps every vertex of its grid.
     CHECK(heights_along(hlod.mesh, 10.0f).size() == assets::hlod_options{}.terrain_quads + 1u);
+}
+
+namespace
+{
+    // The HLOD a level above @p children, simplified as @p options ask, its textures small.
+    assets::cell_hlod parent_hlod(const std::vector<const assets::cell_hlod*>& children,
+                                  const assets::hlod_options& options = {})
+    {
+        std::optional<assets::cell_hlod> parent =
+            assets::build_parent_hlod(children, options, {.size = 32, .padding = 2});
+        REQUIRE(parent.has_value());
+        return std::move(*parent);
+    }
+
+    // Checks that every vertex of @p part's edge, heights by place (heights_along), is on @p whole's at its height.
+    void check_edge_within(const std::map<int, float>& part, const std::map<int, float>& whole)
+    {
+        for (const auto& [y, z] : part)
+        {
+            CAPTURE(y);
+            const auto other = whole.find(y);
+            REQUIRE(other != whole.end());
+            CHECK(z == doctest::Approx(other->second).epsilon(1e-4));
+        }
+    }
+} // namespace
+
+TEST_CASE("hlod build: a streamed terrain's coarser HLODs meet each other and the level below along their edges")
+{
+    // Four tiles a side, so two level-1 HLODs of 2 x 2 tiles stand side by side along x = 20.
+    const tiled_ground ground = make_tiled_ground(4);
+    const auto tile = [&ground](std::size_t x, std::size_t y) { return ground_hlod(ground, ground.tiles[y * 4 + x]); };
+    std::size_t merged = 0;
+    const auto square = [&tile, &merged](std::size_t x, std::size_t y)
+    {
+        const std::array<assets::cell_hlod, 4> cells{tile(x, y), tile(x + 1, y), tile(x, y + 1), tile(x + 1, y + 1)};
+        merged = 0;
+        for (const assets::cell_hlod& cell : cells)
+        {
+            merged += cell.mesh.indices.size() / 3;
+        }
+        return parent_hlod({&cells[0], &cells[1], &cells[2], &cells[3]});
+    };
+    const assets::cell_hlod west = square(0, 0);
+    CHECK(west.mesh.indices.size() / 3 < merged / 2);
+    const assets::cell_hlod east = square(2, 0);
+
+    // Along x = 20 both keep every vertex the tiles' grids give it, at the same heights.
+    const std::size_t quads = assets::hlod_options{}.terrain_quads;
+    const std::map<int, float> west_edge = heights_along(west.mesh, 20.0f);
+    const std::map<int, float> east_edge = heights_along(east.mesh, 20.0f);
+    CHECK(west_edge.size() == 2 * quads + 1);
+    CHECK(east_edge.size() == 2 * quads + 1);
+    check_edge_within(west_edge, east_edge);
+    check_edge_within(east_edge, west_edge);
+
+    // The HLOD of a tile east of it, drawn beside it where the cells are nearer.
+    const std::map<int, float> tile_edge = heights_along(tile(2, 0).mesh, 20.0f);
+    CHECK(tile_edge.size() == quads + 1);
+    check_edge_within(tile_edge, west_edge);
+
+    // A level further up, over the two western squares.
+    const assets::cell_hlod north_west = square(0, 2);
+    const std::map<int, float> above_edge = heights_along(parent_hlod({&west, &north_west}).mesh, 20.0f);
+    CHECK(above_edge.size() == 4 * quads + 1);
+    check_edge_within(east_edge, above_edge);
+
+    // Inside, the tiles' surfaces are one: an edge that one triangle alone has lies on the square's border.
+    const std::vector<core::math::vec3> positions = positions_of(west.mesh);
+    using place = std::array<long, 3>;
+    const auto place_of = [&](std::size_t corner)
+    {
+        const core::math::vec3& at = positions[west.mesh.indices[corner]];
+        return place{std::lround(at.x * 1000.0f), std::lround(at.y * 1000.0f), std::lround(at.z * 1000.0f)};
+    };
+    std::set<std::pair<place, place>> edges;
+    for (std::size_t corner = 0; corner < west.mesh.indices.size(); ++corner)
+    {
+        edges.emplace(place_of(corner), place_of(corner % 3 == 2 ? corner - 2 : corner + 1));
+    }
+    std::size_t inside = 0;
+    for (const auto& [from, to] : edges)
+    {
+        const bool border = (from[0] == to[0] && (from[0] == 0 || from[0] == 20000)) ||
+                            (from[1] == to[1] && (from[1] == 0 || from[1] == 20000));
+        inside += !border && !edges.contains({to, from}) ? 1 : 0;
+    }
+    CHECK(inside == 0);
+}
+
+TEST_CASE("hlod build: a streamed terrain's tile beside other meshes keeps its edge in a coarser HLOD within the cap")
+{
+    // The -X, -Y tile under 300 small boxes and the +X, -Y one, merged a level up into fewer triangles than either
+    // has: the boxes, which the regular simplifier cannot join, give way to the sloppy one.
+    const tiled_ground ground = make_tiled_ground(2);
+    const assets::cell_hlod built_up = ground_hlod(ground, ground.tiles[0] + small_boxes());
+    const assets::cell_hlod bare = ground_hlod(ground, ground.tiles[1]);
+    const std::size_t cap = 1500;
+    const assets::cell_hlod parent = parent_hlod(
+        {&built_up, &bare}, assets::hlod_options{.reduction = 1.0f, .max_error = 1.0f, .max_triangles = cap});
+    CHECK((built_up.mesh.indices.size() + bare.mesh.indices.size()) / 3 > 2 * cap);
+    CHECK(parent.mesh.indices.size() / 3 <= cap);
+
+    // Along y = 10, where the terrain's other two tiles meet it, each tile's half of the edge is whole.
+    std::set<int> edge;
+    for (const core::math::vec3& position : positions_of(parent.mesh))
+    {
+        if (std::abs(position.y - 10.0f) < 1e-3f)
+        {
+            edge.insert(static_cast<int>(std::lround(position.x * 100.0f)));
+        }
+    }
+    CHECK(edge.size() == 2 * assets::hlod_options{}.terrain_quads + 1u);
+}
+
+TEST_CASE("hlod cook: a streamed terrain's coarser HLODs meet each other and the cells' along their edges")
+{
+    // A hilly 20 m terrain centred on the origin over cells of 10 m, so each of its four tiles is in a square of 2 x 2
+    // cells of its own.
+    tests::temporary_directory source;
+    const std::vector<std::byte> bytes = assets::encode_heightmap(make_tiled_ground(2).heights, "terrain/ground.r16");
+    source.write_file("content/terrain/ground.r16",
+                      std::string{reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    source.write_file("content/world/objects.scene.json",
+                      R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    source.write_file("content/world/objects.objects/0123456789abcdef0123456789abcdef.object.json",
+                      R"({"format": "alphaengine.scene.object", "version": 4,
+        "guid": "0123456789abcdef0123456789abcdef", "order": 1, "nodes": [{"id": 1, "name": "ground",
+        "parent": null, "active": true,
+        "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"type": "world_object", "fields": {}},
+                       {"type": "terrain", "fields": {"heightmap": "terrain/ground.r16", "size": 20,
+                                                      "height_scale": 6}}]}]})");
+    assets::world_layout layout;
+    layout.objects = "world/objects.scene.json";
+    layout.streaming.hlod_distance = 100.0f;
+    layout.streaming.hlod_levels = {400.0f};
+    layout.grids = {{.name = "main", .cell_size = 10.0f}};
+    source.write_file("content/world/ground.world.json", assets::to_json(layout));
+    source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "World"})");
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+    CHECK(cook_world_through(source, scratch.path() / "first", cache).hlods == 8);
+    // Taken from the cache, the same files.
+    CHECK(cook_world_through(source, scratch.path() / "second", cache).hlods_reused == 8);
+    CHECK(files_under(scratch.path() / "first") == files_under(scratch.path() / "second"));
+
+    const std::filesystem::path content = scratch.path() / "first/content";
+    std::string error;
+    const std::optional<assets::world_layout> cooked =
+        assets::parse_world_layout(tests::read_file(content / "world/ground.world.json"), &error);
+    REQUIRE_MESSAGE(cooked.has_value(), error);
+    // The heights along x = 0 of the HLOD drawn by the scene @p hlod, named for the GUID its cooked model has.
+    const auto edge_of = [&content](const std::string& hlod)
+    {
+        const std::string guid = std::filesystem::path{hlod}.stem().stem().string();
+        const assets::gltf_document model =
+            assets::read_cooked_model(tests::read_file(content / "cooked" / (guid + ".amodel")),
+                                      "hlod.glb",
+                                      [](const std::string&) { return std::optional<assets::image>{}; });
+        REQUIRE(model.primitives.size() == 1u);
+        return heights_along(model.primitives.front().geometry, 0.0f);
+    };
+    // The southern ones on either side of x = 0.
+    std::map<int, float> west;
+    std::map<int, float> east;
+    std::map<int, float> east_cell;
+    REQUIRE(cooked->hlod_nodes.size() == 4u);
+    for (const assets::world_hlod_node& node : cooked->hlod_nodes)
+    {
+        if (node.max.y < 5.0)
+        {
+            (node.max.x < 5.0 ? west : east) = edge_of(node.hlod);
+        }
+    }
+    REQUIRE(cooked->cells.size() == 4u);
+    for (const assets::world_cell& cell : cooked->cells)
+    {
+        if (cell.max.y < 5.0 && cell.max.x > 5.0)
+        {
+            east_cell = edge_of(cell.hlod);
+        }
+    }
+    CHECK(west.size() == assets::hlod_options{}.terrain_quads + 1u);
+    CHECK(east.size() == west.size());
+    CHECK(east_cell.size() == west.size());
+    check_edge_within(west, east);
+    check_edge_within(west, east_cell);
 }
 
 TEST_CASE("hlod cook: a streamed terrain's tiles are built again when the heightmap they were cut from changes")

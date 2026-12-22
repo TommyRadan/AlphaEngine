@@ -12,6 +12,7 @@
 #include <functional>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -698,9 +699,12 @@ namespace assets
             // with a neighbouring tile, so the two tiles' HLODs meet. Shorter than the records when none past its
             // end is kept.
             std::vector<unsigned char> locked;
-            // Per material, whether it is a tile's terrain, whose triangles are simplified apart from the rest
-            // with its locked records kept where they are.
+            // Per triangle, whether it is of a tile's terrain, which is simplified apart from the rest with its
+            // locked records kept where they are. Shorter than the triangles when none past its end is.
             std::vector<bool> tiles;
+            // Per record, the one that stands for it as the tiles are simplified (join_tiles); empty when each
+            // stands for itself.
+            std::vector<std::uint32_t> joined;
         };
 
         // Where a record of @p format keeps its texture coordinates; nullopt for a format without them.
@@ -896,16 +900,13 @@ namespace assets
                 }
             }
             const std::size_t first = merged.vertices.size();
-            const std::uint32_t made = add_material(merged, material);
-            append(merged, grid, terrain.world, made);
-            if (terrain.joined_edges != 0u)
-            {
-                merged.tiles.resize(merged.materials.size(), false);
-                merged.tiles[made] = true;
-            }
+            const std::size_t first_triangle = merged.triangle_source.size();
+            append(merged, grid, terrain.world, add_material(merged, material));
             // A tile's records along an edge it shares, its skirt's among them, are kept where they are.
             if (terrain.joined_edges != 0u)
             {
+                merged.tiles.resize(first_triangle, false);
+                merged.tiles.resize(merged.triangle_source.size(), true);
                 const float half = terrain.size * 0.5f;
                 const float near = terrain.size * 1e-5f;
                 merged.locked.resize(merged.vertices.size(), 0);
@@ -1152,10 +1153,128 @@ namespace assets
             return math::vec4{sum.x / weight, sum.y / weight, sum.z / weight, sum.w / weight};
         }
 
+        // Joins the tiles of @p merged, the meshes of HLODs simplified already, into one ground for simplify: the
+        // records at one position, which the texture charts of an HLOD split and which two HLODs that meet each
+        // have, stand for one another, and those along the border of the ground are locked. Another HLOD can meet it
+        // there; inside it no seam is left to open.
+        void join_tiles(merged_meshes& merged)
+        {
+            const std::size_t triangles = std::min(merged.tiles.size(), merged.triangle_source.size());
+            std::vector<std::uint32_t> corners;
+            float reach = 1.0f;
+            for (std::size_t triangle = 0; triangle < triangles; ++triangle)
+            {
+                if (!merged.tiles[triangle])
+                {
+                    continue;
+                }
+                for (std::size_t corner = triangle * 3; corner < triangle * 3 + 3; ++corner)
+                {
+                    corners.push_back(merged.indices[corner]);
+                    const math::vec3& at = merged.vertices[merged.indices[corner]].pos;
+                    reach = std::max({reach, std::abs(at.x), std::abs(at.y), std::abs(at.z)});
+                }
+            }
+            if (corners.empty())
+            {
+                return;
+            }
+
+            // Two tiles place the vertices they share from their own centres, so they agree but for rounding, a few
+            // units in the last place of the largest coordinate. Records are looked up by the cube they lie in, and
+            // in those around it, each cube wider than that.
+            const float near = reach * 1e-6f;
+            using cube = std::array<std::int64_t, 3>;
+            const auto hash = [](const cube& at)
+            {
+                std::uint64_t mixed = 0;
+                for (const std::int64_t part : at)
+                {
+                    mixed = (mixed ^ static_cast<std::uint64_t>(part)) * 0x9E3779B97F4A7C15ull;
+                    mixed ^= mixed >> 32;
+                }
+                return static_cast<std::size_t>(mixed);
+            };
+            std::unordered_map<cube, std::vector<std::uint32_t>, decltype(hash)> kept(corners.size(), hash);
+            const auto standing_for = [&](std::uint32_t record)
+            {
+                const math::vec3& at = merged.vertices[record].pos;
+                const auto part = [near](float value)
+                { return static_cast<std::int64_t>(std::floor(static_cast<double>(value) / (2.0 * near))); };
+                const cube own{part(at.x), part(at.y), part(at.z)};
+                for (int neighbour = 0; neighbour < 27; ++neighbour)
+                {
+                    const cube around{
+                        own[0] + neighbour % 3 - 1, own[1] + neighbour / 3 % 3 - 1, own[2] + neighbour / 9 - 1};
+                    const auto found = kept.find(around);
+                    if (found == kept.end())
+                    {
+                        continue;
+                    }
+                    for (const std::uint32_t other : found->second)
+                    {
+                        const math::vec3 apart = merged.vertices[other].pos - at;
+                        if (std::abs(apart.x) <= near && std::abs(apart.y) <= near && std::abs(apart.z) <= near)
+                        {
+                            return other;
+                        }
+                    }
+                }
+                kept[own].push_back(record);
+                return record;
+            };
+            merged.joined.resize(merged.vertices.size());
+            for (std::size_t record = 0; record < merged.joined.size(); ++record)
+            {
+                merged.joined[record] = static_cast<std::uint32_t>(record);
+            }
+            std::vector<bool> placed(merged.vertices.size(), false);
+            for (const std::uint32_t record : corners)
+            {
+                if (!placed[record])
+                {
+                    placed[record] = true;
+                    merged.joined[record] = standing_for(record);
+                }
+            }
+
+            // An edge that one triangle alone has, with none on its other side, is on the border.
+            std::unordered_set<std::uint64_t> edges;
+            const auto edge = [](std::uint32_t from, std::uint32_t to)
+            { return (static_cast<std::uint64_t>(from) << 32) | to; };
+            const auto each_edge = [&](const auto& visit)
+            {
+                for (std::size_t corner = 0; corner < corners.size(); ++corner)
+                {
+                    const std::size_t next = corner % 3 == 2 ? corner - 2 : corner + 1;
+                    visit(merged.joined[corners[corner]], merged.joined[corners[next]]);
+                }
+            };
+            each_edge([&](std::uint32_t from, std::uint32_t to) { edges.insert(edge(from, to)); });
+            merged.locked.resize(merged.vertices.size(), 0);
+            each_edge(
+                [&](std::uint32_t from, std::uint32_t to)
+                {
+                    if (!edges.contains(edge(to, from)))
+                    {
+                        merged.locked[from] = 1;
+                        merged.locked[to] = 1;
+                    }
+                });
+        }
+
+        // Meshes simplified into one: its records, its triangles and how many of those, the first ones, are of
+        // tiles.
+        struct simplified_meshes
+        {
+            std::vector<vertex_position_uv_normal_tangent> vertices;
+            std::vector<std::uint32_t> indices;
+            std::size_t tile_triangles{0};
+        };
+
         // The merged meshes simplified as @p options ask: the records the simplified triangles use, in the order
-        // they are first used, and those triangles.
-        std::pair<std::vector<vertex_position_uv_normal_tangent>, std::vector<std::uint32_t>>
-        simplify(const merged_meshes& merged, const hlod_options& options)
+        // they are first used, and those triangles, the tiles' first.
+        simplified_meshes simplify(const merged_meshes& merged, const hlod_options& options)
         {
             const std::vector<vertex_position_uv_normal_tangent>& vertices = merged.vertices;
             const std::vector<std::uint32_t>& indices = merged.indices;
@@ -1169,6 +1288,10 @@ namespace assets
             const std::size_t stride = sizeof(vertex_position_uv_normal_tangent);
             const std::size_t by_share = static_cast<std::size_t>(static_cast<double>(source_triangles) * reduction);
             const std::size_t target = std::max<std::size_t>(1, std::min(by_share, options.max_triangles)) * 3;
+            // Records that others stand for lie where those do without a triangle of the tiles' using them, which the
+            // simplifier must not take for the other side of a seam.
+            const unsigned int lock_options =
+                merged.joined.empty() ? 0u : static_cast<unsigned int>(meshopt_SimplifySparse);
             // One part of the triangles simplified towards @p part_target indices: with @p lock, keeping the
             // records it marks where they are and never sloppy, which cannot; else the regular simplifier, then the
             // sloppy one where it stalls.
@@ -1189,7 +1312,7 @@ namespace assets
                                                                                      lock,
                                                                                      part_target,
                                                                                      options.max_error,
-                                                                                     0,
+                                                                                     lock_options,
                                                                                      nullptr)
                                                     : meshopt_simplify(out.data(),
                                                                        part.data(),
@@ -1233,10 +1356,25 @@ namespace assets
             std::vector<std::uint32_t> rest_part;
             for (std::size_t triangle = 0; triangle < source_triangles; ++triangle)
             {
-                const std::uint32_t source = merged.triangle_source[triangle];
-                std::vector<std::uint32_t>& part =
-                    source < merged.tiles.size() && merged.tiles[source] ? tile_part : rest_part;
-                part.insert(part.end(), indices.begin() + triangle * 3, indices.begin() + triangle * 3 + 3);
+                std::array<std::uint32_t, 3> corners{
+                    indices[triangle * 3], indices[triangle * 3 + 1], indices[triangle * 3 + 2]};
+                if (triangle >= merged.tiles.size() || !merged.tiles[triangle])
+                {
+                    rest_part.insert(rest_part.end(), corners.begin(), corners.end());
+                    continue;
+                }
+                if (!merged.joined.empty())
+                {
+                    for (std::uint32_t& corner : corners)
+                    {
+                        corner = merged.joined[corner];
+                    }
+                    if (corners[0] == corners[1] || corners[1] == corners[2] || corners[2] == corners[0])
+                    {
+                        continue;
+                    }
+                }
+                tile_part.insert(tile_part.end(), corners.begin(), corners.end());
             }
             std::vector<unsigned char> locked = merged.locked;
             locked.resize(vertices.size(), 0);
@@ -1249,6 +1387,7 @@ namespace assets
                     : std::max<std::size_t>(1, target / 3 * (tile_part.size() / 3) / source_triangles) * 3;
             std::vector<std::uint32_t> simplified =
                 tile_part.empty() ? std::vector<std::uint32_t>{} : simplify_part(tile_part, tile_target, locked.data());
+            const std::size_t tile_indices = simplified.size();
             if (!rest_part.empty())
             {
                 // At least the rest's own share, should the tile's part not get down to its own.
@@ -1259,12 +1398,26 @@ namespace assets
                 const std::vector<std::uint32_t> rest = simplify_part(rest_part, rest_target, nullptr);
                 simplified.insert(simplified.end(), rest.begin(), rest.end());
             }
-            meshopt_optimizeVertexCache(simplified.data(), simplified.data(), simplified.size(), vertices.size());
+            // Each part in an order of its own, so the tiles' triangles stay first.
+            meshopt_optimizeVertexCache(simplified.data(), simplified.data(), tile_indices, vertices.size());
+            meshopt_optimizeVertexCache(simplified.data() + tile_indices,
+                                        simplified.data() + tile_indices,
+                                        simplified.size() - tile_indices,
+                                        vertices.size());
             std::vector<vertex_position_uv_normal_tangent> compact(vertices.size());
             const std::size_t used = meshopt_optimizeVertexFetch(
                 compact.data(), simplified.data(), simplified.size(), vertices.data(), vertices.size(), stride);
             compact.resize(used);
-            return {std::move(compact), std::move(simplified)};
+            return {std::move(compact), std::move(simplified), tile_indices / 3};
+        }
+
+        // Makes @p merged, simplified as @p options ask, @p hlod's mesh.
+        void set_mesh(cell_hlod& hlod, const merged_meshes& merged, const hlod_options& options)
+        {
+            simplified_meshes simplified = simplify(merged, options);
+            hlod.mesh = mesh_data::from_vertices(simplified.vertices, std::move(simplified.indices));
+            hlod.mesh.bounds = hlod.mesh.compute_bounds();
+            hlod.tile_triangles = simplified.tile_triangles;
         }
 
         // sRGB-encoded @p value as linear, and back.
@@ -1611,9 +1764,7 @@ namespace assets
                                                 }
                                                 return color;
                                             });
-        auto [vertices, indices] = simplify(merged, options);
-        hlod.mesh = mesh_data::from_vertices(vertices, std::move(indices));
-        hlod.mesh.bounds = hlod.mesh.compute_bounds();
+        set_mesh(hlod, merged, options);
         return hlod;
     }
 
@@ -1636,9 +1787,7 @@ namespace assets
         cell_hlod hlod;
         hlod.source_triangles = merged.indices.size() / 3;
         hlod.base_color = mean_source_color(merged, material_mean);
-        auto [vertices, indices] = simplify(merged, options);
-        hlod.mesh = mesh_data::from_vertices(vertices, std::move(indices));
-        hlod.mesh.bounds = hlod.mesh.compute_bounds();
+        set_mesh(hlod, merged, options);
         mesh_data unwrapped = hlod.mesh;
         if (unwrap(unwrapped, bake))
         {
@@ -1671,21 +1820,27 @@ namespace assets
             {
                 material.base_color = child->base_color;
             }
+            const std::size_t first_triangle = merged.triangle_source.size();
             append(merged, child->mesh, math::mat4{}, add_material(merged, material));
+            if (child->tile_triangles > 0)
+            {
+                merged.tiles.resize(first_triangle, false);
+                merged.tiles.resize(std::min(first_triangle + child->tile_triangles, merged.triangle_source.size()),
+                                    true);
+            }
         }
         if (merged.indices.empty())
         {
             return std::nullopt;
         }
+        join_tiles(merged);
         cell_hlod hlod;
         for (const cell_hlod* child : children)
         {
             hlod.source_triangles += child != nullptr ? child->source_triangles : 0;
         }
         hlod.base_color = mean_source_color(merged, material_mean);
-        auto [vertices, indices] = simplify(merged, options);
-        hlod.mesh = mesh_data::from_vertices(vertices, std::move(indices));
-        hlod.mesh.bounds = hlod.mesh.compute_bounds();
+        set_mesh(hlod, merged, options);
         mesh_data unwrapped = hlod.mesh;
         if (unwrap(unwrapped, bake))
         {
