@@ -1180,8 +1180,10 @@
  *   sky through the physically based atmosphere of
  *   rendering_engine/lighting/atmosphere.hpp, lit by the scene's first
  *   directional light, colours the directional lights by the air toward
- *   them and lights the scene's ambient and reflections from it, in place
- *   of the environment @c set_environment sets (@c planet_radius,
+ *   them, sees the scene through the air in front of it and lights the
+ *   scene's ambient and reflections from it, in place of the environment
+ *   @c set_environment sets (@c aerial_perspective,
+ *   @c aerial_perspective_distance, @c planet_radius,
  *   @c atmosphere_height, @c rayleigh_scattering, @c rayleigh_scale_height,
  *   @c mie_scattering, @c mie_absorption, @c mie_scale_height,
  *   @c mie_anisotropy, @c ozone_absorption, @c ozone_center,

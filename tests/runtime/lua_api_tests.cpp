@@ -2437,7 +2437,12 @@ TEST_CASE("lua: the render settings check their arguments, then need a running r
 {
     engine_fixture fixture;
     runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
-local probe = { properties = { mode = "", color = "", renderer = "", sky = "", environment = "" } }
+local probe = {
+    properties = {
+        mode = "", color = "", renderer = "", sky = "", environment = "",
+        aerial = "", aerial_distance = "", atmosphere = "",
+    },
+}
 local function problem(f, ...)
     local ok, message = pcall(f, ...)
     return ok and "" or tostring(message)
@@ -2448,6 +2453,9 @@ function probe:on_start()
     self.renderer = problem(render.set_fog, { mode = "linear", color = vec3(0.5, 0.5, 0.5), near = 3, far = 18 })
     self.sky = problem(render.create_sky, { sun_direction = vec3(0, 0, 0) })
     self.environment = problem(render.set_environment, 42)
+    self.aerial = problem(render.set_atmosphere, { aerial_perspective = 1 })
+    self.aerial_distance = problem(render.set_atmosphere, { aerial_perspective_distance = 0 })
+    self.atmosphere = problem(render.set_atmosphere, { aerial_perspective = false, aerial_perspective_distance = 32 })
 end
 return probe
 )");
@@ -2459,6 +2467,9 @@ return probe
     CHECK(text(*probe, "renderer").find("needs a running renderer") != std::string::npos);
     CHECK(text(*probe, "sky").find("'sun_direction' has no direction") != std::string::npos);
     CHECK(text(*probe, "environment").find("render.set_environment takes an environment") != std::string::npos);
+    CHECK(text(*probe, "aerial").find("'aerial_perspective' is a boolean") != std::string::npos);
+    CHECK(text(*probe, "aerial_distance").find("'aerial_perspective_distance' is above 0") != std::string::npos);
+    CHECK(text(*probe, "atmosphere").find("needs a running renderer") != std::string::npos);
 }
 
 TEST_CASE("lua: render.device is nil while the engine does not render")
