@@ -161,7 +161,7 @@ namespace rendering_engine
             if (owner.m_use_gpu_culling)
             {
                 instances = std::make_unique<instance_culling>(*device);
-                culling = std::make_unique<gpu_culling>(*device, "scene pass", true);
+                culling = std::make_unique<gpu_culling>(*device, "scene pass");
                 if (culling->supported())
                 {
                     pyramid = std::make_unique<depth_pyramid>(*device);

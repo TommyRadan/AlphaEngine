@@ -153,7 +153,7 @@ namespace rendering_engine
      * pass draws its first phase from one while the second phase's dispatch
      * writes the other.
      *
-     * With @c history, the culling keeps one visibility word per draw
+     * The culling keeps one visibility word per draw
      * record (the resident draw records' slots, @ref set_history_slots)
      * across frames, for two-phase occlusion culling; it starts at zero, so
      * a draw first seen is drawn in the second phase. A first phase tests
@@ -168,7 +168,7 @@ namespace rendering_engine
     class gpu_culling
     {
     public:
-        gpu_culling(gpu::device& device, const char* name, bool history);
+        gpu_culling(gpu::device& device, const char* name);
         ~gpu_culling();
 
         gpu_culling(const gpu_culling&) = delete;
@@ -285,7 +285,6 @@ namespace rendering_engine
 
         gpu::device* m_device;
         const char* m_name;
-        bool m_history_enabled;
 
         gpu::shader_module m_cull_shader{};
         gpu::shader_module m_compact_shader{};
