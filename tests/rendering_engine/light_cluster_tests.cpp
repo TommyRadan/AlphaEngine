@@ -44,6 +44,32 @@ TEST_CASE("light clusters: a perspective projection slices exponentially between
     CHECK(rendering_engine::light_cluster_slice(depth, 1e6f) == rendering_engine::light_cluster_slices - 1);
 }
 
+TEST_CASE("light clusters: a far plane past the slices' reach leaves them where they are and the last one open")
+{
+    namespace re = rendering_engine;
+    const math::mat4 at_reach =
+        math::perspective_reversed(math::half_pi, 16.0f / 9.0f, 0.1f, re::light_cluster_slice_reach);
+    const light_cluster_depth expected = re::make_light_cluster_depth(at_reach);
+    for (const math::mat4& projection : {math::perspective_reversed(math::half_pi, 16.0f / 9.0f, 0.1f, 1.0e6f),
+                                         math::perspective_reversed_infinite(math::half_pi, 16.0f / 9.0f, 0.1f)})
+    {
+        const light_cluster_depth depth = re::make_light_cluster_depth(projection);
+        CHECK(depth.far_depth > 5.0e5f);
+        CHECK(depth.scale == doctest::Approx(expected.scale).epsilon(1e-3));
+        CHECK(depth.bias == doctest::Approx(expected.bias).epsilon(1e-3));
+        CHECK(re::light_cluster_slice(depth, 5.0e5f) == re::light_cluster_slices - 1);
+
+        // The last slice's box holds everything past its start, and nothing well before it.
+        const re::gpu_light_cluster_params params = re::make_light_cluster_params(math::mat4{}, projection, 0, 16);
+        const math::vec3 distant{0.0f, 0.0f, -5.0e5f};
+        const math::aabb box = re::light_cluster_bounds(params, re::light_cluster_index(projection, depth, distant));
+        const float begin = re::light_cluster_slice_depth(depth, re::light_cluster_slices - 1);
+        CHECK(box.min.z <= distant.z);
+        CHECK(box.max.z >= -begin);
+        CHECK(box.max.z < -0.99f * begin);
+    }
+}
+
 TEST_CASE("light clusters: an orthographic projection from the eye slices linearly")
 {
     const light_cluster_depth depth =

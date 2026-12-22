@@ -4,8 +4,10 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <limits>
 
 #include <core/math/math.hpp>
+#include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/view_depth.hpp>
 
 namespace
@@ -21,6 +23,11 @@ namespace
     math::mat4 perspective_view()
     {
         return math::perspective_reversed(field_of_view, aspect, near_plane, far_plane);
+    }
+
+    math::mat4 infinite_view()
+    {
+        return math::perspective_reversed_infinite(field_of_view, aspect, near_plane);
     }
 
     math::mat4 orthographic_view()
@@ -88,7 +95,7 @@ TEST_CASE("view depth: a depth turns back into the distance it came from")
 TEST_CASE("view depth: a projected point unprojects to itself")
 {
     const math::vec3 point{3.0f, -2.0f, -30.0f};
-    for (const math::mat4& projection : {perspective_view(), orthographic_view()})
+    for (const math::mat4& projection : {perspective_view(), infinite_view(), orthographic_view()})
     {
         const math::vec3 ndc = project(projection, point);
         check_close(re::unproject_point(math::inverse(projection), {ndc.x, ndc.y}, ndc.z), point, 1e-3f);
@@ -98,7 +105,7 @@ TEST_CASE("view depth: a projected point unprojects to itself")
 TEST_CASE("view depth: a pixel's ray runs from the near plane through what it sees")
 {
     const math::vec3 point{3.0f, -2.0f, -30.0f};
-    for (const math::mat4& projection : {perspective_view(), orthographic_view()})
+    for (const math::mat4& projection : {perspective_view(), infinite_view(), orthographic_view()})
     {
         const math::vec3 ndc = project(projection, point);
         const math::mat4 inverse_projection = math::inverse(projection);
@@ -108,4 +115,42 @@ TEST_CASE("view depth: a pixel's ray runs from the near plane through what it se
         CHECK(ray.z < 0.0f);
         check_close(start + ray * math::length(point - start), point, 1e-3f);
     }
+}
+
+TEST_CASE("view depth: without a far plane any distance has a depth of its own and the background a finite one")
+{
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    const math::mat4 projection = infinite_view();
+    const math::mat4 inverse_projection = math::inverse(projection);
+    float nearer = re::view_depth_near;
+    for (const float distance : {1.0f, 1000.0f, 100000.0f, 1.0e7f})
+    {
+        CAPTURE(distance);
+        const float depth = project(projection, {0.0f, 0.0f, -distance}).z;
+        CHECK(re::depth_is_nearer(nearer, depth));
+        CHECK_FALSE(re::depth_is_background(depth));
+        CHECK(re::linearize_depth(depth, near_plane, infinity) == doctest::Approx(distance).epsilon(1e-3));
+        CHECK(re::unproject_view_depth(inverse_projection, depth) == doctest::Approx(distance).epsilon(1e-3));
+        nearer = depth;
+    }
+    CHECK(re::linearize_depth(re::view_depth_far, near_plane, infinity) == 1.0f / re::view_depth_min_w);
+    CHECK(re::unproject_view_depth(inverse_projection, re::view_depth_far) ==
+          doctest::Approx(1.0f / re::view_depth_min_w));
+}
+
+TEST_CASE("view depth: a perspective camera drops its far plane when asked, and takes it back")
+{
+    re::perspective_camera camera{field_of_view, aspect, near_plane, far_plane};
+    CHECK_FALSE(camera.has_infinite_far());
+    const math::vec3 beyond{0.0f, 0.0f, -10.0f * far_plane};
+    CHECK(project(camera.get_projection_matrix(), beyond).z < re::view_depth_far);
+
+    camera.set_infinite_far(true);
+    CHECK(camera.has_infinite_far());
+    CHECK(camera.get_far_clip() == far_plane);
+    CHECK(project(camera.get_projection_matrix(), beyond).z > re::view_depth_far);
+    CHECK(project(camera.get_projection_matrix(), {0.0f, 0.0f, -near_plane}).z == doctest::Approx(re::view_depth_near));
+
+    camera.set_infinite_far(false);
+    CHECK(project(camera.get_projection_matrix(), {0.0f, 0.0f, -far_plane}).z == doctest::Approx(re::view_depth_far));
 }

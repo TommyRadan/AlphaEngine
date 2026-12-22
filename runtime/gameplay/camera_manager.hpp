@@ -59,6 +59,8 @@ namespace runtime::gameplay
         float near_clip{0.1f};
         /** @brief The far clip distance, in metres. */
         float far_clip{1000.0f};
+        /** @brief Whether the view has no far plane, whatever @ref far_clip is. */
+        bool infinite_far{false};
     };
 
     /**

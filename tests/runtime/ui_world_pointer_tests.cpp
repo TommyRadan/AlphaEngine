@@ -103,6 +103,13 @@ TEST_CASE("ui world pointer: the camera's ray through a point leaves the camera'
     CHECK(corner->direction.z > 0.0f);
     CHECK(math::dot(corner->direction, corner->direction) == doctest::Approx(1.0f));
 
+    // The far plane's distance does not turn the ray.
+    const math::mat4 endless = math::perspective_reversed_infinite(1.0471976f, k_screen.x / k_screen.y, 0.1f);
+    const std::optional<math::dray> same =
+        runtime::camera_ray(camera.view, endless, math::dvec3{1000.0, 0.0, 0.0}, math::vec2{700.0f, 100.0f}, k_screen);
+    REQUIRE(same.has_value());
+    CHECK(math::dot(same->direction, corner->direction) == doctest::Approx(1.0f));
+
     CHECK_FALSE(
         runtime::camera_ray(camera.view, camera.projection, math::dvec3{}, k_screen * 0.5f, math::vec2{}).has_value());
 }

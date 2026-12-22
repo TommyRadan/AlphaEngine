@@ -944,6 +944,7 @@ local irradiance_volume = {}
 ---@field field_of_view number perspective only
 ---@field near_clip number perspective only
 ---@field far_clip number perspective only
+---@field infinite_far boolean perspective only: no far plane, whatever far_clip is (off by default)
 ---@field depth_of_field boolean perspective only: blur what lies off the focus (off by default)
 ---@field focus_distance number perspective only: the distance in focus, world units
 ---@field aperture number perspective only: the f-number (0.7 to 64); smaller blurs more
@@ -2597,6 +2598,7 @@ function player:set_input(names) end
 ---@field field_of_view number radians
 ---@field near_clip number
 ---@field far_clip number
+---@field infinite_far boolean
 
 -- A game mode written in Lua is a script on a node with a "game_mode" component (or named by the project's
 -- gameplay.game_mode); any of these hooks it defines stands in for the default rules': on_game_start(),

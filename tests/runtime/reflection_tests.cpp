@@ -338,7 +338,9 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
         {"perspective camera",
          [](runtime::node& n)
          {
-             runtime::camera_component camera{std::make_unique<re::perspective_camera>(1.1f, 1.5f, 0.25f, 300.0f)};
+             auto perspective = std::make_unique<re::perspective_camera>(1.1f, 1.5f, 0.25f, 300.0f);
+             perspective->set_infinite_far(true);
+             runtime::camera_component camera{std::move(perspective)};
              camera.get()->set_priority(3);
              camera.get()->set_main(true);
              camera.offset().set_position(core::math::vec3{0.5f, 1.0f, -2.0f});

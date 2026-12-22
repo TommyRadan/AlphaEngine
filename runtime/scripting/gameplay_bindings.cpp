@@ -233,6 +233,7 @@ namespace
         table["field_of_view"] = view->field_of_view;
         table["near_clip"] = view->near_clip;
         table["far_clip"] = view->far_clip;
+        table["infinite_far"] = view->infinite_far;
         return table;
     }
 

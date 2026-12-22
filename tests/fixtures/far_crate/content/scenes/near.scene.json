@@ -148,6 +148,7 @@
                         "field_of_view": 1.0,
                         "near_clip": 0.05,
                         "far_clip": 200.0,
+                        "infinite_far": false,
                         "depth_of_field": false,
                         "focus_distance": 10.0,
                         "aperture": 2.8,

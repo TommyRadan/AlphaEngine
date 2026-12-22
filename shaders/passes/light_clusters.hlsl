@@ -13,8 +13,8 @@
 //
 // A cluster's box is grown a little past its tile and slice: the edge
 // tiles by one tile beyond the view and the first and last slices past
-// the near and far planes, every box by a relative epsilon, so a
-// fragment the projection jitter or rounding moves just outside its
+// the near and far planes, every box by an epsilon relative to its depth,
+// so a fragment the projection jitter or rounding moves just outside its
 // cluster's exact bounds is still inside its box.
 
 #define LIGHT_CLUSTERS_WRITE
@@ -111,9 +111,11 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
         boxMin = min(boxMin, min(n, f));
         boxMax = max(boxMax, max(n, f));
     }
+    // The camera's side grows by its own depth: the last slice may end at
+    // infinity.
     float epsilon = 1e-4 * farDepth + 1e-5;
     boxMin -= epsilon;
-    boxMax += epsilon;
+    boxMax += float3(epsilon, epsilon, 1e-4 * nearDepth + 1e-5);
 
     uint capacity = grid.w;
     uint offset = cluster * capacity;

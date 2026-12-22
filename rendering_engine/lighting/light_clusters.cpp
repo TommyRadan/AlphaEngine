@@ -39,7 +39,8 @@ namespace rendering_engine
         }
         else
         {
-            const float log_ratio = std::log(depth.far_depth / depth.near_depth);
+            const float reach = std::max(light_cluster_slice_reach, 2.0f * depth.near_depth);
+            const float log_ratio = std::log(std::min(depth.far_depth, reach) / depth.near_depth);
             depth.scale = slices / log_ratio;
             depth.bias = -std::log(depth.near_depth) * depth.scale;
         }
@@ -159,9 +160,12 @@ namespace rendering_engine
                 box_max = {std::max(box_max.x, point.x), std::max(box_max.y, point.y), std::max(box_max.z, point.z)};
             }
         }
+        // The camera's side grows by its own depth: the last slice may end at
+        // infinity.
         const float epsilon = 1e-4f * far_depth + 1e-5f;
-        const core::math::vec3 grow{epsilon, epsilon, epsilon};
-        return {box_min - grow, box_max + grow};
+        const float near_epsilon = 1e-4f * near_depth + 1e-5f;
+        return {box_min - core::math::vec3{epsilon, epsilon, epsilon},
+                box_max + core::math::vec3{epsilon, epsilon, near_epsilon}};
     }
 
     void pack_light_cluster_bounds(const view_lights& lights, std::vector<core::math::vec4>& out)

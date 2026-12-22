@@ -68,10 +68,20 @@ namespace rendering_engine
         void set_far_clip(float value);
         float get_far_clip() const noexcept;
 
+        /**
+         * @brief Whether the view has no far plane (off by default): it then
+         *        draws a surface at any distance, and the far clip, which is
+         *        kept, does nothing. Reversed depth (view_depth.hpp) loses no
+         *        precision by it.
+         */
+        void set_infinite_far(bool value);
+        bool has_infinite_far() const noexcept;
+
     private:
         float m_field_of_view;
         float m_aspect_ratio;
         float m_near_clip;
         float m_far_clip;
+        bool m_infinite_far{false};
     };
 } // namespace rendering_engine
