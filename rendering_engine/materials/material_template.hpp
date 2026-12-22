@@ -579,12 +579,19 @@ namespace rendering_engine
         // by index.
         gpu::shader_defines variant_defines(uint64_t keywords, const gpu::shader_defines& base) const;
 
+        // The defines the fragment stage of a variant with @p keywords
+        // compiles with: @ref variant_defines over the descriptor's, and
+        // @c AE_REDUCED_LIT where the device takes the reduced lit path.
+        gpu::shader_defines fragment_defines(uint64_t keywords) const;
+
         // @ref variant_defines without @c AE_MATERIAL_BY_INDEX.
         gpu::shader_defines keyword_and_declaration_defines(uint64_t keywords, const gpu::shader_defines& base) const;
 
         gpu::device* m_device{nullptr};
         // The render feature plan's bindless materials on the device, asked at construction.
         bool m_bindless_materials{false};
+        // Whether the plan has the device take the reduced lit path, asked with it.
+        bool m_reduced_lit{false};
         material_template_descriptor m_descriptor;
 
         material_parameter_layout m_parameter_layout;

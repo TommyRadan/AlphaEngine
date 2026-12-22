@@ -75,6 +75,10 @@ namespace rendering_engine
         std::string fsr2_format_problem;
         /** @brief The largest side of a 2D texture; 0 for no limit known. */
         uint32_t max_texture_size_2d{0};
+        /** @brief The sampled textures one shader stage may reach; 0 for no limit known. */
+        uint32_t max_sampled_textures_per_stage{0};
+        /** @brief The storage buffers one shader stage may reach; 0 for no limit known. */
+        uint32_t max_storage_buffers_per_stage{0};
     };
 
     /** @brief A device-dependent path of the renderer. */
@@ -140,6 +144,26 @@ namespace rendering_engine
         sized_points,
         /** @brief Per-pass GPU times from timestamp queries. */
         gpu_timing,
+        /**
+         * @brief The full lit path: the lit surfaces' fragment stage reading every input the scene pass binds. It
+         *        needs the per-stage limits of WebGPU's desktop tier (@c gpu::webgpu_desktop_stage_limits). A device
+         *        below them takes the reduced lit path, whose fragment stage is compiled without the features below
+         *        that name the full lit path among their needs, and without the ray-traced and the dynamic global
+         *        illumination's inputs, so it fits WebGPU's default limits.
+         */
+        full_lit_path,
+        /** @brief The screen-space reflections the lit surfaces trace. */
+        screen_space_reflections,
+        /** @brief The sun's shadow from the global distance field. */
+        distance_field_shadows,
+        /** @brief Projected decals. */
+        decals,
+        /** @brief The patterns lights shine through. */
+        light_functions,
+        /** @brief The IES profiles that shape the point and spot lights. */
+        light_profiles,
+        /** @brief Every map of a standard material's glTF extensions, whatever the number of its maps. */
+        material_extension_maps,
         /** @brief The shadow maps at the size the settings ask for. */
         shadow_map_size,
     };
@@ -231,11 +255,14 @@ namespace rendering_engine
     /**
      * @brief The caps a typical device of @p backend reports: a desktop GPU with ray tracing and mesh shaders on
      *        Vulkan and Direct3D 12, an Apple GPU of the Metal 3 family, and WebGPU's core features and default
-     *        limits, a browser's device (the native backend asks its adapter for more). Each profile's FSR 2 problem
-     *        is what @ref fsr2_format_lack gives for its backend's storage uses. The null backend reports
-     *        nothing.
+     *        limits with the desktop tier's per-stage limits, a desktop browser's device (the native backend asks its
+     *        adapter for more). Each profile's FSR 2 problem is what @ref fsr2_format_lack gives for its backend's
+     *        storage uses. The null backend reports nothing.
      */
     [[nodiscard]] ALPHA_API render_device_caps render_device_profile(gpu::backend_type backend);
+
+    /** @brief The caps of a WebGPU device at WebGPU's default limits, all a phone's browser is sure to give. */
+    [[nodiscard]] ALPHA_API render_device_caps render_device_profile_webgpu_defaults();
 
     /** @brief @p feature's name (`ray_traced_shadows`). */
     [[nodiscard]] ALPHA_API const char* render_feature_name(render_feature feature);

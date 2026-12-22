@@ -287,6 +287,11 @@ void rendering_engine::renderer::init(const render_services& services)
                 fallback->missing.c_str(),
                 fallback->fallback);
     }
+    if (!m_feature_plan.runs(render_feature::full_lit_path))
+    {
+        LOG_INF("Rendering Engine: the lit surfaces take the reduced path, as the device lacks %s",
+                m_feature_plan.entry(render_feature::full_lit_path).missing.c_str());
+    }
     // The temporal upscaler, the scale the scene renders at and the bias
     // the surface textures are sampled with, decided once against what the
     // build and the device offer, and set on the device ahead of every
@@ -493,8 +498,14 @@ void rendering_engine::renderer::init(const render_services& services)
     // The lightmaps the meshes are drawn with, in pages of the configured
     // size, at most the configured number of them.
     m_baked_lighting = std::make_unique<baked_lighting>(device, graphics.lightmap_page_size, graphics.lightmap_pages);
-    m_light_profiles = std::make_unique<light_profile_atlas>(device);
-    m_light_functions = std::make_unique<light_function_atlas>(device);
+    if (m_feature_plan.runs(render_feature::light_profiles))
+    {
+        m_light_profiles = std::make_unique<light_profile_atlas>(device);
+    }
+    if (m_feature_plan.runs(render_feature::light_functions))
+    {
+        m_light_functions = std::make_unique<light_function_atlas>(device);
+    }
     m_volumes = std::make_unique<volume_grid_buffer>(device);
     m_fluids = std::make_unique<fluid_simulator>(device);
     m_hair = std::make_unique<hair_simulator>(device);
@@ -518,8 +529,8 @@ void rendering_engine::renderer::init(const render_services& services)
         }
         else
         {
-            LOG_WRN("renderer: ray-traced shadows asked for, but the device has no ray queries; the shadow maps "
-                    "stay");
+            LOG_WRN("renderer: ray-traced shadows asked for, but the device lacks %s; the shadow maps stay",
+                    m_feature_plan.entry(render_feature::ray_traced_shadows).missing.c_str());
         }
     }
     if (graphics.ray_traced_reflections)
@@ -531,8 +542,9 @@ void rendering_engine::renderer::init(const render_services& services)
         }
         else
         {
-            LOG_WRN("renderer: ray-traced reflections asked for, but the device has no ray queries; the "
-                    "reflections stay as they are");
+            LOG_WRN("renderer: ray-traced reflections asked for, but the device lacks %s; the reflections stay as "
+                    "they are",
+                    m_feature_plan.entry(render_feature::ray_traced_reflections).missing.c_str());
         }
     }
     // The dynamic irradiance volumes update their probes where the plan
@@ -552,8 +564,9 @@ void rendering_engine::renderer::init(const render_services& services)
     const bool dynamic_global_illumination = graphics.global_illumination == global_illumination_mode::dynamic;
     const bool screen_probes = dynamic_global_illumination && m_feature_plan.runs(render_feature::screen_probes) &&
                                !graphics.screen_probes_distance_field;
-    const bool screen_probe_field =
-        dynamic_global_illumination && !screen_probes && m_feature_plan.runs(render_feature::distance_fields);
+    const bool screen_probe_field = dynamic_global_illumination && !screen_probes &&
+                                    m_feature_plan.runs(render_feature::surface_cache) &&
+                                    m_feature_plan.runs(render_feature::distance_fields);
     // The path tracer walks the hardware scene, with its surfaces, where the
     // device traces rays, the settings do not ask for the software one and
     // its hardware traversal could be built; the scene is made for it only
@@ -840,12 +853,14 @@ void rendering_engine::renderer::init(const render_services& services)
     // Ambient occlusion and the sun's soft shadow from the global distance
     // field, after the screen-space occlusion and the ray-traced shadow it
     // builds on or gives way to.
+    const bool distance_field_shadows =
+        graphics.distance_field_shadows && m_feature_plan.runs(render_feature::distance_field_shadows);
     m_distance_field_lighting =
-        m_global_distance_field != nullptr && (graphics.distance_field_ao || graphics.distance_field_shadows);
+        m_global_distance_field != nullptr && (graphics.distance_field_ao || distance_field_shadows);
     if (m_distance_field_lighting)
     {
         add_pass(std::make_unique<distance_field_lighting_pass>(
-                     device, shadow_config.distance, graphics.distance_field_ao, graphics.distance_field_shadows),
+                     device, shadow_config.distance, graphics.distance_field_ao, distance_field_shadows),
                  pass_placement::in(render_stage::scene));
     }
     // The ray-traced reflections, traced from the pre-pass's depth and
@@ -2137,6 +2152,10 @@ void rendering_engine::renderer::record_ui_canvases(gpu::command_encoder& encode
 
 void rendering_engine::renderer::resolve_decals(gpu::command_encoder& encoder)
 {
+    if (!m_feature_plan.runs(render_feature::decals))
+    {
+        return;
+    }
     decal_state& decals = *m_decals;
     m_world.collect_drawn_decals(decals.drawn);
     decals.frame.clear();

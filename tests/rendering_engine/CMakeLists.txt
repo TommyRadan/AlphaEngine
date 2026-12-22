@@ -87,6 +87,7 @@ target_sources(alpha_tests PRIVATE
     rasterization_rate_tests.cpp
     ray_traced_reflections_tests.cpp
     ray_traced_shadows_tests.cpp
+    reduced_lit_path_tests.cpp
     reflection_probe_tests.cpp
     render_feature_plan_tests.cpp
     render_origin_tests.cpp

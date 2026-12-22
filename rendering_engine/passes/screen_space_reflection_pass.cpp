@@ -255,9 +255,11 @@ namespace rendering_engine
     screen_space_reflection_pass::screen_space_reflection_pass(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
-        if (!plan_render_features(gpu).runs(render_feature::screen_space_effects))
+        const render_feature_plan plan = plan_render_features(gpu);
+        if (!plan.runs(render_feature::screen_space_reflections))
         {
-            LOG_INF("screen-space reflections: the device has no compute; the pass never runs");
+            LOG_INF("screen-space reflections: the device lacks %s; the pass never runs",
+                    plan.entry(render_feature::screen_space_reflections).missing.c_str());
             return;
         }
         m_copy_pipeline = make_pipeline(gpu,

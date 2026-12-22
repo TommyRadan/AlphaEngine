@@ -28,11 +28,16 @@ static const float ray_traced_reflection_fade_band = 0.1;
 // roughness: its pixel, through the view's jittered projection as the
 // depth pre-pass drew it, was traced at its view depth below the cutoff.
 // Then `radiance` is what the hits brought, `hit` the share of rays that
-// hit and `weight` how much the trace takes over (the cutoff's fade).
+// hit and `weight` how much the trace takes over (the cutoff's fade). Never
+// on the reduced lit path (AE_REDUCED_LIT, include/lit_shading.hlsli).
 bool ray_traced_reflection(float3 worldPosition, float roughness, out float3 radiance, out float hit, out float weight)
 {
     radiance = float3(0.0, 0.0, 0.0);
     hit = 0.0;
+#ifdef AE_REDUCED_LIT
+    weight = 0.0;
+    return false;
+#else
     weight = ray_traced_reflection_weight(roughness, ray_traced_reflection_cutoff_roughness, ray_traced_reflection_fade_band);
     if (weight <= 0.0)
     {
@@ -57,6 +62,7 @@ bool ray_traced_reflection(float3 worldPosition, float roughness, out float3 rad
     radiance = result.rgb;
     hit = result.a;
     return true;
+#endif
 }
 
 #endif // AE_RAY_TRACED_REFLECTIONS_HLSLI
