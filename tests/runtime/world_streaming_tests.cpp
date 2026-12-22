@@ -26,6 +26,7 @@
 #include <assets/world_layout.hpp>
 #include <assets/world_partition.hpp>
 #include <core/event_engine.hpp>
+#include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/ray.hpp>
@@ -299,8 +300,12 @@ TEST_CASE("world streaming: with no budget left, an update instantiates one cell
     fixture.world().load_world(std::move(layout));
     fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 100.0f);
 
-    // The first update starts the reads; wait for every parse, then count what each update instantiates.
+    // The first update starts the reads, and the next hands what they read to the job pool. Wait for every parse, so
+    // that the cells are ready at once, then count what each update instantiates.
     fixture.frame();
+    fixture.engine.io->wait_idle();
+    fixture.frame();
+    fixture.engine.jobs->wait_idle();
     std::uint64_t before = fixture.world().stats().cells_loaded;
     bool saw_ready_left = false;
     for (int attempt = 0; attempt < 2000 && fixture.world().stats().loaded < 4; ++attempt)
