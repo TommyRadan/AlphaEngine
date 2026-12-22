@@ -96,6 +96,11 @@ namespace runtime
      */
     struct ALPHA_API ui_pointer
     {
+        // The subscriptions do not copy, and MSVC instantiates every member of a class the shared engine exports.
+        ui_pointer() = default;
+        ui_pointer(const ui_pointer&) = delete;
+        ui_pointer& operator=(const ui_pointer&) = delete;
+
         /**
          * @brief Subscribes to the mouse, finger and keyboard events of
          *        @p services' bus, against its window and scenes, and claims
