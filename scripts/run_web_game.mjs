@@ -321,8 +321,11 @@ async function drive(page, logged, set_wake)
 }
 
 const { chromium } = require('playwright');
+// Skia Graphite draws the browser's own surfaces with WebGPU, on SwiftShader here. With it off the games run faster,
+// and a fault in it cannot cost the page its device.
 const launch_options = {
-    args: ['--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader'],
+    args: ['--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader',
+           '--disable-skia-graphite'],
 };
 // On Linux Chromium gives a page no WebGPU adapter, SwiftShader's included, unless it draws with Vulkan itself: the
 // feature turns that on, and the switch takes SwiftShader's Vulkan, as the machine may have no driver. The headless

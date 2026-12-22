@@ -501,7 +501,7 @@ jobs:
       - name: Run the consumer games in headless Chromium
         run: |
           set -euo pipefail
-          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npm install --no-save --no-audit --no-fund playwright@1.66.1
           npx playwright install --with-deps chromium
           bin="${RUNNER_TEMP}/consumer/bin"
           # WebAssembly threads need a cross-origin-isolated page.
