@@ -108,6 +108,29 @@ TEST_CASE("shader library: the generated bindings header always comes from the e
     CHECK(shader_library::source("include/bindings.hlsli") != "// not the binding table\n");
 }
 
+#if defined(ALPHAENGINE_TOOLS)
+TEST_CASE("shader library: a shader checked out with CRLF line endings reads as its embedded copy")
+{
+    const std::filesystem::path previous = shader_library::override_root();
+    shader_library::set_override_root({});
+    const std::string embedded{shader_library::source("include/constants.hlsli")};
+    REQUIRE(shader_library::origin("include/constants.hlsli") == shader_origin::embedded);
+    REQUIRE(embedded.find('\n') != std::string::npos);
+
+    std::string checked_out;
+    for (const char c : embedded)
+    {
+        checked_out += c == '\n' ? std::string{"\r\n"} : std::string{c};
+    }
+    const tests::temporary_directory directory;
+    directory.write_file("include/constants.hlsli", checked_out);
+    shader_library::set_override_root(directory.path());
+    CHECK(shader_library::origin("include/constants.hlsli") == shader_origin::override_file);
+    CHECK(shader_library::source("include/constants.hlsli") == embedded);
+    shader_library::set_override_root(previous);
+}
+#endif
+
 TEST_CASE("shader library: a shaders directory that no mount holds is not read")
 {
     const tests::temporary_directory directory;

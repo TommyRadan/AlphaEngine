@@ -294,6 +294,9 @@ namespace rendering_engine::gpu::shader_library
                 return nullptr;
             }
             std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+            // The embedded copy's line endings, which a checkout with CRLF ones was read with as text: the shader
+            // caches hash the text, so the two must agree for one to find what the other compiled.
+            std::erase(text, '\r');
 
             if (!library.override_announced)
             {

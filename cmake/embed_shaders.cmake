@@ -64,7 +64,8 @@ foreach(index RANGE ${last})
     string(LENGTH "${content}" length)
 
     if(length GREATER max_size)
-        file(READ "${file}" hex HEX)
+        # From the text read above, whose line endings are plain LF, not from the file's own bytes.
+        string(HEX "${content}" hex)
         string(LENGTH "${hex}" hex_length)
         math(EXPR length "${hex_length} / 2")
         string(REGEX REPLACE "(${array_line_pattern})" "\\1\n" hex "${hex}")
