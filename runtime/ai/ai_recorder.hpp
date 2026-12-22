@@ -209,7 +209,7 @@ namespace runtime::ai
         std::vector<recorded_shape> shapes;
 
         /** @brief Whether it holds no change and nothing that happened. */
-        bool empty() const noexcept;
+        ALPHA_API bool empty() const noexcept;
 
         bool operator==(const agent_delta&) const = default;
     };
