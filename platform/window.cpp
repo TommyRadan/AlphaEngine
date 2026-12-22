@@ -133,6 +133,25 @@ EM_JS(int, alpha_take_screen_keyboard_text, (char* out, int capacity), {
     HEAPU8.set(encoder.encode(taken), out);
     return size;
 });
+
+// Emscripten holds a request for fullscreen or the pointer lock made outside a user gesture until the next one, and
+// then always enters fullscreen first: JSEvents.deferCall (its libhtml5.js) sorts the held requests by precedence, 1
+// for fullscreen and 2 for the lock. Entering fullscreen uses the gesture up, so the browser refuses the lock, and a
+// game in a fullscreen window never gets it from the first click. The lock uses nothing up, so this puts a held
+// request for it first.
+// clang-format off
+EM_JS_DEPS(alpha_lock_pointer_before_fullscreen, "$JSEvents,$requestPointerLock");
+EM_JS(void, alpha_lock_pointer_before_fullscreen, (), {
+    for (const call of JSEvents.deferredCalls)
+    {
+        if (call.targetFunction === requestPointerLock)
+        {
+            call.precedence = 0;
+        }
+    }
+    JSEvents.deferredCalls.sort((a, b) => a.precedence - b.precedence);
+});
+// clang-format on
 #endif
 
 namespace platform
@@ -520,6 +539,9 @@ namespace platform
         {
             LOG_WRN("Could not %s relative mouse mode: %s", enabled ? "enable" : "disable", SDL_GetError());
         }
+#if defined(__EMSCRIPTEN__)
+        alpha_lock_pointer_before_fullscreen();
+#endif
     }
 
     bool window::relative_mouse_mode() const noexcept
