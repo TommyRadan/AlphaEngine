@@ -839,8 +839,8 @@ function terrain:normal_at(x, y) end
 ---@field layer string GUID or path of the .foliage.json description it draws; assigning reads it, "" clears it
 ---@field instances string GUID or path of the .foliage file of its plants; assigning reads it, "" scatters them
 ---@field instance_count integer the plants (read only)
----@field wind_direction vec2 the way the wind blows, in the world's XY plane
----@field wind_strength number how far, in metres, the wind leans a plant's top
+---@field wind_direction vec2 the way the wind blows, in the world's XY plane, while the scene has none (the wind table)
+---@field wind_strength number how far, in metres, the wind leans a plant's top; the scene's, at 5 metres per second
 ---@field wind_frequency number the sways a second
 local foliage = {}
 --- Scatters the description's rules again, over the node's terrain or the description's area.

@@ -219,7 +219,11 @@ namespace runtime
          */
         bool save(const engine_services* services, std::string* error = nullptr);
 
-        /** @brief The wind every type sways in, which every extraction hands the materials. */
+        /**
+         * @brief The wind every type sways in, which every extraction hands
+         *        the materials; the scene's (runtime/wind.hpp) blows in its
+         *        place while there is one, by its strength.
+         */
         rendering_engine::foliage_wind wind{};
 
         /** @brief The plants' draws in the node's scene's render world. */

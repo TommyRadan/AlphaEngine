@@ -57,7 +57,8 @@ namespace rendering_engine
         /**
          * @brief The wind (@c float4): its direction across the ground in
          *        @c xy (a unit vector), how far it leans a plant's top, in
-         *        metres, in @c z, and its sways a second in @c w.
+         *        metres, in @c z, and its sways a second in @c w. A scene's
+         *        wind takes the direction's place (@ref foliage_wind).
          */
         inline constexpr std::string_view wind = "wind";
 
@@ -73,13 +74,20 @@ namespace rendering_engine
         inline constexpr std::string_view billboard = "FOLIAGE_BILLBOARD";
     } // namespace foliage_material_names
 
-    /** @brief The wind a foliage material sways in. */
+    /**
+     * @brief The wind a foliage material sways in.
+     *
+     * While the scene has a wind (rendering_engine/wind/wind_field.hpp) the
+     * plants sway in that one instead: along it where each stands, leaning
+     * by @ref strength at 5 metres per second and in proportion below and
+     * above, up to three times as far.
+     */
     struct foliage_wind
     {
         /** @brief The direction it blows across the ground (X, Y); normalised when set. */
         core::math::vec2 direction{1.0f, 0.0f};
 
-        /** @brief How far it leans a plant's top, in metres, at a plant's own scale; 0 for still air. */
+        /** @brief How far it leans a plant's top, in metres, at a plant's own scale; 0 for plants that stand still. */
         float strength{0.15f};
 
         /** @brief The sways a second. */
