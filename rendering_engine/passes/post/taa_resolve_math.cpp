@@ -79,9 +79,12 @@ namespace rendering_engine
     core::math::vec3 clip_to_box(const core::math::vec3& history, const colour_box& box)
     {
         const core::math::vec3 centre = (box.min + box.max) * 0.5f;
-        // A hair of slack keeps a degenerate (flat) axis from dividing by
-        // zero, as in the shader.
-        const core::math::vec3 extent = (box.max - box.min) * 0.5f + core::math::vec3{1e-6f};
+        // The slack keeps a flat axis from dividing by zero, as in the
+        // shader. The chroma's is a half float's step of the box's luma, the
+        // history's own rounding.
+        const float chroma_slack = std::max(box.max.x / 1024.0f, 1e-6f);
+        const core::math::vec3 extent =
+            (box.max - box.min) * 0.5f + core::math::vec3{1e-6f, chroma_slack, chroma_slack};
         const core::math::vec3 offset = history - centre;
         const float outside =
             std::max({std::fabs(offset.x) / extent.x, std::fabs(offset.y) / extent.y, std::fabs(offset.z) / extent.z});

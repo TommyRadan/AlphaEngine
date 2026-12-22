@@ -164,6 +164,22 @@ TEST_CASE("taa resolve: history outside the box is clipped toward its centre, in
     CHECK(near(re::clip_to_box({0.9f, 0.3f, -0.2f}, point), {0.2f, 0.0f, 0.0f}, 1e-3f));
 }
 
+TEST_CASE("taa resolve: the history's rounding does not clip it where the neighbourhood is grey")
+{
+    // A grey surface's edge over black: the box spans the luma and is flat
+    // along both chroma axes.
+    const re::colour_box grey{{0.0f, 0.0f, 0.0f}, {4.0f, 0.0f, 0.0f}};
+    const math::vec3 rounded{3.6f, 0.0015f, -0.0015f};
+    CHECK(near(re::clip_to_box(rounded, grey), rounded));
+
+    // A luma past the box is still clipped to its face.
+    CHECK(re::clip_to_box({9.0f, 0.0015f, -0.0015f}, grey).x == doctest::Approx(4.0f).epsilon(1e-4));
+
+    // A tint past the rounding is still pulled in.
+    const math::vec3 tinted = re::clip_to_box({3.6f, 0.4f, 0.0f}, grey);
+    CHECK(std::fabs(tinted.y) < 0.005f);
+}
+
 TEST_CASE("taa resolve: the luma-weighted blend keeps an HDR highlight from dominating")
 {
     const math::vec3 current{0.2f, 0.2f, 0.2f};

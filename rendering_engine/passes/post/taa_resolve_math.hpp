@@ -67,7 +67,8 @@ namespace rendering_engine
     colour_box variance_box(std::span<const core::math::vec3> samples, float gamma);
 
     // @p history moved toward the box's centre along the line between them
-    // until it lies inside @p box; unchanged when it is inside already.
+    // until it lies inside @p box; unchanged when it is inside already. The
+    // chroma may lie outside by a half float's rounding of the box's luma.
     core::math::vec3 clip_to_box(const core::math::vec3& history, const colour_box& box);
 
     // The blend of @p current and @p history with @p feedback the history's
