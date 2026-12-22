@@ -14,6 +14,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -40,8 +41,10 @@ namespace runtime
     /** @brief An object file of a split scene that is a scene's own (@ref scene::own_files). */
     struct own_object_file
     {
-        /** @brief The object the scene loaded from the file or wrote to it. */
+        /** @brief The object the scene loaded from the file, wrote to it or holds back in it. */
         core::guid object;
+        /** @brief Which of the scene's saves last wrote it, counted from 1; 0 for one only loaded or copied. */
+        std::uint64_t save{0};
     };
 
     /** @brief The object files of one split scene file that are a scene's own, by file name. */
@@ -474,8 +477,31 @@ namespace runtime
         }
 
         /**
+         * @brief The objects of the scene's split file this scene holds back:
+         *        those a partial load left out or that were unloaded since
+         *        (runtime/scene_serializer.hpp, @c load_scene_objects), by
+         *        object GUID. A save leaves their object files as they are;
+         *        empty for a scene loaded whole.
+         *
+         * A scene built from this one's nodes that keeps its
+         * @ref source_path and may be saved takes these too, so that its
+         * save knows what it leaves out.
+         */
+        const std::set<core::guid>& held_back_objects() const noexcept
+        {
+            return m_held_back_objects;
+        }
+
+        /** @brief Sets @ref held_back_objects; the partial loads of runtime/scene_serializer.hpp do. */
+        void set_held_back_objects(std::set<core::guid> objects)
+        {
+            m_held_back_objects = std::move(objects);
+        }
+
+        /**
          * @brief The object files this scene loaded an object from or wrote,
-         *        by the scene file they belong to; the loads and saves of
+         *        and those its saves kept for the objects it holds back, by
+         *        the scene file they belong to; the loads and saves of
          *        runtime/scene_serializer.hpp keep them.
          *
          * They tell a save which files are of objects removed from the
@@ -603,6 +629,8 @@ namespace runtime
         std::filesystem::path m_source_path;
         // Whether that file is in the split form (see source_split).
         bool m_source_split{false};
+        // The objects of that file the scene leaves out (see held_back_objects).
+        std::set<core::guid> m_held_back_objects;
         // The object files that are the scene's own (see own_files).
         std::map<std::filesystem::path, own_object_files> m_own_object_files;
         // The nodes the level gave the scene (see level_nodes).

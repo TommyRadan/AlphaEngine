@@ -68,6 +68,15 @@ namespace runtime
 {
     namespace
     {
+        // Why a scene that holds objects back is not baked: its meshes are matched to its file's nodes by name and
+        // index, which a partly loaded scene does not share with the whole file, so a bake could write into a
+        // held-back object's file.
+        std::string held_back_refusal(const scene& scene)
+        {
+            return "the scene is loaded in part (" + std::to_string(scene.held_back_objects().size()) +
+                   " of its objects held back); load the rest before baking";
+        }
+
         namespace math = core::math;
 
         // One mesh of the bake: its component, and its geometry as the source
@@ -605,6 +614,11 @@ namespace runtime
         const lighting_bake_options& options = job.options;
         const engine_services* services = scene.services();
         job.services = services;
+        if (!scene.held_back_objects().empty())
+        {
+            error = held_back_refusal(scene);
+            return false;
+        }
         if (services == nullptr || services->gpu == nullptr)
         {
             error = "the scene has no engine with a GPU device behind it";
@@ -1376,6 +1390,11 @@ namespace runtime
                                bool check_only,
                                std::span<const node* const> touched)
     {
+        if (!scene.held_back_objects().empty())
+        {
+            error = held_back_refusal(scene);
+            return false;
+        }
         std::vector<std::byte> bytes;
         if (!core::os::read_file(file, bytes, &error))
         {
