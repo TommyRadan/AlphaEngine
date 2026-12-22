@@ -149,7 +149,7 @@ TEST_CASE("particles: an effect's parameters drive the properties their bindings
 {
     const std::optional<assets::particle_effect> effect = assets::parse_particle_effect(R"({
         "parameters": { "intensity": 2.0, "tint": [1, 0.5, 0, 1], "target": [1, 2, 3], "unused": 9 },
-        "emitters": [ { "bindings": { "rate": "intensity", "size": "intensity", "color": "tint",
+        "emitters": [ { "bindings": { "rate": "intensity", "size": "intensity", "wind": "intensity", "color": "tint",
                                       "attractor_position": "target" } }, {} ]
     })");
     REQUIRE(effect.has_value());
@@ -161,6 +161,7 @@ TEST_CASE("particles: an effect's parameters drive the properties their bindings
         rendering_engine::resolve_particle_controls(effect->emitters[0], values);
     CHECK(bound.rate == doctest::Approx(2.0f));
     CHECK(bound.size == doctest::Approx(2.0f));
+    CHECK(bound.wind == doctest::Approx(2.0f));
     CHECK(bound.speed == doctest::Approx(1.0f));
     CHECK(bound.color == core::math::vec4{1.0f, 0.5f, 0.0f, 1.0f});
     CHECK(bound.attractor_position_set);

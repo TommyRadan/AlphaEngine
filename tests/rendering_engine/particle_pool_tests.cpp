@@ -146,12 +146,14 @@ TEST_CASE("particles: an emitter's record carries its share of the pool, its rin
     emitter.size = {0.5f, 1.0f};
     emitter.size_over_life = {{0.0f, 0.5f}, {0.5f, 3.0f}, {1.0f, 1.0f}};
     emitter.gravity = core::math::vec3{0.0f, -10.0f, 0.0f};
+    emitter.wind = 0.5f;
     emitter.attractors.push_back({core::math::vec3{1.0f, 2.0f, 3.0f}, 4.0f, 5.0f});
 
     rendering_engine::particle_emitter_controls controls{};
     controls.lifetime = 2.0f;
     controls.size = 0.5f;
     controls.gravity = 0.5f;
+    controls.wind = 3.0f;
     controls.attractor_position_set = true;
     controls.attractor_position = core::math::vec3{7.0f, 8.0f, 9.0f};
 
@@ -196,6 +198,7 @@ TEST_CASE("particles: an emitter's record carries its share of the pool, its rin
     CHECK(record.size_rotation.y == doctest::Approx(0.5f));
     CHECK(record.timing.z == doctest::Approx(1.5f));
     CHECK(record.gravity_drag.y == doctest::Approx(-5.0f));
+    CHECK(record.collision.w == doctest::Approx(1.5f));
     CHECK(record.noise.w == doctest::Approx(1.0f));
     CHECK(record.attractors[0].x == doctest::Approx(7.0f));
     CHECK(record.attractors[0].w == doctest::Approx(4.0f));

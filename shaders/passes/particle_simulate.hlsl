@@ -7,7 +7,8 @@
 // slot: the slots this frame's spawns fall on (counted from the ring's
 // head) take new particles, spread over the frame, and every other live
 // particle ages, is pushed by gravity, the noise flow and the attractors,
-// loses velocity to drag and, where it falls behind the depth the last
+// loses velocity to drag, takes on the scene's wind by its emitter's share
+// (include/wind.hlsli) and, where it falls behind the depth the last
 // frame's particle pass kept, bounces off the surface there (an emitter
 // that collides with the global distance field leaves that to
 // passes/particle_field_collision.hlsl while it runs). A slot whose
@@ -20,6 +21,7 @@
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
 #include "include/particles.hlsli"
+#include "include/wind.hlsli"
 
 [[vk::binding(BINDING_PARTICLE_PARAMS, 0)]] ConstantBuffer<ParticleParams> u_params;
 [[vk::binding(BINDING_PARTICLE_PARTICLES, 0)]] RWStructuredBuffer<Particle> u_particles;
@@ -28,6 +30,9 @@
 [[vk::binding(BINDING_PARTICLE_ALIVE, 0)]] RWStructuredBuffer<uint> u_alive;
 [[vk::binding(BINDING_PARTICLE_COLLISION, 0)]] StructuredBuffer<float> u_collision;
 [[vk::binding(BINDING_PARTICLE_CURVES, 0)]] StructuredBuffer<float4> u_curves;
+[[vk::binding(BINDING_PARTICLE_WIND, 0)]] ConstantBuffer<WindBlock> u_wind;
+
+AE_WIND_SAMPLER(wind_active, wind_at, u_wind)
 
 groupshared uint s_alive;
 
@@ -269,8 +274,20 @@ void cs_main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
                     acceleration += toward / dist * e.attractors[a].w * falloff;
                 }
             }
+            // The wind drags the particle towards its own velocity.
+            float drag = e.gravityDrag.w;
+            if (e.collision.w > 0.0 && wind_active())
+            {
+                float3 blowing = wind_at(local ? mul(e.world, float4(position, 1.0)).xyz : position);
+                if (local)
+                {
+                    blowing = mul(inverse_3x3((float3x3)e.world), blowing);
+                }
+                acceleration += e.collision.w * blowing;
+                drag += e.collision.w;
+            }
             velocity += acceleration * step;
-            velocity /= 1.0 + e.gravityDrag.w * step;
+            velocity /= 1.0 + drag * step;
             position += velocity * step;
             p.rotation += p.spin * step;
 

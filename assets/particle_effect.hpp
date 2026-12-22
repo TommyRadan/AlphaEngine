@@ -27,7 +27,7 @@
  *                                  { "time": 0.1, "value": [1, 1, 1, 1] },
  *                                  { "time": 1.0, "value": [0.3, 0.1, 0.05, 0] } ],
  *             "size_over_life": [ { "time": 0.0, "value": 0.6 }, { "time": 1.0, "value": 1.4 } ],
- *             "forces": { "gravity": [0, 0, 1.5], "drag": 0.8,
+ *             "forces": { "gravity": [0, 0, 1.5], "drag": 0.8, "wind": 0.5,
  *                         "noise": { "strength": 2.0, "frequency": 0.9, "scroll": 0.6 },
  *                         "attractors": [ { "position": [0, 0, 2], "strength": 3, "radius": 4 } ] },
  *             "collision": { "enabled": true, "bounce": 0.4, "friction": 0.2, "radius_scale": 1.0 },
@@ -71,7 +71,10 @@
  *   size over a particle's life (time 0 to 1), each up to
  *   @ref max_particle_curve_keys keys in time order, linear between them.
  * - @c forces: @c gravity (an acceleration), @c drag (the share of its
- *   velocity a particle loses a second), @c noise (a curl-noise flow of
+ *   velocity a particle loses a second), @c wind (the emitter's share of
+ *   the scene's wind: the share of the difference between the wind's
+ *   velocity and its own a particle takes on a second, 0, the default, for
+ *   none; nothing while the scene has no wind), @c noise (a curl-noise flow of
  *   @c strength, cells @c frequency a unit across, scrolling @c scroll a
  *   second) and up to @ref max_particle_attractors @c attractors, each
  *   pulling with @c strength toward its @c position, out to @c radius
@@ -366,6 +369,7 @@ namespace assets
         size,
         gravity,
         drag,
+        wind,
         noise,
         attractor,
         color,
@@ -373,7 +377,7 @@ namespace assets
     };
 
     /** @brief How many @ref particle_property values there are. */
-    inline constexpr uint32_t particle_property_count = 11;
+    inline constexpr uint32_t particle_property_count = 12;
 
     /** @brief A value a game sets on a playing effect, with its default. */
     struct particle_parameter
@@ -417,6 +421,8 @@ namespace assets
         std::vector<particle_scalar_key> size_over_life;
         core::math::vec3 gravity{0.0f, 0.0f, 0.0f};
         float drag{0.0f};
+        /** @brief How fast a particle takes on the velocity of the scene's wind, per second; 0 for not at all. */
+        float wind{0.0f};
         particle_noise noise{};
         std::vector<particle_attractor> attractors;
         particle_collision collision{};

@@ -34,6 +34,7 @@ namespace assets
             {"size", particle_property::size, particle_parameter_kind::number},
             {"gravity", particle_property::gravity, particle_parameter_kind::number},
             {"drag", particle_property::drag, particle_parameter_kind::number},
+            {"wind", particle_property::wind, particle_parameter_kind::number},
             {"noise", particle_property::noise, particle_parameter_kind::number},
             {"attractor", particle_property::attractor, particle_parameter_kind::number},
             {"color", particle_property::color, particle_parameter_kind::color},
@@ -486,7 +487,8 @@ namespace assets
                 return fail(where, "is not an object");
             }
             if (!optional_vec3(value, where, "gravity", out.gravity) ||
-                !optional_number(value, where, "drag", 0.0, 1000.0, out.drag))
+                !optional_number(value, where, "drag", 0.0, 1000.0, out.drag) ||
+                !optional_number(value, where, "wind", 0.0, 1000.0, out.wind))
             {
                 return false;
             }
@@ -532,7 +534,7 @@ namespace assets
                     out.attractors.push_back(attractor);
                 }
             }
-            warn_unknown(value, where, {"gravity", "drag", "noise", "attractors"});
+            warn_unknown(value, where, {"gravity", "drag", "wind", "noise", "attractors"});
             return true;
         }
 

@@ -25,7 +25,7 @@ namespace rendering_engine
         m_system = published_system(ctx);
         const global_distance_field_data* field =
             ctx.resources != nullptr ? ctx.resources->find(frame_resources::global_distance_field) : nullptr;
-        m_runs = m_system != nullptr && m_system->begin_simulation(ctx.frame_index, field);
+        m_runs = m_system != nullptr && m_system->begin_simulation(ctx.frame_index, field, ctx.wind);
     }
 
     void particle_simulation_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)

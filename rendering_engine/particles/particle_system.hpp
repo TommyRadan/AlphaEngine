@@ -71,6 +71,7 @@
 #include <rendering_engine/particles/particle_pool.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/render_stats.hpp>
+#include <rendering_engine/wind/wind_field.hpp>
 
 namespace rendering_engine
 {
@@ -138,9 +139,13 @@ namespace rendering_engine
          * @brief Whether the view being prepared simulates the frame's
          *        particles: true for the first view that asks in a frame
          *        with emitters to move, which then records
-         *        @ref record_simulation.
+         *        @ref record_simulation. @p wind is the scene's wind in the
+         *        view's render space (frame_context::wind), which the
+         *        emitters with a share of it follow.
          */
-        bool begin_simulation(uint64_t frame_index, const global_distance_field_data* field = nullptr);
+        bool begin_simulation(uint64_t frame_index,
+                              const global_distance_field_data* field = nullptr,
+                              const wind_block& wind = {});
 
         /** @brief Records the frame's simulation and the copy of its live counts. */
         void record_simulation(gpu::command_encoder& encoder);
@@ -321,7 +326,8 @@ namespace rendering_engine
             std::vector<gpu::pipeline> pipelines;
         };
         view_plan m_view;
-        uint32_t m_simulate_offset{0};
+        // Where the frame's parameters and its wind lie in the upload buffer.
+        std::array<uint32_t, 2> m_simulate_offsets{};
 
         // The collision with the distance field: its kernel, its group over
         // the field's levels (made again when they or the buffers change),

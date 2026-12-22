@@ -41,6 +41,7 @@ namespace rendering_engine
         float size{1.0f};
         float gravity{1.0f};
         float drag{1.0f};
+        float wind{1.0f};
         float noise{1.0f};
         float attractor{1.0f};
         core::math::vec4 color{1.0f};
