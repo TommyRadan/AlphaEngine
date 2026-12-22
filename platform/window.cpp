@@ -393,7 +393,9 @@ namespace platform
     std::vector<const char*> window::vulkan_instance_extensions() const
     {
         std::vector<const char*> extensions;
-        if (m_window == nullptr)
+        // SDL answers for a window made for Vulkan alone: elsewhere its video driver may have no Vulkan to ask, as a
+        // browser's has not, and SDL calls into it unchecked.
+        if (m_window == nullptr || (SDL_GetWindowFlags(m_window.get()) & SDL_WINDOW_VULKAN) == 0)
         {
             return extensions;
         }

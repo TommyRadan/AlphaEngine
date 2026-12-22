@@ -342,7 +342,8 @@ namespace platform
         /**
          * @brief The Vulkan instance extensions the window system needs to
          *        present to this window. The strings are owned by SDL and
-         *        stay valid until @ref quit. Empty before @ref init.
+         *        stay valid until @ref quit. Empty before @ref init, and for a
+         *        window not made for Vulkan (@c vulkan_surface).
          */
         std::vector<const char*> vulkan_instance_extensions() const;
 
