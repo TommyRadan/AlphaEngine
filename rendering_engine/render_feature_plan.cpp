@@ -275,6 +275,17 @@ namespace rendering_engine
         return plan;
     }
 
+    std::string unsupported_device_problem(const render_feature_plan& plan, bool supports_reduced_lit_path)
+    {
+        const render_feature_entry& lit = plan.entry(render_feature::full_lit_path);
+        if (lit.full || supports_reduced_lit_path)
+        {
+            return {};
+        }
+        return "This game does not support this device's graphics. Its lighting needs " + lit.missing +
+               ". A game that supports such devices sets graphics.reduced_lit_path in its project's settings.";
+    }
+
     render_device_caps render_device_caps_of(const gpu::device& device)
     {
         const gpu::device_features& features = device.features();

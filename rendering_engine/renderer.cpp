@@ -102,6 +102,8 @@
 #include <cassert>
 #include <cstdint>
 #include <exception>
+#include <stdexcept>
+#include <string>
 
 namespace
 {
@@ -286,6 +288,14 @@ void rendering_engine::renderer::init(const render_services& services)
                 fallback->name,
                 fallback->missing.c_str(),
                 fallback->fallback);
+    }
+    // A device below the full lit path's limits runs only a game that
+    // supports it; the rest are told so here, ahead of the first pipeline
+    // the device would refuse.
+    if (const std::string problem = unsupported_device_problem(m_feature_plan, graphics.reduced_lit_path);
+        !problem.empty())
+    {
+        throw std::runtime_error{problem};
     }
     if (!m_feature_plan.runs(render_feature::full_lit_path))
     {

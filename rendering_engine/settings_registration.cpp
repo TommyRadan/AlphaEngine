@@ -369,6 +369,12 @@ namespace rendering_engine
             .with_help("  --webgpu-limits <l>      webgpu device: adapter (its limits and features), desktop\n"
                        "                           (the desktop tier's limits), or core (webgpu's default\n"
                        "                           limits, no optional feature)\n");
+        graphics_section.add_flag("reduced_lit_path", &graphics_settings::reduced_lit_path)
+            .with_env("ALPHAENGINE_REDUCED_LIT_PATH")
+            .with_cli("--reduced-lit-path")
+            .with_help("  --reduced-lit-path <on|off>\n"
+                       "                           run on a device below the full lit path's limits, without the\n"
+                       "                           features it leaves out (off by default: refuse to start)\n");
         graphics_section
             .add_choice(
                 "d3d12_debug_layer",

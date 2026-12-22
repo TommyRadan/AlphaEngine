@@ -188,6 +188,20 @@ TEST_CASE("render feature plan: a device short of one of the desktop tier's limi
     CHECK(plan.runs(re::render_feature::path_tracer_hardware));
 }
 
+TEST_CASE("render feature plan: a game runs on the reduced lit path only when it says it supports it")
+{
+    const re::render_feature_plan desktop = plan_for(gpu::backend_type::webgpu);
+    CHECK(re::unsupported_device_problem(desktop, false).empty());
+    CHECK(re::unsupported_device_problem(desktop, true).empty());
+
+    const re::render_feature_plan plan = re::plan_render_features(re::render_device_profile_webgpu_defaults());
+    CHECK(re::unsupported_device_problem(plan, true).empty());
+    const std::string problem = re::unsupported_device_problem(plan, false);
+    CHECK(problem.find("does not support this device") != std::string::npos);
+    CHECK(problem.find("48 sampled textures per shader stage (the device has 16)") != std::string::npos);
+    CHECK(problem.find("graphics.reduced_lit_path") != std::string::npos);
+}
+
 TEST_CASE("render feature plan: a device without compute takes every compute path's fallback")
 {
     const re::render_feature_plan plan = plan_for(gpu::backend_type::null);

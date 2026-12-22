@@ -166,6 +166,19 @@ namespace rendering_engine
         webgpu_limits webgpu_device_limits{webgpu_limits::adapter};
 
         /**
+         * @brief Whether the game supports a device below the full lit path's limits
+         *        (@c render_feature::full_lit_path), such as a phone's browser at WebGPU's default ones.
+         *
+         * Such a device lights the scene on the reduced path, which leaves out the features the render feature plan
+         * lists for it: ray-traced shadows and reflections, dynamic global illumination, screen-space reflections, the
+         * distance field's shadows, decals, light functions, light profiles, and the maps of a standard material's glTF
+         * extensions where it has more maps than fit. A game that looks right without them turns this on in its
+         * project's settings. Off, the default, the game refuses to start there and says why. A device at or above the
+         * limits draws the full path whatever this says. Read once during rendering-engine init.
+         */
+        bool reduced_lit_path{false};
+
+        /**
          * @brief The Direct3D 12 debug layer: `auto` turns it on in Debug builds, `gpu` adds GPU-based
          *        validation. Its messages reach the log as errors and warnings. Read once, at device creation.
          */
