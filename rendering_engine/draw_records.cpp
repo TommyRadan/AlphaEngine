@@ -5,19 +5,6 @@
 
 #include <algorithm>
 
-namespace
-{
-    // Whether @p a and @p b would upload as the same record. The matrices
-    // compare by value, so a sign flip of a zero leaves a record clean:
-    // the two draw the same.
-    bool same_record(const rendering_engine::gpu_draw_data& a, const rendering_engine::gpu_draw_data& b) noexcept
-    {
-        return a.model == b.model && a.normal == b.normal && a.previous_model == b.previous_model &&
-               a.first_joint == b.first_joint && a.previous_first_joint == b.previous_first_joint &&
-               a.joint_count == b.joint_count && a.flags == b.flags;
-    }
-} // namespace
-
 namespace rendering_engine
 {
     void draw_record_table::reserve_slots(std::size_t slots)
@@ -38,7 +25,7 @@ namespace rendering_engine
     bool draw_record_table::write(uint32_t slot, const gpu_draw_data& record)
     {
         gpu_draw_data& stored = m_records[slot];
-        if (same_record(stored, record))
+        if (stored == record)
         {
             return false;
         }
