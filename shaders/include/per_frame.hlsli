@@ -8,7 +8,7 @@
 // The lights and the shadow data stay in their own blocks of the same set
 // (lights.hlsli, shadows.hlsli).
 //
-// A constant buffer, 1200 bytes, mirroring rendering_engine::view_globals
+// A constant buffer, 1296 bytes, mirroring rendering_engine::view_globals
 // (rendering_engine/passes/view_globals.hpp) byte-for-byte:
 //     0   float4x4 viewMatrix
 //    64   float4x4 projectionMatrix            carries the temporal-AA jitter
@@ -43,11 +43,30 @@
 //   624   WindBlock wind                       the scene's wind
 //                                              (include/wind.hlsli), all
 //                                              zero without one
+//  1200   float4 aerialPerspective             x where the near slices of the
+//                                              aerial perspective volume end
+//                                              and y where the far ones do, in
+//                                              kilometres, z 1 for an
+//                                              orthographic view, else 0; all
+//                                              0 while the view has no volume
+//                                              (include/aerial_perspective.hlsli)
+//  1216   AerialPerspectiveEstimate aerialEstimate   what the reduced lit path
+//                                              estimates the same air with
 #ifndef AE_PER_FRAME_HLSLI
 #define AE_PER_FRAME_HLSLI
 
 #include "include/bindings.hlsli"
 #include "include/wind.hlsli"
+
+// rendering_engine::aerial_perspective_estimate (lighting/atmosphere.hpp).
+struct AerialPerspectiveEstimate
+{
+    float4 rayleigh;           // xyz scattering at the ground per km, w one over the scale height
+    float4 mie;                // scattering and extinction per km, one over the scale height, anisotropy
+    float4 sun;                // xyz toward the sun, w the camera's height above the ground in km
+    float4 sunLight;           // rgb the sun's light at the camera, w the planet's radius in km
+    float4 multipleScattering; // rgb the light scattered more than once there, per unit of scattering
+};
 
 struct ViewGlobals
 {
@@ -70,6 +89,8 @@ struct ViewGlobals
     float4 reflectionLens;
     float4 subsurface;
     WindBlock wind;
+    float4 aerialPerspective;
+    AerialPerspectiveEstimate aerialEstimate;
 };
 
 [[vk::binding(BINDING_PER_FRAME, 0)]] ConstantBuffer<ViewGlobals> u_frame;

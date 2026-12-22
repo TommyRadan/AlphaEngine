@@ -56,7 +56,10 @@ namespace rendering_engine
      * reference height) times @ref volumetric_fog_settings::density_scale;
      * while it runs the lit materials start their analytic height fog at
      * the march's max distance (see @ref volumetric_fog_active), so the
-     * two never attenuate the same stretch twice.
+     * two never attenuate the same stretch twice. It covers the stretch
+     * nearest the camera, so it goes last, over a scene colour that already
+     * carries the atmosphere's air and the rest of the height fog; the order
+     * is in the documentation of @c lighting/atmosphere.hpp.
      *
      * Beside it the march crosses the view's sparse volumes
      * (@c volumes/volume.hpp): the renderer publishes the drawn volumes and

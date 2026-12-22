@@ -21,7 +21,8 @@
 // USE_SHEEN is set, the diffuse light pre-integrated over the surface's
 // curvature by its scattering profile where USE_SUBSURFACE is set
 // (include/subsurface.hlsli), emissive, a clear coat over all of it where
-// USE_CLEARCOAT is set, and distance fog unless NO_FOG is set.
+// USE_CLEARCOAT is set, and, unless NO_FOG is set, the atmosphere's air and
+// the scene's fog in front of the surface (include/aerial_perspective.hlsli).
 //
 // The includer declares the environment's maps before it includes this
 // file, under the names ibl_ambient samples: irradianceMap (a TextureCube,
@@ -37,7 +38,8 @@
 // stages reach WebGPU's default 16 sampled textures and 8 storage buffers.
 // It reads none of the decals, the light functions and profiles, the
 // ray-traced and screen-space reflections, the ray-traced shadow and the
-// screen probes, each left out where its own include reads it. Seven
+// screen probes, each left out where its own include reads it, and
+// estimates the atmosphere's air instead of reading its volume. Seven
 // textures of the scene's group are left (the shadow map, the local lights'
 // atlas, the transmittance map, the ambient occlusion, the probe atlas, the
 // lightmaps and, for a transmissive surface, the scene colour's copy),
@@ -52,7 +54,7 @@
 #include "include/decals.hlsli"
 #include "include/shadows.hlsli"
 #include "include/ray_traced_shadows.hlsli"
-#include "include/fog.hlsli"
+#include "include/aerial_perspective.hlsli"
 #include "include/area_lights.hlsli"
 #include "include/brdf.hlsli"
 #include "include/ambient_occlusion.hlsli"
@@ -736,7 +738,8 @@ float3 shade_lit_surface(lit_surface surface,
 #endif
 #ifdef USE_SUBSURFACE
     // The diffuse share of the colour, scaled as the colour was: under the
-    // sheen, occluded as the ambient, under the clear coat and fogged.
+    // sheen, occluded as the ambient, under the clear coat and seen through
+    // the air and the fog.
     float3 subsurfaceDiffuse = subsurfaceLightDiffuse + subsurfaceAmbientDiffuse * occlusion;
 #ifdef USE_SHEEN
     subsurfaceDiffuse *= sheenScaling;
@@ -745,16 +748,17 @@ float3 shade_lit_surface(lit_surface surface,
     subsurfaceDiffuse *= 1.0 - surface.clearcoat * coatFresnel;
 #endif
 #ifndef NO_FOG
-    // The fog blends the colour toward its own linearly: what it leaves of
-    // the diffuse is the fogged diffuse less the fog of black.
-    subsurfaceDiffuse = apply_fog(subsurfaceDiffuse, input.worldPosition, input.cameraPosition) -
-                        apply_fog(((float3)(0.0)), input.worldPosition, input.cameraPosition);
+    // The air and the fog blend the colour toward their own linearly: what
+    // they leave of the diffuse is the diffuse through them less black
+    // through them.
+    subsurfaceDiffuse = apply_air_and_fog(subsurfaceDiffuse, input.worldPosition, input.cameraPosition) -
+                        apply_air_and_fog(((float3)(0.0)), input.worldPosition, input.cameraPosition);
 #endif
     ae_subsurface_split = subsurfaceSplit;
     ae_subsurface_diffuse = subsurfaceDiffuse;
 #endif
 #ifndef NO_FOG
-    color = apply_fog(color, input.worldPosition, input.cameraPosition);
+    color = apply_air_and_fog(color, input.worldPosition, input.cameraPosition);
 #endif
     return color;
 }

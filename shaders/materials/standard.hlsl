@@ -6,8 +6,9 @@
 // maps, lit by the lighting the material graphs share
 // (include/lit_shading.hlsli: decals, direct lights with their shadows,
 // image-based ambient from the environment tables when one is attached,
-// the draw's lightmap where it has one, ambient occlusion, emissive and
-// distance fog) over the vertex stage they share (include/lit_vertex.hlsli).
+// the draw's lightmap where it has one, ambient occlusion, emissive, and the
+// atmosphere's air and the fog in front of the surface) over the vertex stage
+// they share (include/lit_vertex.hlsli).
 // The per-frame, lights, shadow, fog, baked lighting and BRDF code is
 // shared with phong_material through the includes.
 //
@@ -105,8 +106,8 @@
 //                      tint (10) come from the per-instance stream and
 //                      place the vertex instead of the draw's
 //   WIREFRAME          unlit base colour, for the line-rasterized view
-//   NO_FOG             skip the fog blend (the material's fog flag is
-//                      off); the default variant is fogged
+//   NO_FOG             skip the air and the fog (the material's fog flag
+//                      is off); the default variant is seen through both
 //   ALPHA_TEST         discard where the surface alpha falls below the
 //                      cutoff (iblParams.z) and write the rest opaque
 //   ORDER_INDEPENDENT  write the order-independent transparency targets

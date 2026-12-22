@@ -188,6 +188,7 @@ namespace rendering_engine
 
         atmosphere_data data{};
         data.transmittance = m_transmittance;
+        data.multiple_scattering = m_multiple_scattering;
         data.sky_view = m_sky_view;
         ctx.resources->publish(frame_resources::atmosphere, data);
     }

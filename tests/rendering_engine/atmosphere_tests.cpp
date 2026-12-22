@@ -12,6 +12,7 @@
 #include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
+#include <rendering_engine/passes/aerial_perspective_pass.hpp>
 
 namespace math = core::math;
 using rendering_engine::atmosphere_model;
@@ -592,6 +593,31 @@ TEST_CASE("atmosphere: the GPU block carries the settings, the view radius and t
     CHECK(block[23] == s.sun_disk_intensity);
     CHECK(block[26] == 4.0f);
     CHECK(block[27] == 1.0f);
+}
+
+TEST_CASE("atmosphere: the aerial perspective's block carries the atmosphere's, the rays and the range")
+{
+    rendering_engine::atmosphere_view view{};
+    view.model = &earth();
+    view.view_radius = earth().bottom() + 8.0f;
+    view.sun.direction = sun_at_elevation(30.0f);
+    view.sun.illuminance = math::vec3{3.0f};
+    view.sun.present = true;
+    const rendering_engine::aerial_perspective_rays rays{
+        math::vec4{1.0f, 2.0f, 3.0f, 4.0f}, math::vec4{5.0f, 6.0f, 7.0f, 8.0f}, math::vec4{9.0f, 10.0f, 11.0f, 12.0f}};
+    const auto range = rendering_engine::aerial_perspective_range_of(view.model->settings(), view.view_radius);
+    const auto block = rendering_engine::pack_aerial_perspective_block(view, rays, range);
+    const auto atmosphere = rendering_engine::pack_atmosphere_block(view.model->settings(), view.view_radius, view.sun);
+    for (std::size_t i = 0; i < atmosphere.size(); ++i)
+    {
+        CHECK(block[i] == atmosphere[i]);
+    }
+    for (std::size_t i = 0; i < 12; ++i)
+    {
+        CHECK(block[atmosphere.size() + i] == static_cast<float>(i + 1));
+    }
+    CHECK(block[40] == view.model->settings().aerial_perspective_distance);
+    CHECK(block[41] == range.end);
 }
 
 TEST_CASE("atmosphere: the sun is the first directional light among the enabled lights")

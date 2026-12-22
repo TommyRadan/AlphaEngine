@@ -26,6 +26,7 @@
 #include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/acceleration_structure.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/lighting/global_distance_field_volume.hpp>
 #include <rendering_engine/lighting/packed_lights.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
@@ -539,7 +540,8 @@ namespace rendering_engine
 
     /**
      * @brief The view's atmosphere tables (see @c passes/atmosphere_pass.hpp),
-     *        which the skybox pass draws the sky from.
+     *        which the skybox pass draws the sky from and the aerial
+     *        perspective pass marches the air through.
      */
     struct ALPHA_API atmosphere_data
     {
@@ -547,6 +549,10 @@ namespace rendering_engine
         // rgba16f, atmosphere_model::transmittance_width by
         // transmittance_height.
         gpu::texture transmittance{};
+
+        // The precomputed light scattered more than once, rgba16f,
+        // atmosphere_model::multiple_scattering_size squared.
+        gpu::texture multiple_scattering{};
 
         // The sky seen from the view's camera, rgba16f,
         // atmosphere_model::sky_view_width by sky_view_height.
@@ -559,7 +565,39 @@ namespace rendering_engine
         static void append(const atmosphere_data& value, std::vector<gpu::texture>& out)
         {
             graph_textures<gpu::texture>::append(value.transmittance, out);
+            graph_textures<gpu::texture>::append(value.multiple_scattering, out);
             graph_textures<gpu::texture>::append(value.sky_view, out);
+        }
+    };
+
+    /**
+     * @brief The view's aerial perspective volume (see
+     *        @c passes/aerial_perspective_pass.hpp), which the scene pass
+     *        binds for the surfaces and the particles and the volumetric
+     *        clouds pass reads at the clouds' distance.
+     */
+    struct ALPHA_API aerial_perspective_data
+    {
+        // The light the air scatters in and what it lets through, rgba16f,
+        // aerial_perspective_size columns across and up, their slices twice
+        // over along the depth.
+        gpu::texture volume{};
+
+        // The view_globals block's lane: where the near and the far slices
+        // end, in kilometres, and 1 for an orthographic view, else 0.
+        core::math::vec4 params{0.0f, 0.0f, 0.0f, 0.0f};
+
+        // The block's terms for the same air without the volume, which the
+        // surfaces of the reduced lit path are seen through.
+        aerial_perspective_estimate estimate{};
+    };
+
+    template<>
+    struct graph_textures<aerial_perspective_data>
+    {
+        static void append(const aerial_perspective_data& value, std::vector<gpu::texture>& out)
+        {
+            graph_textures<gpu::texture>::append(value.volume, out);
         }
     };
 
@@ -717,6 +755,10 @@ namespace rendering_engine
         // The atmosphere pass's tables, published on a frame it draws the
         // view's sky-view table; the skybox pass draws the sky from them.
         inline constexpr resource_key<atmosphere_data> atmosphere{"atmosphere"};
+
+        // The aerial perspective pass's volume, published on a frame it
+        // marches the air in front of the view's surfaces.
+        inline constexpr resource_key<aerial_perspective_data> aerial_perspective{"aerial_perspective"};
 
         // The shadow passes' maps and fits, which the scene pass binds and
         // uploads for the lit materials.

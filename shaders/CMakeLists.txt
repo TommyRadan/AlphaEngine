@@ -13,9 +13,12 @@
 # (cmake/generate_shader_bindings.cmake).
 
 set(ALPHAENGINE_SHADER_SOURCES
+    include/aerial_perspective.hlsli
+    include/aerial_perspective_volume.hlsli
     include/ambient_occlusion.hlsli
     include/area_lights.hlsli
     include/atmosphere.hlsli
+    include/atmosphere_phase.hlsli
     include/baked_lighting.hlsli
     include/bindless.hlsli
     include/brdf.hlsli
@@ -94,6 +97,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     materials/terrain.hlsl
     materials/ui.hlsl
     materials/water.hlsl
+    passes/aerial_perspective.hlsl
     passes/atmosphere_sky.hlsl
     passes/atmosphere_sky_view.hlsl
     passes/bloom_blur.hlsl

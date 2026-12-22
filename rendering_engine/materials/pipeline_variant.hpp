@@ -99,10 +99,11 @@ namespace rendering_engine
         // gets correct back-to-front blending.
         bool depth_write{true};
 
-        // Whether the scene fog blends over the surface. Off, the lit
-        // materials compile a variant with no fog code at all (@c NO_FOG)
-        // — for skyboxes, in-world UI, emissive markers. The unlit
-        // materials never apply fog, so the flag has no effect on them.
+        // Whether the scene fog and the air of the atmosphere blend over the
+        // surface. Off, the lit materials compile a variant with no fog code
+        // at all (@c NO_FOG) — for skyboxes, in-world UI, emissive markers.
+        // The unlit materials never apply either, so the flag has no effect
+        // on them.
         bool fog{true};
 
         // Whether a transparent surface blends through weighted blended
@@ -170,8 +171,8 @@ namespace rendering_engine
         // skinned ones (see @ref material_template_descriptor).
         skinned = 1u << 9,
 
-        // The surface ignores the scene fog: the lit fragment shaders
-        // skip the fog blend, so the variant carries no fog code.
+        // The surface ignores the scene fog and the aerial perspective: the
+        // lit fragment shaders skip both, so the variant carries no fog code.
         // Inverted (rather than USE_FOG) so the default, fogged variant
         // keeps a zero keyword mask and the SPIR-V it always had. Set
         // from @ref material_params::fog.

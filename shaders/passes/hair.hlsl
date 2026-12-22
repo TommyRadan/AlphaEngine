@@ -27,7 +27,8 @@
 // lights, each through its shadow as the lit materials take it, the
 // shadowing directional light dimmed by the hair in front of the fragment
 // through the deep opacity map and by the other casters through the
-// cascades, looked up where its light enters the hair. HAIR_PASS 1 draws
+// cascades, looked up where its light enters the hair, and is seen through
+// the atmosphere's air (include/aerial_perspective.hlsli). HAIR_PASS 1 draws
 // its depth alone, into a shadow cascade or the opacity map's front depth,
 // facing the light, keeping each pixel by its coverage against a noise that
 // turns each frame. HAIR_PASS 2 adds each fragment's coverage into the
@@ -45,6 +46,7 @@
 #elif HAIR_PASS == 0
 #define HAIR_GROUP 1
 #define HAIR_OPACITY_GROUP 2
+#include "include/aerial_perspective.hlsli"
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
 #include "include/light_clusters.hlsli"
@@ -341,7 +343,7 @@ float hair_opacity(float3 world, out float behind)
         float shadow = spot ? spot_shadow(world, index - points, L, L) : point_shadow(world, index, L, L);
         color += hair_scattering(hair, T, V, L) * local_light_color(local, L, spot) * (attenuation * shadow);
     }
-    return float4(color, coverage);
+    return float4(apply_aerial_perspective(color, world), coverage);
 }
 
 #endif

@@ -134,6 +134,11 @@ namespace rendering_engine
         constexpr uint32_t ray_traced_reflection_depth_binding = gpu::shader_bindings::ray_traced_reflection_depth;
         constexpr uint32_t screen_probe_irradiance_binding = gpu::shader_bindings::screen_probe_irradiance;
 
+        // The aerial perspective pass's volume, which the surfaces and the
+        // particles are seen through; its settings ride in the view_globals
+        // block, and it is read through the reflection history's sampler.
+        constexpr uint32_t aerial_perspective_binding = gpu::shader_bindings::aerial_perspective;
+
         // The screen-space reflection pass's history; its settings ride in
         // the view_globals block.
         constexpr uint32_t reflection_history_binding = gpu::shader_bindings::screen_space_reflection_history;
@@ -227,6 +232,7 @@ namespace rendering_engine
         gpu::texture bound_ray_traced_reflections{};
         gpu::texture bound_ray_traced_reflection_depth{};
         gpu::texture bound_screen_probe_irradiance{};
+        gpu::texture bound_aerial_perspective{};
         baked_lighting_data bound_baked{};
         light_cluster_data bound_clusters{};
         gpu::texture bound_reflection_history{};
@@ -274,7 +280,7 @@ namespace rendering_engine
         // Room for every entry below up front: without it, GCC 13 at -O3
         // reports a stringop-overflow in the vector's growth path that
         // cannot happen.
-        descriptor.entries.reserve(28);
+        descriptor.entries.reserve(29);
         descriptor.entries.push_back(frame_block(view_globals_binding));
         descriptor.entries.push_back(frame_block(lights_binding));
         descriptor.entries.push_back({local_lights_binding, gpu::binding_kind::storage_buffer});
@@ -349,6 +355,10 @@ namespace rendering_engine
             reflection_entry.own_sampler = false;
             descriptor.entries.push_back(reflection_entry);
         }
+        gpu::bind_group_layout_entry aerial_entry{aerial_perspective_binding, gpu::binding_kind::texture};
+        aerial_entry.dimension = gpu::texture_dimension::d3;
+        aerial_entry.own_sampler = false;
+        descriptor.entries.push_back(aerial_entry);
         return descriptor;
     }
 
@@ -501,6 +511,19 @@ namespace rendering_engine
         gpu.write_texture(m_no_screen_probe_irradiance, no_reflection.data(), no_reflection.size());
         gpu.set_debug_name(m_no_screen_probe_irradiance, "scene no screen probe irradiance");
 
+        // The aerial perspective's stand-in, never read: the view_globals
+        // block says the view has no volume.
+        gpu::texture_descriptor no_aerial_descriptor{};
+        no_aerial_descriptor.dimension = gpu::texture_dimension::d3;
+        no_aerial_descriptor.format = gpu::texture_format::rgba8_unorm;
+        no_aerial_descriptor.width = 1;
+        no_aerial_descriptor.height = 1;
+        no_aerial_descriptor.depth = 1;
+        m_no_aerial_perspective = gpu.create_texture(no_aerial_descriptor);
+        const std::array<uint8_t, 4> no_air{0, 0, 0, 0};
+        gpu.write_texture_3d(m_no_aerial_perspective, no_air.data(), no_air.size());
+        gpu.set_debug_name(m_no_aerial_perspective, "scene no aerial perspective");
+
         // The baked lighting's stand-ins, never read: no draw record is
         // lightmapped before the renderer publishes the pages and the data.
         gpu::texture_descriptor no_lightmap_descriptor{};
@@ -600,8 +623,10 @@ namespace rendering_engine
             gpu.destroy(m_no_light_functions);
             m_no_light_functions = {};
         }
-        for (gpu::texture* stand_in :
-             {&m_no_ray_traced_reflections, &m_no_ray_traced_reflection_depth, &m_no_screen_probe_irradiance})
+        for (gpu::texture* stand_in : {&m_no_ray_traced_reflections,
+                                       &m_no_ray_traced_reflection_depth,
+                                       &m_no_screen_probe_irradiance,
+                                       &m_no_aerial_perspective})
         {
             if (stand_in->valid())
             {
@@ -661,6 +686,7 @@ namespace rendering_engine
                                               gpu::texture ray_traced_reflections,
                                               gpu::texture ray_traced_reflection_depth,
                                               gpu::texture screen_probe_irradiance,
+                                              gpu::texture aerial_perspective,
                                               gpu::texture scene_color_copy)
     {
         // The shadow maps (and the directional comparison sampler) this
@@ -704,9 +730,11 @@ namespace rendering_engine
             traced_reflections ? ray_traced_reflection_depth : m_no_ray_traced_reflection_depth;
         const gpu::texture probe_irradiance =
             screen_probe_irradiance.valid() ? screen_probe_irradiance : m_no_screen_probe_irradiance;
+        const gpu::texture air = aerial_perspective.valid() ? aerial_perspective : m_no_aerial_perspective;
         if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
-            probe_irradiance == state.bound_screen_probe_irradiance && profiles == state.bound_light_profiles &&
-            functions == state.bound_light_functions && reflection_texture == state.bound_ray_traced_reflections &&
+            probe_irradiance == state.bound_screen_probe_irradiance && air == state.bound_aerial_perspective &&
+            profiles == state.bound_light_profiles && functions == state.bound_light_functions &&
+            reflection_texture == state.bound_ray_traced_reflections &&
             reflection_depth == state.bound_ray_traced_reflection_depth && traced == state.bound_ray_traced_shadows &&
             color_copy == state.bound_scene_color_copy && baked.atlas == state.bound_baked.atlas &&
             baked.data == state.bound_baked.data && decal_array == state.bound_decal_atlas &&
@@ -894,6 +922,11 @@ namespace rendering_engine
         probe_irradiance_slot.kind = gpu::binding_kind::texture;
         probe_irradiance_slot.texture_value = probe_irradiance;
         frame_bind_group_descriptor.entries.push_back(probe_irradiance_slot);
+        gpu::binding_value aerial_slot{};
+        aerial_slot.binding = aerial_perspective_binding;
+        aerial_slot.kind = gpu::binding_kind::texture;
+        aerial_slot.texture_value = air;
+        frame_bind_group_descriptor.entries.push_back(aerial_slot);
 
         state.frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
@@ -912,6 +945,7 @@ namespace rendering_engine
         state.bound_ray_traced_reflections = reflection_texture;
         state.bound_ray_traced_reflection_depth = reflection_depth;
         state.bound_screen_probe_irradiance = probe_irradiance;
+        state.bound_aerial_perspective = air;
         state.bound_baked = baked;
         state.bound_clusters = clusters;
         state.bound_reflection_history = reflection_history;
@@ -958,6 +992,16 @@ namespace rendering_engine
                 state.globals.reflection_lens = reflections->lens;
             }
             state.overlay_globals = jittered ? make_view_globals(ctx, false) : state.globals;
+            // The air in front of the view's surfaces, or zeros that leave
+            // them as they are on a frame without its volume.
+            if (const aerial_perspective_data* air = ctx.resources->find(frame_resources::aerial_perspective))
+            {
+                for (view_globals* globals : {&state.globals, &state.overlay_globals})
+                {
+                    globals->aerial_perspective = air->params;
+                    globals->aerial_estimate = air->estimate;
+                }
+            }
         }
         m_frame_offsets[0] = gpu::upload(gpu, &state.globals, sizeof(view_globals)).dynamic_offset();
         m_overlay_frame_offsets[0] =
@@ -1131,6 +1175,7 @@ namespace rendering_engine
         const light_profile_data* profiles = resources.find(frame_resources::light_profiles);
         m_light_profile_layers = profiles != nullptr ? profiles->layers : nullptr;
         const light_function_data* functions = resources.find(frame_resources::light_functions);
+        const aerial_perspective_data* air = resources.find(frame_resources::aerial_perspective);
         m_light_function_layers = functions != nullptr ? functions->layers : nullptr;
         update_frame_bind_groups(state,
                                  resources.get(frame_resources::light_clusters),
@@ -1147,6 +1192,7 @@ namespace rendering_engine
                                  resources.get(frame_resources::ray_traced_reflections),
                                  resources.get(frame_resources::ray_traced_reflection_depth),
                                  resources.get(frame_resources::screen_probe_irradiance),
+                                 air != nullptr ? air->volume : gpu::texture{},
                                  color_copy);
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();

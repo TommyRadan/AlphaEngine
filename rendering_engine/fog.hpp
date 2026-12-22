@@ -19,6 +19,14 @@ namespace rendering_engine
     // @ref view_globals block (slot 0, binding 0) each frame, and the lit
     // fragment shaders read it from there. Disabled by default
     // (@ref fog_mode::none).
+    //
+    // With a physically based atmosphere (@ref renderer::set_atmosphere) the
+    // surfaces are seen through its air already
+    // (@ref atmosphere_settings::aerial_perspective). The fog then applies
+    // over what that air leaves of them, and a distance mode here counts the
+    // same air a second time: leave it at @ref fog_mode::none, or turn the
+    // aerial perspective off. The height fog below is a medium of its own and
+    // goes with either.
     enum class fog_mode
     {
         // No distance-fog term; the lit shaders skip that blend, but

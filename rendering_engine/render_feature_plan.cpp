@@ -52,6 +52,9 @@ namespace rendering_engine
             {"scene_color_copy",
              "compute",
              "the transmissive surfaces refract a black stand-in for the scene behind them"},
+            {"aerial_perspective",
+             "compute and rgba16_float storage",
+             "no air in front of the surfaces; the atmosphere shows in the sky and the light alone"},
             {"path_tracer", "compute", "no path tracing; the view is rasterised"},
             {"path_tracer_maps",
              "the bindless tier and compute",
@@ -78,6 +81,9 @@ namespace rendering_engine
              "the full lit path",
              "a standard material of more maps than its stage has room for keeps its glTF extensions' factors "
              "without their maps"},
+            {"surface_aerial_perspective",
+             "the full lit path",
+             "the lit surfaces estimate the air in front of them, lit all the way as it is at the camera"},
             {"shadow_map_size", "a 2D texture of the size asked for", "the shadow maps held to the device's limit"},
         }};
 
@@ -163,6 +169,10 @@ namespace rendering_engine
                 need(caps.compute, "compute", missing);
                 need(caps.rgba16_float_storage, "rgba16_float storage", missing);
                 break;
+            case render_feature::aerial_perspective:
+                need(caps.compute, "compute", missing);
+                need(caps.rgba16_float_storage, "rgba16_float storage", missing);
+                break;
             case render_feature::ray_traced_shadows:
             case render_feature::ray_traced_reflections:
             case render_feature::screen_probes:
@@ -187,6 +197,7 @@ namespace rendering_engine
             case render_feature::light_functions:
             case render_feature::light_profiles:
             case render_feature::material_extension_maps:
+            case render_feature::surface_aerial_perspective:
                 need(full_lit_path, "the full lit path", missing);
                 break;
             case render_feature::distance_fields:

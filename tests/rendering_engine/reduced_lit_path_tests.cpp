@@ -119,7 +119,8 @@ namespace
                                       bindings::light_functions,
                                       bindings::ray_traced_reflections,
                                       bindings::ray_traced_reflection_depth,
-                                      bindings::screen_probe_irradiance};
+                                      bindings::screen_probe_irradiance,
+                                      bindings::aerial_perspective};
 } // namespace
 
 TEST_CASE("reduced lit path: a lit fragment stage keeps to the bindings WebGPU gives by default")
