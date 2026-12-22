@@ -149,11 +149,13 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/guid.hpp>
 #include <core/string_id.hpp>
 
 namespace core
@@ -209,6 +211,20 @@ namespace runtime
          */
         static std::optional<scene_document> read(const std::filesystem::path& path, std::string* error = nullptr);
 
+        /**
+         * @brief Reads the split scene file @p path as @ref read does, with
+         *        only the objects @p objects names, by object GUID. The
+         *        GUID of every other object of the scene is put in
+         *        @p held_back when that is not null, one that @p objects
+         *        names but whose file is unfit among them. A scene file of
+         *        the whole form is refused, as an object of it cannot be
+         *        left out.
+         */
+        static std::optional<scene_document> read_objects(const std::filesystem::path& path,
+                                                          const std::set<core::guid>& objects,
+                                                          std::set<core::guid>* held_back,
+                                                          std::string* error = nullptr);
+
         /** @brief Whether @ref read joined it from a scene file of the split form. */
         bool is_split() const noexcept;
 
@@ -240,6 +256,15 @@ namespace runtime
 
         struct contents;
         explicit scene_document(std::shared_ptr<const contents> data);
+
+        // Joins the object files of the split scene @p path, whose own text is
+        // @p text: those @p chosen names, or every one when it is null, the
+        // GUIDs of the rest put in @p held_back when that is not null.
+        static std::optional<scene_document> read_split_scene(const std::filesystem::path& path,
+                                                              const std::string& text,
+                                                              const std::set<core::guid>* chosen,
+                                                              std::set<core::guid>* held_back,
+                                                              std::string* error);
 
         std::shared_ptr<const contents> m_data;
     };
@@ -275,12 +300,28 @@ namespace runtime
      *        @p layout, which becomes the scene's (@c scene::set_source_split):
      *        how a scene is converted from one form to the other.
      *
-     * A save deletes an object file only when the scene loaded the object
-     * from it or wrote it (@c scene::own_files) and the object's node is
-     * gone, also where the file was renamed since. Any other it does not
-     * write stays, with a warning that names it: it could not be read, or
-     * another program added it since the load. Only a scene saved for the
-     * first time to a path it did not come from replaces all that is there.
+     * A save deletes an object file only when it is the scene's own
+     * (@c scene::own_files) and the object's node is gone, also where the
+     * file was renamed since. Any other it does not write stays, with a
+     * warning that names it: it could not be read, or another program added
+     * it since the load. Only a scene that holds nothing back, saved for the
+     * first time to a path it did not come from, replaces all that is there.
+     *
+     * A scene that holds objects back (@c scene::held_back_objects) is
+     * refused the whole form, which would lose them. A split save keeps
+     * their object files as they are, found by the GUID each file gives its
+     * object whatever it is named. One that has no file any more was deleted
+     * by another program, and the save goes on with a warning; it fails
+     * before it writes or deletes anything when the directory lists no file
+     * at all.
+     *
+     * Saved to another objects directory than its source's (a save as), a
+     * scene that holds objects back takes along what a save to its source
+     * would keep, copied there first, but for an object it has saved there
+     * since it last saved it to its source. That fails when a held-back
+     * object has no file, and, with nothing written, when there is a scene
+     * at @p path that this one was neither loaded from nor saved to: the
+     * two would be mixed. A save as that fails part way can be tried again.
      *
      * A split save gives each top-level node that lacks one (or shares one
      * with an earlier sibling, a copy's) an object GUID and keeps the orders
@@ -406,6 +447,56 @@ namespace runtime
      *        project's @c startup_scene holds.
      */
     ALPHA_API scene* load_scene_reference(scene_manager& scenes, std::string_view reference, bool additive = false);
+
+    /**
+     * @brief Loads the split scene file @p path as @ref load_scene does,
+     *        with only the objects @p objects names, by object GUID: the
+     *        scene holds the rest back (@c scene::held_back_objects), and
+     *        saving it leaves their object files as they are. What an editor
+     *        loads a region of a large scene with (which objects a world's
+     *        cells hold: @c assets::read_world_object_cells); @c nullptr,
+     *        with an error logged, when the file cannot be read or is of the
+     *        whole form.
+     *
+     * An object @p objects names that cannot be built — its file is unfit,
+     * or it is an instance of a prefab that cannot be read — is held back
+     * too, so a save does not take it for a removed one. A GUID no file of
+     * the scene gives is ignored.
+     */
+    ALPHA_API scene* load_scene_objects(scene_manager& scenes,
+                                        const std::filesystem::path& path,
+                                        const std::set<core::guid>& objects,
+                                        bool additive = false);
+
+    /**
+     * @brief Loads into @p target the objects of @p objects it holds back
+     *        (@c scene::held_back_objects), read from the split scene file it
+     *        came from (@c scene::source_path), each as a top-level node
+     *        placed by its saved order; the rest, and one that cannot be
+     *        built, stay held back. Returns how many it loaded.
+     *
+     * A GUID @p target does not hold back is ignored: its object is loaded,
+     * or was removed since. The nodes get no save-game baseline
+     * (@c mark_save_baseline). Not callable while the scenes are updating.
+     */
+    ALPHA_API std::size_t load_held_back_objects(scene& target, const std::set<core::guid>& objects);
+
+    /**
+     * @brief Unloads the top-level nodes of @p target whose object GUIDs
+     *        @p objects names, destroying them (@c scene::destroy_node) and
+     *        holding their objects back, so saving the scene leaves their
+     *        object files as they are. Only a scene of the split form holds
+     *        objects back; returns how many it unloaded.
+     *
+     * An object's edits since the last save go with its node, so save first
+     * to keep them: a node moved out of the object since then would also be
+     * in the scene twice once the object is loaded again. An object that
+     * could not be loaded again from the scene's source
+     * (@c scene::source_path) stays loaded, with a warning: it has no file
+     * there, or the file or a prefab it needs cannot be read. An object moved
+     * below an unloaded one since the last save is held back with it.
+     */
+    ALPHA_API std::size_t hold_back_objects(scene& target, const std::set<core::guid>& objects);
 
     /**
      * @brief Keeps @p resource alive until the @ref instantiate (or

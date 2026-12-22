@@ -237,8 +237,10 @@ namespace runtime
 
     /**
      * @brief Bakes @p scene's lightmaps and irradiance volumes; see the file comment. Returns what
-     *        it wrote, or @c std::nullopt with the reason in @p error: no
-     *        engine behind the scene, no content root to write into, a
+     *        it wrote, or @c std::nullopt with the reason in @p error: a
+     *        scene that holds objects of its file back
+     *        (@c scene::held_back_objects), no engine behind the scene, no
+     *        content root to write into, a
      *        resolution that is not a power of two or is larger than a
      *        lightmap page, a directory or name outside the content root, no
      *        mesh or volume to bake, a model that cannot be read, a device that cannot
@@ -265,7 +267,9 @@ namespace runtime
      *        is written beside itself and moved over it, so a failed write
      *        leaves it as it was. With @p check_only, only
      *        checks that each of those nodes has its match, writing nothing.
-     *        False, with the reason in @p error, when the file cannot be read,
+     *        False, with the reason in @p error, when the scene holds objects
+     *        of its file back (@c scene::held_back_objects: its nodes do not
+     *        match the whole file's by name and index), the file cannot be read,
      *        parsed or written, a node of @p touched is one a save leaves out
      *        (being destroyed, outside the scene's tree, or inside a prefab
      *        instance below its root), or a node has no match in the file.
