@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <core/memory_tracking.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/archive.hpp>
@@ -41,9 +42,10 @@ namespace
     // never answers fails the case with a message instead of holding the run.
     constexpr std::chrono::seconds k_patience{20};
 
-    // Polls @p condition until it holds, or until the patience is spent.
+    // Polls @p condition until it holds, or until the patience is spent, serving @p io between two polls as the engine
+    // does between two frames: in a build without threads nothing else does.
     template<typename Condition>
-    bool wait_until(Condition condition)
+    bool wait_until(core::async_io& io, Condition condition)
     {
         const auto deadline = std::chrono::steady_clock::now() + k_patience;
         while (!condition())
@@ -52,19 +54,21 @@ namespace
             {
                 return false;
             }
+            io.serve_pending();
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
         }
         return true;
     }
 
     // Waits for every ticket to be ready, within the patience.
-    bool wait_ready(std::initializer_list<core::io_ticket*> tickets)
+    bool wait_ready(core::async_io& io, std::initializer_list<core::io_ticket*> tickets)
     {
-        return wait_until(
-            [&] {
-                return std::all_of(
-                    tickets.begin(), tickets.end(), [](const core::io_ticket* ticket) { return ticket->ready(); });
-            });
+        return wait_until(io,
+                          [&] {
+                              return std::all_of(tickets.begin(),
+                                                 tickets.end(),
+                                                 [](const core::io_ticket* ticket) { return ticket->ready(); });
+                          });
     }
 
     // A mount whose reads wait until the test opens a gate, so a test can
@@ -132,7 +136,7 @@ TEST_CASE("async io: a read finishes on the I/O thread with the file's bytes, wh
     core::io_ticket range = io.read({.path = "a.txt", .offset = 2, .size = 3});
     core::io_ticket tail = io.read({.path = "a.txt", .offset = 5});
     core::io_ticket missing = io.read({.path = "missing.txt"});
-    REQUIRE_MESSAGE(wait_ready({&whole, &range, &tail, &missing}), "the I/O thread did not finish the reads");
+    REQUIRE_MESSAGE(wait_ready(io, {&whole, &range, &tail, &missing}), "the I/O thread did not finish the reads");
     CHECK(whole.status() == core::io_status::done);
     CHECK(text_of(whole.take_bytes()) == "abcdefgh");
     CHECK(whole.take_bytes().empty());
@@ -183,7 +187,8 @@ TEST_CASE("async io: without an I/O thread, requests wait for serve_pending, by 
     CHECK(later.status() == core::io_status::failed);
 }
 
-TEST_CASE("async io: queued reads are served by priority, then in the order they came, and a cancelled one never")
+TEST_CASE("async io: queued reads are served by priority, then in the order they came, and a cancelled one never" *
+          doctest::skip(!alpha::config::threads))
 {
     core::vfs files;
     auto owned = std::make_unique<gated_mount>();
@@ -206,7 +211,8 @@ TEST_CASE("async io: queued reads are served by priority, then in the order they
     CHECK_FALSE(first.cancel());
 
     gate.release();
-    REQUIRE_MESSAGE(wait_ready({&first, &low, &high, &low_later, &raised}), "the I/O thread did not serve the queue");
+    REQUIRE_MESSAGE(wait_ready(io, {&first, &low, &high, &low_later, &raised}),
+                    "the I/O thread did not serve the queue");
     io.wait_idle();
     CHECK(gate.order == std::vector<std::string>{"first", "raised", "high", "low", "low_later"});
     CHECK(dropped.take_bytes().empty());
@@ -225,7 +231,8 @@ TEST_CASE("async io: the completion runs once a read is done, and unread bytes a
         core::io_ticket ticket = io.read({.path = "b.bin"},
                                          [&completions](core::io_ticket& done)
                                          { completions += done.status() == core::io_status::done ? 1 : 0; });
-        REQUIRE_MESSAGE(wait_until([&completions] { return completions.load() == 1; }), "the completion did not run");
+        REQUIRE_MESSAGE(wait_until(io, [&completions] { return completions.load() == 1; }),
+                        "the completion did not run");
         io.wait_idle();
         CHECK(completions == 1);
         CHECK(core::memory::stats(core::memory::tag::io).bytes == before + 1000);
@@ -234,7 +241,8 @@ TEST_CASE("async io: the completion runs once a read is done, and unread bytes a
     }
 }
 
-TEST_CASE("async io: destroying the I/O thread cancels what it has not started")
+TEST_CASE("async io: destroying the I/O thread cancels what it has not started" *
+          doctest::skip(!alpha::config::threads))
 {
     core::vfs files;
     auto owned = std::make_unique<gated_mount>();
@@ -269,7 +277,7 @@ TEST_CASE("async io: a write creates or replaces the file on the I/O thread, and
     core::io_ticket first = io.write({.path = target, .bytes = bytes_of("first")});
     core::io_ticket second = io.write({.path = target, .bytes = bytes_of("second")});
     core::io_ticket read_back = io.read({.path = target});
-    REQUIRE_MESSAGE(wait_ready({&read_back}), "the I/O thread did not serve the read");
+    REQUIRE_MESSAGE(wait_ready(io, {&read_back}), "the I/O thread did not serve the read");
     CHECK(first.status() == core::io_status::done);
     CHECK(first.is_write());
     CHECK(first.take_bytes().empty());
@@ -280,7 +288,7 @@ TEST_CASE("async io: a write creates or replaces the file on the I/O thread, and
 
     // A path under a regular file cannot be created.
     core::io_ticket blocked = io.write({.path = target / "child.txt", .bytes = bytes_of("x")});
-    REQUIRE_MESSAGE(wait_ready({&blocked}), "the I/O thread did not serve the write");
+    REQUIRE_MESSAGE(wait_ready(io, {&blocked}), "the I/O thread did not serve the write");
     CHECK(blocked.status() == core::io_status::failed);
     CHECK_FALSE(blocked.error().empty());
 }

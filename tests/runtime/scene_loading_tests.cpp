@@ -68,6 +68,8 @@ namespace
         {
             for (int attempt = 0; attempt < 5000 && !load.done(); ++attempt)
             {
+                // Without an I/O thread the reads are served here, as the engine does between two frames.
+                io.serve_pending();
                 scenes.pump_loads();
                 if (!load.done())
                 {
