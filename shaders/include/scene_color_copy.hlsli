@@ -5,8 +5,8 @@
 // (rendering_engine::scene_color_copy), which the scene pass binds in its
 // per-frame group (set 0) while a surface of the view reads it: the colour
 // the opaque queue left, with a mip chain of averaged colour below it, and,
-// in the first level's alpha, one minus the depth the queue left there, 0
-// where it drew nothing. While no surface reads it the group binds a black
+// in the first level's alpha, the depth the queue left there, 0 where it
+// drew nothing. While no surface reads it the group binds a black
 // texel with nothing behind it instead.
 #ifndef AE_SCENE_COLOR_COPY_HLSLI
 #define AE_SCENE_COLOR_COPY_HLSLI
@@ -31,7 +31,7 @@ float4 scene_behind_at(float2 pixel)
     {
         return float4(copy.rgb, 0.0);
     }
-    return float4(copy.rgb, max(unproject_view_depth(u_frame.inverseProjectionMatrix, 1.0 - copy.a), 0.0));
+    return float4(copy.rgb, max(unproject_view_depth(u_frame.inverseProjectionMatrix, copy.a), 0.0));
 }
 
 // Whether behind, what scene_behind_at read, holds a surface.

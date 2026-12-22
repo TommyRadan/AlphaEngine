@@ -1351,7 +1351,7 @@ namespace rendering_engine
         // and its material takes part: the pre-pass draws exactly those
         // (the list is sorted, so the opaque ones front-to-back) with the
         // depth-only twin of the item's pipeline, and this pass shades
-        // them with the twin that tests less-or-equal against that depth
+        // them with the twin that tests nearer-or-equal against that depth
         // without writing it. Everything else — the transparent queue,
         // surfaces that skip the depth test or write, templates that opt
         // out — is drawn by this pass alone with its ordinary pipeline.

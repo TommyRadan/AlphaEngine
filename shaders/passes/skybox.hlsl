@@ -3,7 +3,7 @@
 
 // The sky: the environment cube sampled along the unprojected view ray.
 // The fullscreen triangle's clip-space xy is reused as the screen
-// direction lookup. Emitting it at z = w pins every fragment to the
+// direction lookup. Emitting it at depth 0 pins every fragment to the
 // far plane so the depth test rejects the sky wherever scene geometry
 // already wrote a nearer depth.
 

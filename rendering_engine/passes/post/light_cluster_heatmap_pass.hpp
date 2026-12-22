@@ -29,6 +29,9 @@ namespace rendering_engine
      * it on and off (@c renderer::set_pass_enabled with
      * @ref builtin_passes::light_cluster_heatmap). It draws nothing without
      * a camera or a scene view.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct light_cluster_heatmap_pass : pass
     {

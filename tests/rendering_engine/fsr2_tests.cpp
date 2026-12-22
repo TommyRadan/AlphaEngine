@@ -89,15 +89,15 @@ namespace
                           reference_halton((index % phase_count) + 1, 3) - 0.5f};
     }
 
-    // setupDeviceDepthToViewSpaceDepthParams for a finite projection that is
-    // not inverted, from its planes and its vertical field of view.
+    // setupDeviceDepthToViewSpaceDepthParams for a finite inverted
+    // projection, from its planes and its vertical field of view.
     std::array<float, 4> reference_depth_factors(float near_plane, float far_plane, float fov_y, float aspect)
     {
-        const float q = far_plane / (near_plane - far_plane);
+        const float q = near_plane / (far_plane - near_plane);
         const float cot_half_fov_y = std::cos(0.5f * fov_y) / std::sin(0.5f * fov_y);
         const float a = cot_half_fov_y / aspect;
         const float b = cot_half_fov_y;
-        return {-q, q * near_plane, 1.0f / a, 1.0f / b};
+        return {-q, q * far_plane, 1.0f / a, 1.0f / b};
     }
 
     float view_depth(const std::array<float, 4>& factors, float device_depth)
@@ -113,7 +113,8 @@ namespace
         inputs.render_height = render_height;
         inputs.output_width = output_width;
         inputs.output_height = output_height;
-        inputs.projection = math::perspective(1.0f, static_cast<float>(render_width) / render_height, 0.1f, 500.0f);
+        inputs.projection =
+            math::perspective_reversed(1.0f, static_cast<float>(render_width) / render_height, 0.1f, 500.0f);
         inputs.delta_seconds = 1.0f / 60.0f;
         inputs.reset = reset;
         return inputs;
@@ -194,7 +195,7 @@ TEST_CASE("fsr2 constants: a perspective projection gives FSR 2's depth factors 
     constexpr float fov_y = 1.0f;
     constexpr float aspect = 16.0f / 9.0f;
     const re::fsr2_view_factors factors =
-        re::fsr2_projection_factors(math::perspective(fov_y, aspect, near_plane, far_plane));
+        re::fsr2_projection_factors(math::perspective_reversed(fov_y, aspect, near_plane, far_plane));
     const std::array<float, 4> expected = reference_depth_factors(near_plane, far_plane, fov_y, aspect);
     for (std::size_t i = 0; i < 4; ++i)
     {
@@ -207,9 +208,9 @@ TEST_CASE("fsr2 constants: a perspective projection gives FSR 2's depth factors 
     CHECK(factors.tan_half_fov == doctest::Approx(std::tan(horizontal * 0.5f)).epsilon(1e-5));
 
     // Device depth turns back into the distance in front of the camera.
-    CHECK(view_depth(factors.device_to_view_depth, 0.0f) == doctest::Approx(near_plane).epsilon(1e-4));
-    CHECK(view_depth(factors.device_to_view_depth, 1.0f) == doctest::Approx(far_plane).epsilon(1e-3));
-    const math::mat4 projection = math::perspective(fov_y, aspect, near_plane, far_plane);
+    CHECK(view_depth(factors.device_to_view_depth, 1.0f) == doctest::Approx(near_plane).epsilon(1e-4));
+    CHECK(view_depth(factors.device_to_view_depth, 0.0f) == doctest::Approx(far_plane).epsilon(1e-3));
+    const math::mat4 projection = math::perspective_reversed(fov_y, aspect, near_plane, far_plane);
     const math::vec4 clip = projection * math::vec4{0.0f, 0.0f, -10.0f, 1.0f};
     CHECK(view_depth(factors.device_to_view_depth, clip.z / clip.w) == doctest::Approx(10.0f).epsilon(1e-3));
 }
@@ -220,20 +221,20 @@ TEST_CASE("fsr2 constants: an orthographic projection orders depth as it does, o
     {
         CAPTURE(near_plane);
         const re::fsr2_view_factors factors =
-            re::fsr2_projection_factors(math::ortho(-10.0f, 10.0f, -5.0f, 5.0f, near_plane, 100.0f));
+            re::fsr2_projection_factors(math::ortho_reversed(-10.0f, 10.0f, -5.0f, 5.0f, near_plane, 100.0f));
         // FSR 2's factors for planes at half the far plane and the far plane.
-        const float q = 100.0f / (50.0f - 100.0f);
+        const float q = 50.0f / (100.0f - 50.0f);
         CHECK(factors.device_to_view_depth[0] == doctest::Approx(-q));
-        CHECK(factors.device_to_view_depth[1] == doctest::Approx(q * 50.0f));
+        CHECK(factors.device_to_view_depth[1] == doctest::Approx(q * 100.0f));
         CHECK(factors.device_to_view_depth[2] == 0.0f);
         CHECK(factors.device_to_view_depth[3] == 0.0f);
         CHECK(factors.tan_half_fov == 0.0f);
-        CHECK(view_depth(factors.device_to_view_depth, 0.0f) == doctest::Approx(50.0f));
-        CHECK(view_depth(factors.device_to_view_depth, 1.0f) == doctest::Approx(100.0f));
+        CHECK(view_depth(factors.device_to_view_depth, 1.0f) == doctest::Approx(50.0f));
+        CHECK(view_depth(factors.device_to_view_depth, 0.0f) == doctest::Approx(100.0f));
         float previous = 0.0f;
         for (int step = 0; step <= 16; ++step)
         {
-            const float distance = view_depth(factors.device_to_view_depth, static_cast<float>(step) / 16.0f);
+            const float distance = view_depth(factors.device_to_view_depth, 1.0f - static_cast<float>(step) / 16.0f);
             CHECK(distance > previous);
             previous = distance;
         }
@@ -243,8 +244,8 @@ TEST_CASE("fsr2 constants: an orthographic projection orders depth as it does, o
 TEST_CASE("fsr2 constants: a projection with no depth range gets a default camera's planes")
 {
     const re::fsr2_view_factors factors = re::fsr2_projection_factors(math::mat4{});
-    CHECK(view_depth(factors.device_to_view_depth, 0.0f) == doctest::Approx(0.1f));
-    CHECK(view_depth(factors.device_to_view_depth, 1.0f) == doctest::Approx(1000.0f).epsilon(1e-4));
+    CHECK(view_depth(factors.device_to_view_depth, 1.0f) == doctest::Approx(0.1f));
+    CHECK(view_depth(factors.device_to_view_depth, 0.0f) == doctest::Approx(1000.0f).epsilon(1e-4));
     CHECK(factors.tan_half_fov == 0.0f);
 }
 

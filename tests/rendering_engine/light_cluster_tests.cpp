@@ -17,7 +17,7 @@ namespace
 {
     math::mat4 test_projection()
     {
-        return math::perspective(math::half_pi, 16.0f / 9.0f, 0.1f, 200.0f);
+        return math::perspective_reversed(math::half_pi, 16.0f / 9.0f, 0.1f, 200.0f);
     }
 } // namespace
 
@@ -47,7 +47,7 @@ TEST_CASE("light clusters: a perspective projection slices exponentially between
 TEST_CASE("light clusters: an orthographic projection from the eye slices linearly")
 {
     const light_cluster_depth depth =
-        rendering_engine::make_light_cluster_depth(math::ortho(-5.0f, 5.0f, -5.0f, 5.0f, 0.0f, 48.0f));
+        rendering_engine::make_light_cluster_depth(math::ortho_reversed(-5.0f, 5.0f, -5.0f, 5.0f, 0.0f, 48.0f));
     CHECK(depth.linear);
     CHECK(rendering_engine::light_cluster_slice(depth, 1.0f) == 0);
     CHECK(rendering_engine::light_cluster_slice(depth, 47.0f) == rendering_engine::light_cluster_slices - 1);

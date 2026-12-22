@@ -84,7 +84,7 @@ TEST_CASE("subsurface scattering: the diffusion runs above the low quality, and 
 
 TEST_CASE("subsurface scattering: the blur's block steps across, then down, and spans a unit by the projection")
 {
-    const core::math::mat4 projection = core::math::perspective(1.5707964f, 16.0f / 9.0f, 0.1f, 100.0f);
+    const core::math::mat4 projection = core::math::perspective_reversed(1.5707964f, 16.0f / 9.0f, 0.1f, 100.0f);
     const re::subsurface_blur_params horizontal = re::make_subsurface_blur_params(true, 11, projection, 720);
     CHECK(horizontal.direction.x == 1.0f);
     CHECK(horizontal.direction.y == 0.0f);

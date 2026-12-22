@@ -54,6 +54,9 @@ namespace rendering_engine
      *
      * Always in the pass list; on a frame the diffusion does not run it records nothing, and the scattering
      * materials pre-integrate their scattering instead.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct subsurface_scattering_pass : pass
     {

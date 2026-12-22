@@ -17,7 +17,12 @@
 
 namespace rendering_engine
 {
-    /** @brief See the file comment; records nothing on a frame with no card to capture. */
+    /**
+     * @brief See the file comment; records nothing on a frame with no card to capture.
+     *
+     * A card's depth keeps its own convention, not a view's: near 0 and far 1
+     * (@ref surface_card_projection), cleared to 1 and tested with less.
+     */
     struct ALPHA_API surface_cache_capture_pass : pass
     {
         void prepare(const frame_context& ctx) override;

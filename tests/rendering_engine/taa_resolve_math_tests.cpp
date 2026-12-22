@@ -117,15 +117,15 @@ TEST_CASE("taa resolve: the Catmull-Rom weights sum to one and interpolate the t
 TEST_CASE("taa resolve: the motion vector comes from the neighbour closest to the camera")
 {
     std::array<float, 9> depths{};
-    depths.fill(0.9f);
+    depths.fill(0.3f);
     CHECK(re::closest_depth_texel(depths) == 4);
 
     // An object's edge one texel up and to the left: its velocity is used.
-    depths[0] = 0.3f;
+    depths[0] = 0.9f;
     CHECK(re::closest_depth_texel(depths) == 0);
 
     // The centre wins a tie.
-    depths[4] = 0.3f;
+    depths[4] = 0.9f;
     CHECK(re::closest_depth_texel(depths) == 4);
 }
 

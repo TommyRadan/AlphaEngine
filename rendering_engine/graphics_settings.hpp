@@ -234,7 +234,7 @@ namespace rendering_engine
          *
          * When on, @ref rendering_engine::depth_prepass lays the opaque queue's depth into the scene target
          * front-to-back through each material's vertex stage alone, and the scene pass then loads that depth and
-         * shades every pre-passed surface with depth writes off and a less-or-equal test, so each covered pixel
+         * shades every pre-passed surface with depth writes off and a nearer-or-equal test, so each covered pixel
          * is shaded once. Off by default. Seeds @c rendering_engine::renderer at init; toggled at runtime with
          * @c renderer::set_depth_prepass.
          */

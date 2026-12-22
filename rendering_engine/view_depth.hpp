@@ -9,7 +9,12 @@
  *
  * A camera's projection (@ref camera::get_projection_matrix) puts the near
  * plane at depth @ref view_depth_near and the far plane at
- * @ref view_depth_far, and the depth buffer stores that value unchanged.
+ * @ref view_depth_far: the depth is reversed, near 1 and far 0
+ * (core::math::perspective_reversed). A 32-bit float depth buffer stores
+ * that value unchanged, and its exponent then compensates the perspective
+ * divide, so surfaces a kilometre out are told apart about as well, for
+ * their distance, as surfaces beside the camera.
+ *
  * Every pass that draws into a view's depth clears it to
  * @ref view_depth_far and tests with @ref view_depth_compare, or with
  * @ref view_depth_compare_equal over a depth already laid down, and every
@@ -33,20 +38,25 @@
 
 namespace rendering_engine
 {
-    /** @brief The format of the depth attachment of a view's HDR scene colour. No pass over it uses a stencil. */
-    inline constexpr gpu::texture_format view_scene_depth_format = gpu::texture_format::depth24;
+    /**
+     * @brief The format of the depth attachment of a view's HDR scene
+     *        colour. No pass over it uses a stencil, so it has none.
+     *        @c gpu::texture_format::depth24_stencil8 is no substitute: its
+     *        fixed-point depth loses the precision reversing gains.
+     */
+    inline constexpr gpu::texture_format view_scene_depth_format = gpu::texture_format::depth32_float;
 
     /** @brief The depth of a point on the near plane. */
-    inline constexpr float view_depth_near = 0.0f;
+    inline constexpr float view_depth_near = 1.0f;
 
     /** @brief The depth of a point on the far plane, which a view's depth is cleared to. */
-    inline constexpr float view_depth_far = 1.0f;
+    inline constexpr float view_depth_far = 0.0f;
 
     /** @brief Passes a fragment nearer than what the depth holds. */
-    inline constexpr gpu::compare_function view_depth_compare = gpu::compare_function::less;
+    inline constexpr gpu::compare_function view_depth_compare = gpu::compare_function::greater;
 
     /** @brief Passes a fragment nearer than, or at, what the depth holds. */
-    inline constexpr gpu::compare_function view_depth_compare_equal = gpu::compare_function::less_equal;
+    inline constexpr gpu::compare_function view_depth_compare_equal = gpu::compare_function::greater_equal;
 
     /**
      * @brief The smallest clip-space w a depth is unprojected with, one over
@@ -58,24 +68,26 @@ namespace rendering_engine
     /** @brief Whether @p depth is what a view's depth is cleared to: no surface was drawn there. */
     constexpr bool depth_is_background(float depth) noexcept
     {
-        return depth >= view_depth_far;
+        return depth <= view_depth_far;
     }
 
     /** @brief Whether depth @p a is nearer the camera than depth @p b by more than @p margin, in depth. */
     constexpr bool depth_is_nearer(float a, float b, float margin = 0.0f) noexcept
     {
-        return a < b - margin;
+        return a > b + margin;
     }
 
     /**
      * @brief The positive view depth, along the camera's forward axis, of
      *        @p depth through a perspective projection with its planes at
-     *        @p near_plane and @p far_plane. The background maps to
-     *        @p far_plane.
+     *        @p near_plane and @p far_plane, which may be infinite. The
+     *        background maps to @p far_plane, or to
+     *        1 / @ref view_depth_min_w when that is nearer.
      */
     constexpr float linearize_depth(float depth, float near_plane, float far_plane) noexcept
     {
-        return near_plane * far_plane / (far_plane - depth * (far_plane - near_plane));
+        const float w = (depth + (1.0f - depth) * (near_plane / far_plane)) / near_plane;
+        return 1.0f / std::max(w, view_depth_min_w);
     }
 
     /**

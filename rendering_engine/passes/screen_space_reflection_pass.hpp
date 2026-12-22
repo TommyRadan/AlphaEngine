@@ -117,6 +117,10 @@ namespace rendering_engine
      * and hands the history the scene colour and depth it reads, so the
      * screen-space reflection pass, which runs before the scene pass draws
      * them, never reads them.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
+     * The history keeps the view depth instead.
      */
     struct reflection_history_pass : pass
     {

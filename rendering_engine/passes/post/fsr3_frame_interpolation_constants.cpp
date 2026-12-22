@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include <rendering_engine/passes/post/fsr2_constants.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace
 {
@@ -54,13 +55,13 @@ namespace rendering_engine
         const fsr2_view_factors factors = fsr2_projection_factors(inputs.projection);
         constants.device_to_view_depth = factors.device_to_view_depth;
         constants.tan_half_fov = factors.tan_half_fov;
-        // The planes the factors map depth 0 and 1 to, Z = [1] / (depth - [0]).
+        // The planes the factors map depth 1 and 0 to, Z = [1] / (depth - [0]).
         const float offset = factors.device_to_view_depth[0];
         const float scale = factors.device_to_view_depth[1];
         if (offset != 0.0f && offset != 1.0f)
         {
-            constants.camera_near = std::abs(scale / -offset);
-            constants.camera_far = std::abs(scale / (1.0f - offset));
+            constants.camera_near = std::abs(scale / (view_depth_near - offset));
+            constants.camera_far = std::abs(scale / (view_depth_far - offset));
         }
 
         // FidelityFX hands the kernels its frame time clamped as FSR 3 does.

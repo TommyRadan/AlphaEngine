@@ -73,7 +73,7 @@ namespace rendering_engine
 
     /**
      * @brief The positive view depth of NDC depth @p depth through @p lens
-     *        (@ref screen_space_reflection_lens); increases with @p depth.
+     *        (@ref screen_space_reflection_lens); decreases with @p depth.
      */
     ALPHA_API float screen_space_view_depth(float depth, const core::math::vec4& lens) noexcept;
 

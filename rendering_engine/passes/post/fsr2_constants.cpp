@@ -5,18 +5,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <rendering_engine/passes/projection_jitter.hpp>
 
 namespace
 {
-    // FSR 2's depth factors for a finite projection with depth 0 at
-    // @p near_plane and 1 at @p far_plane (setupDeviceDepthToViewSpaceDepthParams
-    // without the inverted and infinite cases).
+    // FSR 2's depth factors for a finite projection with depth 1 at
+    // @p near_plane and 0 at @p far_plane (setupDeviceDepthToViewSpaceDepthParams'
+    // inverted case).
     std::array<float, 4> finite_depth_factors(float near_plane, float far_plane) noexcept
     {
-        const float q = far_plane / (near_plane - far_plane);
-        return {-q, q * near_plane, 0.0f, 0.0f};
+        const float q = near_plane / (far_plane - near_plane);
+        return {-q, q * far_plane, 0.0f, 0.0f};
     }
 } // namespace
 
@@ -66,18 +67,21 @@ namespace rendering_engine
             // depth = m[10] / m[11] + m[14] / Z, and Z = m[14] / (depth - m[10] / m[11]).
             // A view-space position at NDC (x, y) and distance Z is
             // (x * Z / m[0], y * Z / m[5]), and 1 / m[0] is tan(fov_x / 2).
-            factors.device_to_view_depth = {m[10] / m[11], m[14], 1.0f / m[0], 1.0f / m[5]};
+            // A far plane at infinity leaves m[10] at 0, and the background
+            // no distance: FSR 2 holds the offset an epsilon below 0 there.
+            factors.device_to_view_depth = {
+                std::min(m[10] / m[11], -std::numeric_limits<float>::epsilon()), m[14], 1.0f / m[0], 1.0f / m[5]};
             factors.tan_half_fov = 1.0f / m[0];
             return factors;
         }
-        // Orthographic: depth = m[10] * z + m[14], 1 on the far plane at
+        // Orthographic: depth = m[10] * z + m[14], 0 on the far plane at
         // z = -far. FSR 2's hyperbolic form cannot map depth linearly; planes
         // at half the far plane and the far plane order depths as the
         // projection does and stay well conditioned in floats, where a near
         // plane close to the eye would cancel every far depth to nothing.
         if (m[10] != 0.0f)
         {
-            const float far_plane = (m[14] - 1.0f) / m[10];
+            const float far_plane = m[14] / m[10];
             if (far_plane > 0.0f)
             {
                 factors.device_to_view_depth = finite_depth_factors(0.5f * far_plane, far_plane);

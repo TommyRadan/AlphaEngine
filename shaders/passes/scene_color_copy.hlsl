@@ -5,9 +5,9 @@
 // (rendering_engine::scene_color_copy): the view's HDR scene colour as the
 // opaque queue left it, texel for texel, which the transmissive surfaces
 // refract. A NaN or a negative colour is copied as black, and every colour
-// is held to what rgba16f stores. The alpha keeps one minus the depth the
-// queue left (0 where it drew nothing), which include/scene_color_copy.hlsli
-// turns into the view depth behind a surface.
+// is held to what rgba16f stores. The alpha keeps the depth the queue left (0
+// where it drew nothing), which include/scene_color_copy.hlsli turns into
+// the view depth behind a surface.
 
 #include "include/bindings.hlsli"
 
@@ -32,5 +32,5 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     float3 color = sceneColor.Load(int3(texel, 0)).rgb;
     color = select(color >= 0.0, min(color, (float3)HALF_MAX), (float3)0.0);
     float depth = saturate(sceneDepth.Load(int3(texel, 0)).r);
-    target[texel] = float4(color, 1.0 - depth);
+    target[texel] = float4(color, depth);
 }

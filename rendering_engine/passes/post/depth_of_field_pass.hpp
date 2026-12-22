@@ -77,6 +77,9 @@ namespace rendering_engine
      * for it through a perspective projection (@c depth_of_field_active), so
      * with the default settings the frame is unchanged. A degenerate
      * backbuffer leaves the pass disabled.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct depth_of_field_pass : pass
     {

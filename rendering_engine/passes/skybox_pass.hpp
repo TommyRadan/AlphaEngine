@@ -12,16 +12,17 @@ namespace rendering_engine
     /**
      * @brief Draws a cube-map background into the HDR scene target.
      *
-     * Runs after the @ref scene_pass and loads (does not clear) that pass's
-     * HDR colour and depth. A single fullscreen triangle is emitted at the
-     * far plane (clip @c z = w) with depth testing on but depth writes off,
-     * so the sky fills only the texels the scene left at the cleared far
-     * depth and scene geometry occludes it everywhere else. Each fragment
-     * reconstructs its world-space view direction from the inverse of the
-     * camera's projection times its translation-free view matrix and
-     * samples the cube, so the sky stays fixed to the world while the
-     * camera turns. The HDR result flows through the existing bloom and
-     * tonemap chain like any other scene colour.
+     * Runs after the @ref scene_pass and loads (does not clear) that
+     * pass's HDR colour and depth. A single fullscreen triangle is
+     * emitted at the far plane (depth 0, @ref view_depth_far) and
+     * tested with @ref view_depth_compare_equal but written nowhere, so
+     * the sky fills only the texels the scene left at the cleared far
+     * depth and scene geometry occludes it everywhere else. Each
+     * fragment reconstructs its world-space view direction from the
+     * inverse of the camera's projection times its translation-free
+     * view matrix and samples the cube, so the sky stays fixed to the
+     * world while the camera turns. The HDR result flows through the
+     * existing bloom and tonemap chain like any other scene colour.
      *
      * The cube map is the skybox of the world's environment probe
      * (@ref render_world::environment, set through
@@ -61,7 +62,7 @@ namespace rendering_engine
         {
             io.read(frame_resources::scene_color);
             io.write(frame_resources::scene_color, gpu::resource_state::render_target);
-            // Depth is loaded for the less-equal test and stored back
+            // Depth is loaded for the far-plane test and stored back
             // (writes are off, but the attachment round-trips through the
             // pass), so declare it on both sides: the graph then orders
             // any depth consumer after the sky has been composited.

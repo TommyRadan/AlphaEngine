@@ -92,7 +92,8 @@ namespace rendering_engine
      * It reads the scene depth, for the soft fade and the depth test of the
      * draws and, in the primary view, for the next frame's collisions, the
      * scene pass's per-frame group, whose lights a lit emitter is shaded by,
-     * and the light clusters it lists them in.
+     * and the light clusters it lists them in. The depth is in the view's
+     * convention: reversed, near 1 and far 0 (view_depth.hpp).
      */
     struct particle_pass : pass
     {

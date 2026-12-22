@@ -43,7 +43,7 @@ namespace
 
     math::mat4 projection()
     {
-        return math::perspective(1.0471976f, k_screen.x / k_screen.y, 0.1f, 1000.0f);
+        return math::perspective_reversed(1.0471976f, k_screen.x / k_screen.y, 0.1f, 1000.0f);
     }
 
     // A camera at @p position looking along +X, +Z up.

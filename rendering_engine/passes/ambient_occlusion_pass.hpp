@@ -54,6 +54,9 @@ namespace rendering_engine
      * pre-pass's depth or on a device without compute; the lit materials
      * then see full visibility. Its GPU time is the profiler's timing of
      * the pass (@c --stats-out's @c gpu_passes_ms).
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct ambient_occlusion_pass : pass
     {

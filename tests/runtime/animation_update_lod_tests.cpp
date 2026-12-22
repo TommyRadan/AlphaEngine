@@ -63,7 +63,7 @@ namespace
         rendering_engine::camera_proxy camera;
         const math::mat4 view =
             math::look_at(math::vec3{0.0f, 0.0f, 0.0f}, math::vec3{1.0f, 0.0f, 0.0f}, math::vec3{0.0f, 0.0f, 1.0f});
-        const math::mat4 projection = math::perspective(math::pi * 0.5f, 1.0f, 0.1f, 1000.0f);
+        const math::mat4 projection = math::perspective_reversed(math::pi * 0.5f, 1.0f, 0.1f, 1000.0f);
         camera.view = view;
         camera.projection = projection;
         camera.frustum = math::frustum::from_view_projection(projection * view);

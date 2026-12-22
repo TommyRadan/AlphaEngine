@@ -74,6 +74,9 @@ namespace rendering_engine
      * @ref frame_context::post enables it and it has a density, or a volume
      * in view; so with the default settings and no volume the frame is
      * unchanged. A degenerate backbuffer leaves the pass disabled.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct volumetric_fog_pass : pass
     {

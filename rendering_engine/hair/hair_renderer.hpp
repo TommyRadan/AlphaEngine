@@ -153,6 +153,10 @@ namespace rendering_engine
      * light by the hair in front of each fragment and looks the cascades up
      * where the light enters the hair. Strands stay out of the ray-tracing
      * scene, the local lights' shadow atlas and the virtual shadow map.
+     *
+     * The scene draws use the view's reversed depth (view_depth.hpp); the
+     * cascades and the opacity maps keep the light's: near 0 and far 1,
+     * cleared to 1 and tested with less.
      */
     class ALPHA_API hair_renderer
     {

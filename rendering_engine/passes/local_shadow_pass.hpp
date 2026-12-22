@@ -94,6 +94,9 @@ namespace rendering_engine
      * needs @ref mesh_draw::casts_shadow and a @ref mesh_draw::layer_mask
      * that overlaps @ref caster_mask to reach the atlas; both default to
      * "every mesh casts".
+     *
+     * The map keeps the light's convention, not a view's: near 0 and far 1,
+     * cleared to 1 and tested with less.
      */
     struct local_shadow_pass : pass
     {

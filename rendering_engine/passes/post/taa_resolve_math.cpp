@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <rendering_engine/view_depth.hpp>
+
 namespace rendering_engine
 {
     core::math::vec3 rgb_to_ycocg(const core::math::vec3& rgb)
@@ -35,7 +37,7 @@ namespace rendering_engine
         std::size_t closest = 4;
         for (std::size_t i = 0; i < depths.size(); ++i)
         {
-            if (depths[i] < depths[closest])
+            if (depth_is_nearer(depths[i], depths[closest]))
             {
                 closest = i;
             }

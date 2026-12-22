@@ -74,6 +74,9 @@ namespace rendering_engine
      * degenerate backbuffer leaves the pass disabled; a frame with no
      * camera, or without a usable previous view-projection (the first
      * camera frame, a camera switch), reports zero motion.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct velocity_pass : pass
     {

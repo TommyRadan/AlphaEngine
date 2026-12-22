@@ -20,7 +20,7 @@ namespace
 
     core::math::mat4 lens_projection()
     {
-        return core::math::perspective(1.0f, 1.0f, near_plane, far_plane);
+        return core::math::perspective_reversed(1.0f, 1.0f, near_plane, far_plane);
     }
 
     // The NDC depth of a point @p view_depth in front of the camera.
@@ -90,7 +90,7 @@ TEST_CASE("screen space reflections: the lens linearises a depth back to the vie
               doctest::Approx(depth).epsilon(1e-3));
     }
 
-    const core::math::mat4 ortho = core::math::ortho(-1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 21.0f);
+    const core::math::mat4 ortho = core::math::ortho_reversed(-1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 21.0f);
     const vec4 flat = rendering_engine::screen_space_reflection_lens(ortho);
     CHECK(flat.z == 0.0f);
     const vec4 clip = ortho * vec4{0.0f, 0.0f, -6.0f, 1.0f};
@@ -148,20 +148,22 @@ TEST_CASE("screen space reflections: a reflection is clipped to the near plane a
     CHECK(ray.end.y == doctest::Approx(0.0f));
     CHECK(ray.end.x == doctest::Approx(0.625f));
 
-    // An end the near plane cuts to w 0 or less (an orthographic clip
-    // keeps w; a w at or below 0 has no picture).
+    // An end behind the camera is cut at the near plane, where w is still
+    // above 0; one with w at or below 0 past that has no picture.
+    REQUIRE(rendering_engine::clip_screen_space_ray(vec4{0.0f, 0.0f, 0.5f, 1.0f}, vec4{0.0f, 0.0f, 0.5f, -1.0f}, ray));
+    CHECK(ray.end.z == doctest::Approx(1.0f));
     CHECK_FALSE(
-        rendering_engine::clip_screen_space_ray(vec4{0.0f, 0.0f, 0.5f, 1.0f}, vec4{0.0f, 0.0f, 0.5f, -1.0f}, ray));
+        rendering_engine::clip_screen_space_ray(vec4{0.0f, 0.0f, 0.5f, 1.0f}, vec4{0.0f, 0.0f, -1.5f, -1.0f}, ray));
 
-    // Towards the camera, cut at the near plane, where the depth is 0.
-    REQUIRE(rendering_engine::clip_screen_space_ray(vec4{0.0f, 0.0f, 0.5f, 1.0f}, vec4{0.0f, 0.0f, -0.5f, 1.0f}, ray));
-    CHECK(ray.end.z == doctest::Approx(0.0f));
+    // Towards the camera, cut at the near plane, where the depth is 1.
+    REQUIRE(rendering_engine::clip_screen_space_ray(vec4{0.0f, 0.0f, 0.5f, 1.0f}, vec4{0.0f, 0.0f, 1.5f, 1.0f}, ray));
+    CHECK(ray.end.z == doctest::Approx(1.0f));
 
     // A start outside the picture or before the near plane traces nothing.
     CHECK_FALSE(
         rendering_engine::clip_screen_space_ray(vec4{2.0f, 0.0f, 0.5f, 1.0f}, vec4{0.0f, 0.0f, 0.5f, 1.0f}, ray));
     CHECK_FALSE(
-        rendering_engine::clip_screen_space_ray(vec4{0.0f, 0.0f, -0.5f, 1.0f}, vec4{0.0f, 0.0f, 0.5f, 1.0f}, ray));
+        rendering_engine::clip_screen_space_ray(vec4{0.0f, 0.0f, 1.5f, 1.0f}, vec4{0.0f, 0.0f, 0.5f, 1.0f}, ray));
 }
 
 TEST_CASE("screen space reflections: a trace hits the first surface it passes just behind")

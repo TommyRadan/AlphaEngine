@@ -41,6 +41,9 @@ namespace rendering_engine::debug_draw
      * the grid is shown and temporal AA runs, when the grid's own proxy is
      * hidden from the scene pass (@ref infinite_grid::set_after_resolve).
      * It draws nothing without a camera or a scene view.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct grid_pass : pass
     {

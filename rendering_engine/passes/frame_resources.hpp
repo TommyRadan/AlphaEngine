@@ -647,17 +647,13 @@ namespace rendering_engine
         // target every frame, so a resize that swaps the attachment reaches
         // every consumer.
         //
-        // Encoding: non-linear depth24, .r in [0, 1], holding the NDC z
-        // itself. The camera's projection comes from
-        // core::math::perspective, whose clip-space depth spans [0, w]
-        // (NDC z in [0, 1]), and the viewport depth range is [0, 1], so a
-        // clip-space reprojection takes the sampled value unchanged.
-        // shaders/include/depth_utils.hlsli ships the HLSL to linearise it:
-        // linearize_depth(d, near, far) =
-        // near * far / (far - d * (far - near)), the positive view-space
-        // distance in [near, far]. The depth pre-pass, on frames it runs,
-        // and otherwise the scene pass clear it to 1.0, so untouched
-        // background texels linearise to the far plane.
+        // Encoding: reversed 32-bit float depth, .r in [0, 1], holding the
+        // NDC z itself: 1 on the camera's near plane and 0 on its far plane
+        // (view_depth.hpp), so a clip-space reprojection takes the sampled
+        // value unchanged. shaders/include/depth_utils.hlsli ships the HLSL
+        // to compare and linearise it. The depth pre-pass, on frames it
+        // runs, and otherwise the scene pass clear it to view_depth_far, so
+        // untouched background texels linearise to the far plane.
         //
         // A pass declares the state it needs it in (depth_write for the
         // passes that draw into it, shader_read for those that sample it)

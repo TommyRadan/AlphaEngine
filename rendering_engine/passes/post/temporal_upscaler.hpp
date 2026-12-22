@@ -122,6 +122,9 @@ namespace rendering_engine
      * (@c post_settings::taa.enabled); while it is off the scene colour
      * reaches the post chain at the render resolution and tonemap stretches
      * it.
+     *
+     * Reads the scene depth in the view's convention: reversed, near 1 and
+     * far 0 (view_depth.hpp).
      */
     struct temporal_upscaler : pass
     {

@@ -46,7 +46,7 @@ namespace
     {
         test_view result{};
         result.view = math::look_at(math::vec3{0.0f, 0.0f, 0.0f}, math::vec3{1.0f, 0.0f, 0.0f}, math::world_up);
-        result.projection = math::perspective(math::half_pi, 16.0f / 9.0f, 0.1f, 200.0f);
+        result.projection = math::perspective_reversed(math::half_pi, 16.0f / 9.0f, 0.1f, 200.0f);
         result.params = rendering_engine::make_light_cluster_params(result.view, result.projection, 0, 1);
         return result;
     }

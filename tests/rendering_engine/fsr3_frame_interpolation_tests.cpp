@@ -78,14 +78,14 @@ namespace
     }
 
     // FidelityFX's setupDeviceDepthToViewSpaceDepthParams
-    // (ffx_frameinterpolation.cpp) for a finite projection that is not
-    // inverted, from its planes and its vertical field of view, with a
+    // (ffx_frameinterpolation.cpp) for a finite inverted projection, from
+    // its planes and its vertical field of view, with a
     // view-space-to-metres factor of 1.
     std::array<float, 4> reference_depth_factors(float near_plane, float far_plane, float fov_y, float aspect)
     {
-        const float q = far_plane / (near_plane - far_plane);
+        const float q = near_plane / (far_plane - near_plane);
         const float c = q;
-        const float e = q * near_plane;
+        const float e = q * far_plane;
         const float cot_half_fov_y = std::cos(0.5f * fov_y) / std::sin(0.5f * fov_y);
         const float a = cot_half_fov_y / aspect;
         const float b = cot_half_fov_y;
@@ -118,7 +118,8 @@ namespace
         inputs.render_height = render_height;
         inputs.display_width = display_width;
         inputs.display_height = display_height;
-        inputs.projection = math::perspective(1.0f, static_cast<float>(render_width) / render_height, 0.1f, 500.0f);
+        inputs.projection =
+            math::perspective_reversed(1.0f, static_cast<float>(render_width) / render_height, 0.1f, 500.0f);
         inputs.delta_seconds = 1.0f / 60.0f;
         inputs.reset = reset;
         return inputs;
@@ -177,7 +178,7 @@ TEST_CASE("fsr3 frame interpolation constants: the depth factors and field of vi
     constexpr float fov_y = 1.0f;
     constexpr float aspect = 16.0f / 9.0f;
     re::fsr3_fi_frame_inputs inputs = frame_inputs(1600, 900, 1600, 900, false);
-    inputs.projection = math::perspective(fov_y, aspect, near_plane, far_plane);
+    inputs.projection = math::perspective_reversed(fov_y, aspect, near_plane, far_plane);
     const re::fsr3_fi_constants constants = re::fsr3_fi_frame_constants(inputs);
 
     const std::array<float, 4> expected = reference_depth_factors(near_plane, far_plane, fov_y, aspect);
@@ -190,7 +191,7 @@ TEST_CASE("fsr3 frame interpolation constants: the depth factors and field of vi
     // horizontal field of view the vertical one and the aspect give.
     const float horizontal = std::atan(std::tan(fov_y / 2.0f) * aspect) * 2.0f;
     CHECK(constants.tan_half_fov == doctest::Approx(std::tan(horizontal * 0.5f)).epsilon(1e-5));
-    // The planes the factors map depth 0 and 1 to.
+    // The planes the factors map depth 1 and 0 to.
     CHECK(constants.camera_near == doctest::Approx(near_plane).epsilon(1e-4));
     CHECK(constants.camera_far == doctest::Approx(far_plane).epsilon(1e-3));
 }
