@@ -700,66 +700,117 @@ TEST_CASE(
     CHECK(with.hlods_reused == 1);
 }
 
-TEST_CASE("hlod build: neighbouring tiles of a streamed terrain give HLODs that meet along their edge")
+namespace
 {
-    // A hilly 20 m terrain centred on (10, 10), cut into four 10 m tiles.
-    assets::heightmap heights;
-    heights.resolution = 17;
-    for (uint32_t row = 0; row < 17; ++row)
+    // A hilly terrain whose -X, -Y corner is at the origin, cut into square tiles of 10 m: its heights, the files its
+    // tiles name and each tile's node, row by row from -Y, along +X.
+    struct tiled_ground
     {
-        for (uint32_t column = 0; column < 17; ++column)
+        assets::heightmap heights;
+        file_set files;
+        std::vector<std::string> tiles;
+    };
+
+    // A ground of @p side tiles a side, 8 samples each.
+    tiled_ground make_tiled_ground(std::uint32_t side)
+    {
+        tiled_ground ground;
+        ground.heights.resolution = side * 8u + 1u;
+        for (std::uint32_t row = 0; row < ground.heights.resolution; ++row)
         {
-            heights.samples.push_back(static_cast<uint16_t>(
-                32768.0 + 20000.0 * std::sin(0.7 * column) * std::cos(0.45 * row) + 600.0 * column));
+            for (std::uint32_t column = 0; column < ground.heights.resolution; ++column)
+            {
+                ground.heights.samples.push_back(static_cast<std::uint16_t>(
+                    32768.0 + 20000.0 * std::sin(0.7 * column) * std::cos(0.45 * row) + 200.0 * column));
+            }
         }
-    }
-    file_set files;
-    files.files["terrain/ground.r16"] = assets::encode_heightmap(heights, "terrain/ground.r16");
-    const std::string text =
-        R"({"format": "alphaengine.scene.object", "version": 4, "guid": "0123456789abcdef0123456789abcdef",
-            "order": 1, "nodes": [{"id": 1, "name": "ground", "parent": null, "active": true,
-            "transform": {"position": [10, 10, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
-            "components": [{"type": "world_object", "fields": {}},
-                           {"type": "terrain", "fields": {"heightmap": "terrain/ground.r16", "size": 20,
-                                                          "height_scale": 6}}]}]})";
-    assets::world_layout layout;
-    layout.grids = {{.name = "main", .cell_size = 10.0f}};
-    std::string error;
-    const std::optional<assets::streamed_objects> cut = assets::cut_streamed_objects(
-        layout, {{"0123456789abcdef0123456789abcdef.object.json", text}}, files.loader(), "streamed", &error);
-    REQUIRE_MESSAGE(cut.has_value(), error);
-    REQUIRE(cut->objects.size() == 4u);
-    for (const assets::world_partition_file& made : cut->files)
-    {
-        files.files[made.path] = made.bytes;
+        ground.files.files["terrain/ground.r16"] = assets::encode_heightmap(ground.heights, "terrain/ground.r16");
+        const std::string size = std::to_string(side * 10u);
+        const std::string middle = std::to_string(side * 5u);
+        const std::string text =
+            R"({"format": "alphaengine.scene.object", "version": 4, "guid": "0123456789abcdef0123456789abcdef",
+                "order": 1, "nodes": [{"id": 1, "name": "ground", "parent": null, "active": true,
+                "transform": {"position": [)" +
+            middle + ", " + middle + R"(, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+                "components": [{"type": "world_object", "fields": {}},
+                               {"type": "terrain", "fields": {"heightmap": "terrain/ground.r16", "size": )" +
+            size + R"(, "height_scale": 6}}]}]})";
+        assets::world_layout layout;
+        layout.grids = {{.name = "main", .cell_size = 10.0f}};
+        std::string error;
+        const std::optional<assets::streamed_objects> cut =
+            assets::cut_streamed_objects(layout,
+                                         {{"0123456789abcdef0123456789abcdef.object.json", text}},
+                                         ground.files.loader(),
+                                         "streamed",
+                                         &error);
+        REQUIRE_MESSAGE(cut.has_value(), error);
+        REQUIRE(cut->objects.size() == static_cast<std::size_t>(side) * side);
+        for (const assets::world_partition_file& made : cut->files)
+        {
+            ground.files.files[made.path] = made.bytes;
+        }
+        for (const auto& object : cut->objects)
+        {
+            ground.tiles.push_back(nlohmann::json::parse(object.text)["nodes"][0].dump());
+        }
+        return ground;
     }
 
-    // Each tile's HLOD as the cook builds it from the tile's scene, simplified with the default options: its
-    // heights by the vertex.
-    const assets::image white{2, 2, assets::color{255, 255, 255, 255}};
-    const auto hlod_of = [&](std::size_t index)
+    // The HLOD of a cell of @p nodes as the cook builds it, over the files of @p ground.
+    assets::cell_hlod
+    ground_hlod(const tiled_ground& ground, const std::string& nodes, const assets::hlod_options& options = {})
     {
-        const nlohmann::json object = nlohmann::json::parse(cut->objects[index].text);
-        const std::optional<assets::cell_hlod> hlod = assets::build_textured_cell_hlod(
-            scene(object["nodes"][0].dump()),
+        const assets::image white{2, 2, assets::color{255, 255, 255, 255}};
+        std::optional<assets::cell_hlod> hlod = assets::build_textured_cell_hlod(
+            scene(nodes),
             assets::hlod_loaders{.mesh = generate,
                                  .texture = [&white](const std::string&, const std::string&) -> const assets::image*
                                  { return &white; },
-                                 .file = files.loader()},
-            assets::hlod_options{},
+                                 .file = ground.files.loader()},
+            options,
             {.size = 32, .padding = 2});
         REQUIRE(hlod.has_value());
-        return hlod->mesh;
-    };
-    // The heights of a mesh's vertices along x = @p x, by their y; the highest, above the skirt hung there.
-    const auto edge = [](const assets::mesh_data& mesh, float x)
+        return std::move(*hlod);
+    }
+
+    // 300 small boxes over the -X, -Y tile, each with its own records along every face's seam, which the regular
+    // simplifier cannot join: nodes to follow the tile's.
+    std::string small_boxes()
+    {
+        std::string nodes;
+        for (int index = 0; index < 300; ++index)
+        {
+            const float x = 0.5f + 0.5f * static_cast<float>(index % 18);
+            const float y = 0.5f + 0.5f * static_cast<float>(index / 18);
+            nodes += R"(, {"id": )" + std::to_string(100 + index) +
+                     R"(, "name": "box", "parent": null, "active": true, "transform": {"position": [)" +
+                     std::to_string(x) + ", " + std::to_string(y) +
+                     R"(, 8], "rotation": [1, 0, 0, 0], "scale": [0.2, 0.2, 0.2]},
+                 "components": [{"type": "mesh", "fields": {"mesh": ")" +
+                     box_key() + R"(", "material": )" + k_red + "}}]}";
+        }
+        return nodes;
+    }
+
+    // The positions of @p mesh's vertices.
+    std::vector<core::math::vec3> positions_of(const assets::mesh_data& mesh)
+    {
+        std::vector<core::math::vec3> positions(mesh.vertex_bytes.size() / mesh.vertex_stride);
+        for (std::size_t vertex = 0; vertex < positions.size(); ++vertex)
+        {
+            std::memcpy(
+                &positions[vertex], mesh.vertex_bytes.data() + vertex * mesh.vertex_stride, sizeof(positions[vertex]));
+        }
+        return positions;
+    }
+
+    // The heights of @p mesh's vertices along x = @p x, by their y in centimetres; the highest where there are several.
+    std::map<int, float> heights_along(const assets::mesh_data& mesh, float x)
     {
         std::map<int, float> found;
-        const std::size_t count = mesh.vertex_bytes.size() / mesh.vertex_stride;
-        for (std::size_t vertex = 0; vertex < count; ++vertex)
+        for (const core::math::vec3& position : positions_of(mesh))
         {
-            core::math::vec3 position{};
-            std::memcpy(&position, mesh.vertex_bytes.data() + vertex * mesh.vertex_stride, sizeof(position));
             if (std::abs(position.x - x) < 1e-3f)
             {
                 const int y = static_cast<int>(std::lround(position.y * 100.0f));
@@ -768,14 +819,20 @@ TEST_CASE("hlod build: neighbouring tiles of a streamed terrain give HLODs that 
             }
         }
         return found;
-    };
+    }
+} // namespace
+
+TEST_CASE("hlod build: neighbouring tiles of a streamed terrain give HLODs that meet along their edge")
+{
+    // Each tile's HLOD simplified with the default options.
+    const tiled_ground ground = make_tiled_ground(2);
     // The -X, -Y tile and the +X, -Y one: the same heights along x = 10, and the whole terrain's.
-    const std::map<int, float> west = edge(hlod_of(0), 10.0f);
-    const std::map<int, float> east = edge(hlod_of(1), 10.0f);
+    const std::map<int, float> west = heights_along(ground_hlod(ground, ground.tiles[0]).mesh, 10.0f);
+    const std::map<int, float> east = heights_along(ground_hlod(ground, ground.tiles[1]).mesh, 10.0f);
     // The edge keeps every vertex the terrain's grid of quads gives it, in both tiles.
     REQUIRE(west.size() == assets::hlod_options{}.terrain_quads + 1u);
     REQUIRE(east.size() == west.size());
-    const assets::terrain_heightfield whole{&heights, 20.0f, 6.0f};
+    const assets::terrain_heightfield whole{&ground.heights, 20.0f, 6.0f};
     std::size_t shared = 0;
     for (const auto& [y, z] : west)
     {
@@ -794,79 +851,18 @@ TEST_CASE("hlod build: neighbouring tiles of a streamed terrain give HLODs that 
 
 TEST_CASE("hlod build: a streamed terrain's tile beside meshes the regular simplifier stalls on stays within the cap")
 {
-    // A hilly 20 m terrain centred on (10, 10), cut into four 10 m tiles.
-    assets::heightmap heights;
-    heights.resolution = 17;
-    for (uint32_t row = 0; row < 17; ++row)
-    {
-        for (uint32_t column = 0; column < 17; ++column)
-        {
-            heights.samples.push_back(
-                static_cast<uint16_t>(32768.0 + 20000.0 * std::sin(0.7 * column) * std::cos(0.45 * row)));
-        }
-    }
-    file_set files;
-    files.files["terrain/ground.r16"] = assets::encode_heightmap(heights, "terrain/ground.r16");
-    const std::string text =
-        R"({"format": "alphaengine.scene.object", "version": 4, "guid": "0123456789abcdef0123456789abcdef",
-            "order": 1, "nodes": [{"id": 1, "name": "ground", "parent": null, "active": true,
-            "transform": {"position": [10, 10, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
-            "components": [{"type": "world_object", "fields": {}},
-                           {"type": "terrain", "fields": {"heightmap": "terrain/ground.r16", "size": 20,
-                                                          "height_scale": 6}}]}]})";
-    assets::world_layout layout;
-    layout.grids = {{.name = "main", .cell_size = 10.0f}};
-    std::string error;
-    const std::optional<assets::streamed_objects> cut = assets::cut_streamed_objects(
-        layout, {{"0123456789abcdef0123456789abcdef.object.json", text}}, files.loader(), "streamed", &error);
-    REQUIRE_MESSAGE(cut.has_value(), error);
-    REQUIRE(cut->objects.size() == 4u);
-    for (const assets::world_partition_file& made : cut->files)
-    {
-        files.files[made.path] = made.bytes;
-    }
-
-    // The -X, -Y tile and 300 small boxes over it, each with its own records along every face's seam, which the
-    // regular simplifier cannot join.
-    const std::string box = assets::mesh_generators::cache_key(assets::mesh_generators::box{});
-    std::string nodes = nlohmann::json::parse(cut->objects[0].text)["nodes"][0].dump();
-    for (int index = 0; index < 300; ++index)
-    {
-        const float x = 0.5f + 0.5f * static_cast<float>(index % 18);
-        const float y = 0.5f + 0.5f * static_cast<float>(index / 18);
-        nodes += R"(, {"id": )" + std::to_string(100 + index) +
-                 R"(, "name": "box", "parent": null, "active": true, "transform": {"position": [)" + std::to_string(x) +
-                 ", " + std::to_string(y) + R"(, 8], "rotation": [1, 0, 0, 0], "scale": [0.2, 0.2, 0.2]},
-                 "components": [{"type": "mesh", "fields": {"mesh": ")" +
-                 box + R"(", "material": )" + k_red + "}}]}";
-    }
-    const assets::image white{2, 2, assets::color{255, 255, 255, 255}};
+    const tiled_ground ground = make_tiled_ground(2);
+    // The -X, -Y tile under the boxes.
     const std::size_t cap = 1500;
-    const std::optional<assets::cell_hlod> hlod = assets::build_textured_cell_hlod(
-        scene(nodes),
-        assets::hlod_loaders{.mesh = generate,
-                             .texture = [&white](const std::string&, const std::string&) -> const assets::image*
-                             { return &white; },
-                             .file = files.loader()},
-        assets::hlod_options{.reduction = 1.0f, .max_error = 1.0f, .max_triangles = cap},
-        {.size = 32, .padding = 2});
-    REQUIRE(hlod.has_value());
-    CHECK(hlod->source_triangles > 2 * cap);
-    CHECK(hlod->mesh.indices.size() / 3 <= cap);
+    const assets::cell_hlod hlod =
+        ground_hlod(ground,
+                    ground.tiles[0] + small_boxes(),
+                    assets::hlod_options{.reduction = 1.0f, .max_error = 1.0f, .max_triangles = cap});
+    CHECK(hlod.source_triangles > 2 * cap);
+    CHECK(hlod.mesh.indices.size() / 3 <= cap);
 
     // The tile's edge along x = 10, which it shares with its +X neighbour, keeps every vertex of its grid.
-    std::map<int, int> edge;
-    const assets::mesh_data& mesh = hlod->mesh;
-    for (std::size_t vertex = 0; vertex < mesh.vertex_bytes.size() / mesh.vertex_stride; ++vertex)
-    {
-        core::math::vec3 position{};
-        std::memcpy(&position, mesh.vertex_bytes.data() + vertex * mesh.vertex_stride, sizeof(position));
-        if (std::abs(position.x - 10.0f) < 1e-3f)
-        {
-            ++edge[static_cast<int>(std::lround(position.y * 100.0f))];
-        }
-    }
-    CHECK(edge.size() == assets::hlod_options{}.terrain_quads + 1u);
+    CHECK(heights_along(hlod.mesh, 10.0f).size() == assets::hlod_options{}.terrain_quads + 1u);
 }
 
 TEST_CASE("hlod cook: a streamed terrain's tiles are built again when the heightmap they were cut from changes")
