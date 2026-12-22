@@ -20,6 +20,7 @@ target_sources(alpha_tests PRIVATE
     os_tests.cpp
     pool_tests.cpp
     profiler_tests.cpp
+    projection_tests.cpp
     settings_tests.cpp
     sha256_tests.cpp
     time_tests.cpp

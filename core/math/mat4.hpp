@@ -58,10 +58,30 @@ namespace core::math
      * @brief Right-handed projections with clip-space depth in [0, w]:
      *        after the perspective divide a point on the near plane has
      *        z = 0 and one on the far plane z = 1, which is also the
-     *        window depth the rasteriser stores.
+     *        window depth the rasteriser stores. Lights and the UI project
+     *        through these; a view of the scene uses the reversed ones.
      */
     inline mat4 perspective(float fov_y, float aspect, float near_z, float far_z) noexcept;
     inline mat4 ortho(float left, float right, float bottom, float top, float near_z, float far_z) noexcept;
+
+    /**
+     * @brief @ref perspective and @ref ortho with the depth reversed: a
+     *        point on the near plane has z = 1 after the perspective divide
+     *        and one on the far plane z = 0. A floating-point depth buffer
+     *        then spends its precision near zero on the distance the
+     *        perspective divide compresses there, so its error stays
+     *        nearly proportional to the distance.
+     */
+    inline mat4 perspective_reversed(float fov_y, float aspect, float near_z, float far_z) noexcept;
+    inline mat4 ortho_reversed(float left, float right, float bottom, float top, float near_z, float far_z) noexcept;
+
+    /**
+     * @brief @ref perspective_reversed with the far plane at infinity: z is
+     *        @p near_z over the distance along the view axis, 0 for a
+     *        direction. The inverse maps z = 0 to w = 0, a direction rather
+     *        than a point.
+     */
+    inline mat4 perspective_reversed_infinite(float fov_y, float aspect, float near_z) noexcept;
 
     inline mat4 translate(const vec3& v) noexcept;
     inline mat4 translate(const mat4& m, const vec3& v) noexcept;
@@ -143,6 +163,26 @@ namespace core::math
     inline mat4 ortho(float left, float right, float bottom, float top, float near_z, float far_z) noexcept
     {
         return detail::from_glm(glm::orthoRH_ZO(left, right, bottom, top, near_z, far_z));
+    }
+
+    // Swapping the planes reverses the depth range and leaves x, y and w as they are.
+    inline mat4 perspective_reversed(float fov_y, float aspect, float near_z, float far_z) noexcept
+    {
+        return perspective(fov_y, aspect, far_z, near_z);
+    }
+
+    inline mat4 ortho_reversed(float left, float right, float bottom, float top, float near_z, float far_z) noexcept
+    {
+        return ortho(left, right, bottom, top, far_z, near_z);
+    }
+
+    inline mat4 perspective_reversed_infinite(float fov_y, float aspect, float near_z) noexcept
+    {
+        // The limit of perspective_reversed's third row, near / (far - near) and near * far / (far - near).
+        mat4 projection = perspective(fov_y, aspect, 1.0f, 2.0f);
+        projection.m[10] = 0.0f;
+        projection.m[14] = near_z;
+        return projection;
     }
 
     inline mat4 translate(const vec3& v) noexcept
