@@ -1328,8 +1328,11 @@ target_link_libraries(alpha_render PRIVATE yogacore)
 # safety checks on (argument and return types are checked, so a script
 # passing the wrong type raises a Lua error rather than corrupting memory)
 # and sol2's own error printing off (the engine logs script errors). MSVC
-# needs /bigobj for the binding units' section count. The engine builds
-# without warnings-as-errors, and neither library adds any.
+# needs /bigobj for the binding units' section count. GCC folds identical
+# functions into one, among them sol2's field lookups for string literals of
+# different lengths, and its optimised builds then report a read past the
+# shorter literal, so the binding units are built without that folding. The
+# engine builds without warnings-as-errors, and neither library adds any.
 # Lua and sol2 are fetched only for the engine's scripting
 # (ALPHAENGINE_WITH_SCRIPTING).
 if(ALPHAENGINE_WITH_SCRIPTING)
@@ -1425,6 +1428,8 @@ if(ALPHAENGINE_WITH_SCRIPTING)
     alpha_system_include_options(ALPHAENGINE_SCRIPTING_OPTIONS ${sol2_SOURCE_DIR}/include ${lua_SOURCE_DIR})
     if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
         list(APPEND ALPHAENGINE_SCRIPTING_OPTIONS /bigobj)
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        list(APPEND ALPHAENGINE_SCRIPTING_OPTIONS -fno-ipa-icf)
     endif()
     set_source_files_properties(
         ${ALPHAENGINE_SCRIPTING_SOURCES}
