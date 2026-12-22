@@ -389,7 +389,8 @@ rendering_engine::pack_cloud_block(const cloud_settings& clouds,
                                    const math::vec3& camera_position,
                                    const math::vec2& offset,
                                    float frame,
-                                   const math::mat4& inverse_view_projection) noexcept
+                                   const math::mat4& inverse_view_projection,
+                                   const math::vec4& aerial_perspective) noexcept
 {
     const float bottom = std::max(clouds.bottom, 0.0f);
     const float thickness = std::max(clouds.thickness, 1.0f);
@@ -435,5 +436,7 @@ rendering_engine::pack_cloud_block(const cloud_settings& clouds,
                             ground_height};
     std::copy(std::begin(values), std::end(values), block.begin());
     std::memcpy(block.data() + 36, inverse_view_projection.data(), sizeof(float) * 16);
+    block[52] = aerial_perspective.x;
+    block[53] = aerial_perspective.y;
     return block;
 }
