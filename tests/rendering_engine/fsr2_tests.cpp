@@ -422,7 +422,8 @@ TEST_CASE("fsr2 pass: a view at a render size FSR 2 does not run at renders with
     CHECK(smallest.y == doctest::Approx(-2.0f * (2.0f / 3.0f - 0.5f) / 32.0f));
 }
 
-TEST_CASE("fsr2 kernels: every kernel and the output copy compile for Vulkan and Direct3D 12")
+TEST_CASE("fsr2 kernels: every kernel and the output copy compile for Vulkan and Direct3D 12" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     for (const char* kernel : fsr2_kernels)
     {
@@ -447,7 +448,8 @@ TEST_CASE("fsr2 kernels: every kernel and the output copy compile for Vulkan and
     CHECK(dxil.front() == dxil_magic);
 }
 
-TEST_CASE("fsr2 kernels: the constant blocks are laid out as the C++ side writes them")
+TEST_CASE("fsr2 kernels: the constant blocks are laid out as the C++ side writes them" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // fsr2_constants as the kernels declare it: one struct of 20 members.
     const std::vector<uint32_t> expected{

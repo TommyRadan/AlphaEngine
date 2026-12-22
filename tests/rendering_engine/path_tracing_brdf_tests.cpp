@@ -233,7 +233,8 @@ TEST_CASE("path tracing brdf: nothing scatters from below the surface, and only 
     CHECK(re::path_tracing_bsdf(glass, v, vec3{-v.x, -v.y, -v.z}).y > 0.0f);
 }
 
-TEST_CASE("path tracing brdf: the shader include compiles to SPIR-V and DXIL")
+TEST_CASE("path tracing brdf: the shader include compiles to SPIR-V and DXIL" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const std::string source = "#include \"include/path_tracing_brdf.hlsli\"\n"

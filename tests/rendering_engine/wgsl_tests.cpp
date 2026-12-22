@@ -302,7 +302,7 @@ TEST_CASE("wgsl: a library shader compiles to WGSL with its push constants at th
 {
     namespace gpu = rendering_engine::gpu;
     const char* path = "passes/virtual_texture_feedback.hlsl";
-#if ALPHA_WITH_WEBGPU
+#if ALPHA_WITH_WEBGPU && !defined(__EMSCRIPTEN__)
     const std::vector<uint32_t> words =
         gpu::compile_library_shader(path, gpu::shader_stage::fragment, {}, gpu::shader_target::wgsl);
     const std::string_view text = gpu::wgsl_text(words);
@@ -310,7 +310,7 @@ TEST_CASE("wgsl: a library shader compiles to WGSL with its push constants at th
     CHECK(text.find("@group(3) @binding(200) var<uniform>") != std::string_view::npos);
     CHECK(text.find("var<immediate>") == std::string_view::npos);
 #else
-    // Without the WebGPU backend the build has no Tint to translate with.
+    // Without the WebGPU backend, or with the browser's, the build has no Tint to translate with.
     CHECK_THROWS_AS(gpu::compile_library_shader(path, gpu::shader_stage::fragment, {}, gpu::shader_target::wgsl),
                     std::runtime_error);
 #endif

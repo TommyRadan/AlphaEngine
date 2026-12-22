@@ -128,7 +128,8 @@ TEST_CASE("dxil reflection: code that is not a container, or a record that is ma
     }
 }
 
-TEST_CASE("dxil reflection: a vertex stage's input signature names every location it declares")
+TEST_CASE("dxil reflection: a vertex stage's input signature names every location it declares" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // Unlike SPIR-V, the signature keeps the UV the stage never reads; the
     // matrix takes a location per row and the array one per element, and
@@ -218,7 +219,8 @@ namespace
     }
 } // namespace
 
-TEST_CASE("dxil reflection: DXC's reflection names each resource's register, class and view")
+TEST_CASE("dxil reflection: DXC's reflection names each resource's register, class and view" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     gpu::shader_compile_options options;
     options.name = "reflection_test.hlsl";
@@ -261,7 +263,8 @@ TEST_CASE("dxil reflection: DXC's reflection names each resource's register, cla
     CHECK(reflect(vertex).instance_index);
 }
 
-TEST_CASE("dxil reflection: every precompiled library variant carries what DXC reflects of it")
+TEST_CASE("dxil reflection: every precompiled library variant carries what DXC reflects of it" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // shaders/variants.json, the variants a Release build precompiles: the
     // record alpha_shaderc appends to each reads back as DXC's reflection of

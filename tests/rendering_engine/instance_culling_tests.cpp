@@ -25,7 +25,7 @@ TEST_CASE("instance culling: the parameters match the kernel's std140 block")
     CHECK(sizeof(rendering_engine::mesh_instance) == 80);
 }
 
-TEST_CASE("instance culling: the kernel compiles")
+TEST_CASE("instance culling: the kernel compiles" * doctest::skip(!rendering_engine::gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const std::vector<uint32_t> spirv = rendering_engine::gpu::compile_library_shader(

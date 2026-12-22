@@ -121,7 +121,8 @@ TEST_CASE("vertex input: every location the stage reads that no layout declares 
     CHECK(gpu::select_vertex_input({}, std::vector<uint32_t>{0}).problems.find("location 0") != std::string::npos);
 }
 
-TEST_CASE("vertex input: a vertex stage that skips its format's UV declares no UV from its SPIR-V")
+TEST_CASE("vertex input: a vertex stage that skips its format's UV declares no UV from its SPIR-V" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // The format's layout as a material template declares it: the position
     // at 0, the UV at 1 and the normal at 2, with the stride each mesh binds.
@@ -155,7 +156,8 @@ TEST_CASE("vertex input: a vertex stage that skips its format's UV declares no U
           std::string::npos);
 }
 
-TEST_CASE("vertex input: the same stage keeps the UV its DXIL input signature declares")
+TEST_CASE("vertex input: the same stage keeps the UV its DXIL input signature declares" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const std::optional<rendering_engine::material_vertex_input> format =
         rendering_engine::material_vertex_layout(assets::vertex_format::position_uv_normal);

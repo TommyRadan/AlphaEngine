@@ -185,7 +185,8 @@ TEST_CASE("shader library: changed asset paths reports an edit, an addition and 
     }
 }
 
-TEST_CASE("shader library: an asset shader compiles against the engine's shader headers")
+TEST_CASE("shader library: an asset shader compiles against the engine's shader headers" *
+          doctest::skip(!rendering_engine::gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const content_fixture content{{"game/tint.hlsl"}};

@@ -294,7 +294,8 @@ TEST_CASE("shader compiler: an include is found beside its file, from the root, 
     }
 }
 
-TEST_CASE("fsr3 frame interpolation kernels: every kernel compiles for Vulkan and Direct3D 12")
+TEST_CASE("fsr3 frame interpolation kernels: every kernel compiles for Vulkan and Direct3D 12" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     for (const char* kernel : fsr3_kernels)
     {
@@ -310,7 +311,8 @@ TEST_CASE("fsr3 frame interpolation kernels: every kernel compiles for Vulkan an
     }
 }
 
-TEST_CASE("fsr3 frame interpolation kernels: the constant blocks are laid out as the C++ side writes them")
+TEST_CASE("fsr3 frame interpolation kernels: the constant blocks are laid out as the C++ side writes them" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // fsr3_fi_constants as the kernels declare it: FidelityFX's cbFI, 27
     // members.

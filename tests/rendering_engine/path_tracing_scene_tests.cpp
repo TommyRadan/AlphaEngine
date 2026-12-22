@@ -305,7 +305,8 @@ TEST_CASE("path tracing scene: an empty scene has no hierarchy")
 }
 
 TEST_CASE("path tracing scene: the tracer, through either traversal with or without its maps, and its resolve compile "
-          "to SPIR-V and DXIL")
+          "to SPIR-V and DXIL" *
+          doctest::skip(!rendering_engine::gpu::has_shader_compiler))
 {
     namespace gpu = rendering_engine::gpu;
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};

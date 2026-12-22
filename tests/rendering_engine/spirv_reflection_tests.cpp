@@ -74,7 +74,8 @@ namespace
     }
 } // namespace
 
-TEST_CASE("spirv reflection: a module's bindings come back with their groups, numbers, kinds and names")
+TEST_CASE("spirv reflection: a module's bindings come back with their groups, numbers, kinds and names" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const gpu::shader_reflection reflection = reflect(material_source, gpu::shader_stage::fragment);
     REQUIRE(reflection.bindings.size() == 4);
@@ -91,7 +92,8 @@ TEST_CASE("spirv reflection: a module's bindings come back with their groups, nu
     CHECK(reflection.push_constant_bytes == 4);
 }
 
-TEST_CASE("spirv reflection: storage images, writable buffers and bindless arrays are told apart")
+TEST_CASE("spirv reflection: storage images, writable buffers and bindless arrays are told apart" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const gpu::shader_reflection reflection =
         reflect("[[vk::binding(0, 0)]] [[vk::image_format(\"rgba16f\")]] RWTexture2D<float4> target;\n"
@@ -113,7 +115,8 @@ TEST_CASE("spirv reflection: storage images, writable buffers and bindless array
     CHECK(reflection.bindings[3].kind == gpu::reflected_kind::sampler);
 }
 
-TEST_CASE("spirv reflection: a vertex stage's inputs come back at every location they take")
+TEST_CASE("spirv reflection: a vertex stage's inputs come back at every location they take" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // The UV at location 1 is never read, so the compiler drops it; the
     // matrix takes a location per column and the array one per element,
@@ -138,7 +141,8 @@ TEST_CASE("spirv reflection: a vertex stage's inputs come back at every location
     CHECK(reflection.bindings.empty());
 }
 
-TEST_CASE("spirv reflection: an acceleration structure a ray query traces is reflected and checked by kind")
+TEST_CASE("spirv reflection: an acceleration structure a ray query traces is reflected and checked by kind" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const std::string source = "[[vk::binding(0, 0)]] RaytracingAccelerationStructure scene;\n"
                                "[[vk::binding(1, 0)]] RWStructuredBuffer<uint> hits;\n"
@@ -180,7 +184,8 @@ TEST_CASE("spirv reflection: a module that is not SPIR-V is not reflected")
     CHECK_FALSE(gpu::reflect_spirv(std::vector<uint32_t>{}).has_value());
 }
 
-TEST_CASE("spirv reflection: layouts that declare what the stage binds pass the check")
+TEST_CASE("spirv reflection: layouts that declare what the stage binds pass the check" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const gpu::shader_reflection reflection = reflect(material_source, gpu::shader_stage::fragment);
     const gpu::bind_group_layout_descriptor frame = layout({entry(0, gpu::binding_kind::uniform_buffer)});
@@ -189,7 +194,8 @@ TEST_CASE("spirv reflection: layouts that declare what the stage binds pass the 
     CHECK(check(reflection, gpu::shader_stage::fragment, {&frame, &material}).empty());
 }
 
-TEST_CASE("spirv reflection: every mismatch between a stage and its layouts is named")
+TEST_CASE("spirv reflection: every mismatch between a stage and its layouts is named" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const gpu::shader_reflection reflection = reflect(material_source, gpu::shader_stage::fragment);
     const gpu::bind_group_layout_descriptor frame = layout({entry(0, gpu::binding_kind::uniform_buffer)});
@@ -243,7 +249,8 @@ TEST_CASE("spirv reflection: every mismatch between a stage and its layouts is n
     }
 }
 
-TEST_CASE("spirv reflection: a texture at the top binding number and its sampler pair up and pass the check")
+TEST_CASE("spirv reflection: a texture at the top binding number and its sampler pair up and pass the check" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const uint32_t top = gpu::max_binding_number - 1;
     const std::string source = "[[vk::binding(" + std::to_string(top) + ", 2)]] Texture2D top_map;\n" +
@@ -263,7 +270,8 @@ TEST_CASE("spirv reflection: a texture at the top binding number and its sampler
     CHECK(check(reflection, gpu::shader_stage::fragment, {&empty, &empty, &materials}).empty());
 }
 
-TEST_CASE("spirv reflection: a texture read through another slot's sampler passes, its own sampler does not")
+TEST_CASE("spirv reflection: a texture read through another slot's sampler passes, its own sampler does not" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // albedo has its own sampler; detail is read through albedo's.
     const std::string shared_source =

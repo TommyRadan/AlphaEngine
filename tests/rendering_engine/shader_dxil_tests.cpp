@@ -115,7 +115,8 @@ TEST_CASE("dxil rewrite: a shader that traces rays inline is told apart by its i
     CHECK_FALSE(gpu::dxil_needs_ray_query("uint my_RayQuery_count; uint RayQuery2;"));
 }
 
-TEST_CASE("dxil: a compute shader with an inline ray query compiles for shader model 6.5")
+TEST_CASE("dxil: a compute shader with an inline ray query compiles for shader model 6.5" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const std::string source = "[[vk::binding(0, 1)]] RaytracingAccelerationStructure scene;\n"
                                "[[vk::binding(1, 1)]] RWStructuredBuffer<uint> hits;\n"
@@ -143,7 +144,8 @@ TEST_CASE("dxil: a compute shader with an inline ray query compiles for shader m
     CHECK(code[0] == dxil_magic);
 }
 
-TEST_CASE("dxil: every library variant the build precompiles compiles to DXIL")
+TEST_CASE("dxil: every library variant the build precompiles compiles to DXIL" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // shaders/variants.json, the variants a Release build precompiles,
     // covers every pass and material: each library one must compile for
@@ -178,7 +180,8 @@ TEST_CASE("dxil: every library variant the build precompiles compiles to DXIL")
     CHECK(compiled > 0);
 }
 
-TEST_CASE("dxil: a task and a mesh stage compile to DXIL, their varyings named by location")
+TEST_CASE("dxil: a task and a mesh stage compile to DXIL, their varyings named by location" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // A task stage that launches one mesh workgroup, and a mesh stage that
     // writes one triangle from a storage buffer and a pushed index for the
@@ -244,7 +247,8 @@ float4 ps_main([[vk::location(0)]] float3 colour : COLOR) : SV_Target0
     }
 }
 
-TEST_CASE("dxil: a DXIL compile defines that the vertex index leaves out the base vertex, and a SPIR-V one does not")
+TEST_CASE("dxil: a DXIL compile defines that the vertex index leaves out the base vertex, and a SPIR-V one does not" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     // Direct3D 12's SV_VertexID of an indexed draw leaves out the base
     // vertex, Vulkan's counts it: a stage that hands on a vertex index of

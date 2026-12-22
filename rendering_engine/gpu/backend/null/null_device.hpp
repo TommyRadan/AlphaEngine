@@ -22,6 +22,7 @@
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
+#include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/spirv_reflection.hpp>
 
 namespace rendering_engine::gpu::backend::null
@@ -97,9 +98,9 @@ namespace rendering_engine::gpu::backend::null
 
         /**
          * @brief Whether the device asks for its shaders' code, SPIR-V, and holds every pipeline to what that code
-         *        binds (on by default, as the unit tests build on it), or for none
-         *        (@c gpu::shader_target::none): a headless engine's device, which runs no shader, needs neither
-         *        the shader compiler nor a precompiled variant.
+         *        binds (on by default where the build has the shader compiler, as the unit tests build on it), or
+         *        for none (@c gpu::shader_target::none): a headless engine's device, which runs no shader, needs
+         *        neither the shader compiler nor a precompiled variant.
          */
         void set_compiles_shaders(bool compiles) noexcept
         {
@@ -290,7 +291,7 @@ namespace rendering_engine::gpu::backend::null
         float m_texture_anisotropy{1.0f};
         std::set<uint64_t> m_compute_pipelines;
         bool m_runs_compute{false};
-        bool m_compiles_shaders{true};
+        bool m_compiles_shaders{gpu::has_shader_compiler};
         std::size_t m_dispatches{0};
         std::size_t m_submits{0};
         rendering_engine::gpu::buffer m_upload_buffer{};

@@ -196,7 +196,8 @@ TEST_CASE("shader compiler: every stage has its HLSL entry point")
     CHECK(gpu::default_entry_point(gpu::shader_stage::compute) == "cs_main");
 }
 
-TEST_CASE("shader compiler: DXC compiles HLSL to SPIR-V from the stage's entry point")
+TEST_CASE("shader compiler: DXC compiles HLSL to SPIR-V from the stage's entry point" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const std::vector<uint32_t> spirv =
@@ -211,7 +212,7 @@ TEST_CASE("shader compiler: DXC compiles HLSL to SPIR-V from the stage's entry p
     CHECK(gpu::compile_hlsl_to_spirv(solid_pixel_shader, gpu::shader_stage::fragment, named).front() == spirv_magic);
 }
 
-TEST_CASE("shader compiler: an HLSL compile takes its definitions")
+TEST_CASE("shader compiler: an HLSL compile takes its definitions" * doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const std::string_view source = "#ifndef TINT\n"
@@ -229,7 +230,8 @@ TEST_CASE("shader compiler: an HLSL compile takes its definitions")
     CHECK(gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, options).front() == spirv_magic);
 }
 
-TEST_CASE("shader compiler: a failed HLSL compile throws DXC's diagnostics with the shader's name and stage")
+TEST_CASE("shader compiler: a failed HLSL compile throws DXC's diagnostics with the shader's name and stage" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     gpu::shader_compile_options options{};
@@ -249,7 +251,8 @@ TEST_CASE("shader compiler: a failed HLSL compile throws DXC's diagnostics with 
     CHECK(message.find("undeclared_value") != std::string::npos);
 }
 
-TEST_CASE("shader compiler: an HLSL library shader includes by library path and binds through bindings.hlsli")
+TEST_CASE("shader compiler: an HLSL library shader includes by library path and binds through bindings.hlsli" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const content_fixture content{{"game/tint.hlsl", "game/include/tint_common.hlsli"}};
@@ -278,7 +281,8 @@ TEST_CASE("shader compiler: an HLSL library shader includes by library path and 
           std::vector<std::string>{"game/tint.hlsl", "game/include/tint_common.hlsli", "include/bindings.hlsli"});
 }
 
-TEST_CASE("shader compiler: an include the library does not hold fails the HLSL compile")
+TEST_CASE("shader compiler: an include the library does not hold fails the HLSL compile" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     gpu::shader_compile_options options{};
@@ -290,7 +294,8 @@ TEST_CASE("shader compiler: an include the library does not hold fails the HLSL 
                     std::runtime_error);
 }
 
-TEST_CASE("shader compiler: the disk cache serves a repeated HLSL compile and keys on the entry point")
+TEST_CASE("shader compiler: the disk cache serves a repeated HLSL compile and keys on the entry point" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::temporary_directory cache_directory;
     gpu::set_shader_cache_directory(cache_directory.path());
@@ -315,7 +320,8 @@ TEST_CASE("shader compiler: the disk cache serves a repeated HLSL compile and ke
     CHECK(after.misses - before.misses == 2);
 }
 
-TEST_CASE("shader compiler: compiles on several threads at once give what one thread gives, each counted once")
+TEST_CASE("shader compiler: compiles on several threads at once give what one thread gives, each counted once" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::temporary_directory cache_directory;
     gpu::set_shader_cache_directory(cache_directory.path());
@@ -373,7 +379,8 @@ TEST_CASE("shader compiler: compiles on several threads at once give what one th
     CHECK(compiled[0] != compiled[1]);
 }
 
-TEST_CASE("shader compiler: HLSL buffers follow the std140 layout the C++ side writes")
+TEST_CASE("shader compiler: HLSL buffers follow the std140 layout the C++ side writes" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     // DXC's relaxed packing would put b at 4; std140 aligns a float3 to 16.
@@ -451,7 +458,8 @@ namespace
     };
 } // namespace
 
-TEST_CASE("shader compiler: the binary store serves a compile the disk cache lacks, and a compile writes it")
+TEST_CASE("shader compiler: the binary store serves a compile the disk cache lacks, and a compile writes it" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     memory_store store;
