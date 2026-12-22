@@ -1150,6 +1150,27 @@ jobs:
           crate --project far-crate/project.json --screenshot far-crate-far.png 2>&1 | tee far-crate-far.log
           crate --project far-crate/near.project.json --screenshot far-crate-near.png 2>&1 | tee far-crate-near.log
           python3 scripts/compare_capture.py image far-crate-far.png far-crate-near.png --max-differing 0.01
+      # Depth from a metre to 100 km (tests/fixtures/depth_range): pairs of
+      # panels a ten-thousandth of their distance apart, 1 m, 1 km and
+      # 100 km from a camera with its near plane at 0.5 m and no far plane.
+      # check_depth_range.py fails unless every pixel shows the panel in
+      # front, printing how many do not.
+      - name: Check a view's depth from a metre to 100 km
+        if: matrix.tool
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          suffix=""
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            suffix=".exe"
+          fi
+          python="$(command -v python3 || command -v python)"
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native${suffix}"
+          ${{ matrix.launcher }} "${game}" --project tests/fixtures/depth_range ${{ matrix.run_args }} \
+            --width 640 --height 360 --frames 30 --frame-time 0.0166667 --bloom off --auto-exposure off \
+            --fail-on-error --screenshot depth-range.pfm 2>&1 | tee depth-range.log
+          "${python}" tests/fixtures/depth_range/check_depth_range.py depth-range.pfm
       # HDR output's tonemap (tests/fixtures/hdr_output): float captures of
       # the frame with HDR output off and on (scRGB, a peak of 400 nits over
       # a paper white of 100), which check_hdr.py compares: the mid-grey box

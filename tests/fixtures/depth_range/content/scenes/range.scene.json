@@ -1,0 +1,240 @@
+{
+    "format": "alphaengine.scene",
+    "version": 4,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "front_1m",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [1.0045315, 0.5556996, 0.0],
+                "rotation": [0.976296, 0.0, 0.0, 0.2164396],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.01x0.4x0.4:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.0, 0.0, 0.0, 1.0],
+                                "roughness": 1.0,
+                                "metallic": 0.0,
+                                "emissive": [0.05, 0.6, 0.05],
+                                "emissive_intensity": 1.0
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "name": "back_1m",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [1.0046222, 0.5557419, 0.0],
+                "rotation": [0.976296, 0.0, 0.0, 0.2164396],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.01x0.6x0.6:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.0, 0.0, 0.0, 1.0],
+                                "roughness": 1.0,
+                                "metallic": 0.0,
+                                "emissive": [0.6, 0.05, 0.05],
+                                "emissive_intensity": 1.0
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "name": "front_1km",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [1004.5315389, -56.1591743, 0.0],
+                "rotation": [0.976296, 0.0, 0.0, 0.2164396],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:10x400x400:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.0, 0.0, 0.0, 1.0],
+                                "roughness": 1.0,
+                                "metallic": 0.0,
+                                "emissive": [0.05, 0.6, 0.05],
+                                "emissive_intensity": 1.0
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 4,
+            "name": "back_1km",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [1004.6221697, -56.1169124, 0.0],
+                "rotation": [0.976296, 0.0, 0.0, 0.2164396],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:10x600x600:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.0, 0.0, 0.0, 1.0],
+                                "roughness": 1.0,
+                                "metallic": 0.0,
+                                "emissive": [0.6, 0.05, 0.05],
+                                "emissive_intensity": 1.0
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 5,
+            "name": "front_100km",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [100453.1538935, -63888.1830108, 0.0],
+                "rotation": [0.976296, 0.0, 0.0, 0.2164396],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:1000x40000x40000:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.0, 0.0, 0.0, 1.0],
+                                "roughness": 1.0,
+                                "metallic": 0.0,
+                                "emissive": [0.05, 0.6, 0.05],
+                                "emissive_intensity": 1.0
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 6,
+            "name": "back_100km",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [100462.2169714, -63883.9568282, 0.0],
+                "rotation": [0.976296, 0.0, 0.0, 0.2164396],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:1000x60000x60000:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.0, 0.0, 0.0, 1.0],
+                                "roughness": 1.0,
+                                "metallic": 0.0,
+                                "emissive": [0.6, 0.05, 0.05],
+                                "emissive_intensity": 1.0
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 7,
+            "name": "camera",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 1.0,
+                        "near_clip": 0.5,
+                        "far_clip": 200000.0,
+                        "infinite_far": true,
+                        "depth_of_field": false,
+                        "focus_distance": 10.0,
+                        "aperture": 2.8,
+                        "focal_length": 50.0,
+                        "blade_count": 0,
+                        "blade_rotation": 0.0,
+                        "lens_flare": 0.0,
+                        "chromatic_aberration": 0.0,
+                        "vignette": 0.0,
+                        "film_grain": 0.0,
+                        "sharpen": 0.0,
+                        "priority": 0,
+                        "main": true,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                }
+            ]
+        },
+        {
+            "id": 8,
+            "name": "sky",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "ambient",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 0.1
+                    }
+                }
+            ]
+        }
+    ]
+}

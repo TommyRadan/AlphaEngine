@@ -618,6 +618,15 @@ jobs:
             echo "::endgroup::"
           done
 
+      # The same check as the build job's of the other backends.
+      - name: Check a view's depth from a metre to 100 km
+        run: |
+          set -euo pipefail
+          xvfb-run -a "${RUNNER_TEMP}/consumer/bin/native_game/alpha_consumer_native" \
+            --project tests/fixtures/depth_range --backend webgpu --width 640 --height 360 --frames 30 \
+            --frame-time 0.0166667 --bloom off --auto-exposure off --fail-on-error --screenshot depth-range.pfm
+          python3 tests/fixtures/depth_range/check_depth_range.py depth-range.pfm
+
   result:
     name: PR checks
     if: always() && github.event_name == 'pull_request'
