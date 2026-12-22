@@ -1383,7 +1383,9 @@ jobs:
             binaries+=("$(find build-consumer -name 'libAlphaEngine.so' | head -1)")
           fi
           for binary in "${binaries[@]}"; do
-            symbols=$(nm -C "${binary}")
+            # The names alone: a function that takes a pointer to a type of a
+            # left-out feature names it among its parameters.
+            symbols=$(nm -C "${binary}" | sed 's/(anonymous namespace)/{anonymous}/g; s/(.*//')
             for pattern in ${{ matrix.absent_symbols }}; do
               if grep -F -- "${pattern}" <<< "${symbols}" | head -5 | grep . ; then
                 echo "${binary} links '${pattern}'" >&2
