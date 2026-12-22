@@ -650,6 +650,9 @@ namespace runtime
         // Reverse of construction order: input was made after audio, so it goes first here.
         input.reset();
 #if ALPHA_WITH_AUDIO
+        // The players stop their voices in the mixer as they go.
+        music.reset();
+        sounds.reset();
         audio_middleware.reset();
         audio.reset();
 #endif
