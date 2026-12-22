@@ -275,6 +275,10 @@ void runtime::scripting::bind_events(script_host::state& host)
             owner->dispatch(*event.object, "on_smart_object_use", args);
         }));
 #if ALPHA_WITH_AUDIO
+    forward<core::audio_unlocked>(host,
+                                  "audio_unlocked",
+                                  [](sol::state_view& view, const core::audio_unlocked&)
+                                  { return sol::make_object(view, sol::lua_nil); });
     forward<runtime::music_beat>(host,
                                  "music_beat",
                                  [](sol::state_view& view, const runtime::music_beat& event)
@@ -358,10 +362,6 @@ void runtime::scripting::bind_events(script_host::state& host)
                                      "pointer_lock_lost",
                                      [](sol::state_view& view, const core::pointer_lock_lost&)
                                      { return sol::make_object(view, sol::lua_nil); });
-    forward<core::audio_unlocked>(host,
-                                  "audio_unlocked",
-                                  [](sol::state_view& view, const core::audio_unlocked&)
-                                  { return sol::make_object(view, sol::lua_nil); });
     forward<runtime::locale_changed>(host,
                                      "locale_changed",
                                      [](sol::state_view& view, const runtime::locale_changed& event)
