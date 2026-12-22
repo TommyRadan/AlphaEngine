@@ -41,10 +41,10 @@
  *   application runs, as it resolved it (see @ref project_info), set before
  *   @ref tool::init.
  * - **The settings' sources.** @ref tool_context::settings_sources, which
- *   layer gave each registered setting its value (the compiled default,
- *   the project, the user's settings file, the environment or the command
- *   line), as @c core::load_settings resolved them, set before
- *   @ref tool::init.
+ *   layer gave each registered setting its value (the compiled default, the
+ *   graphics backend's preset, the project, the user's settings file, the
+ *   environment or the command line), as @c core::load_settings resolved
+ *   them, set before @ref tool::init.
  * - **The engine.** @ref tool_context::scenes, @ref tool_context::asset_database
  *   and @ref tool_context::renderer (whose world holds the views and their
  *   proxies), and @ref tool_context::engine for every other subsystem.

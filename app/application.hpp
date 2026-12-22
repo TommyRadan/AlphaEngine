@@ -76,15 +76,17 @@ namespace app
      * the project it picked, and what named it, from their @c tool::init on
      * (@c runtime::tool_context::project).
      *
-     * It then resolves the settings — the compiled defaults, the project's
-     * content root and default settings, the user's @c settings.json, the
-     * environment and the command line, each overriding the one before (see
-     * @c core::load_settings), the game's own sections (@ref add_settings)
-     * with the engine's — and answers @c --help. It loads the project's
-     * game module libraries, whose modules join the ones the executable
-     * offers (app/module_libraries.hpp), and unloads them once the engine is
-     * gone. It refuses a project that names a game module the executable
-     * does not offer, unless the executable allowed it
+     * It then resolves the settings — the compiled defaults, what the
+     * graphics backend starts with (rendering_engine/graphics_preset.hpp),
+     * the project's content root and default settings, the user's
+     * @c settings.json, the environment and the command line, each
+     * overriding the one before (see @c core::load_settings), the game's own
+     * sections (@ref add_settings) with the engine's — and answers
+     * @c --help. It loads the project's game module libraries, whose modules
+     * join the ones the executable offers (app/module_libraries.hpp), and
+     * unloads them once the engine is gone. It refuses a project that names
+     * a game module the executable does not offer, unless the executable
+     * allowed it
      * (@ref allow_missing_modules), which skips the module with a warning
      * (app/project_modules.hpp). It makes the tools
      * registered with @ref add_tool, constructs the engine with them in that

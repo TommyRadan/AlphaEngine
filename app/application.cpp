@@ -32,6 +32,7 @@
 #include <platform/crash_handler.hpp>
 #include <platform/platform.hpp>
 #include <platform/window.hpp>
+#include <rendering_engine/graphics_preset.hpp>
 #include <runtime/content_chunks.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
@@ -346,8 +347,9 @@ namespace app
 
         // Every module declares its own settings section against one shared registry (a fixed order that
         // decides --help's layout and the log lines below; see runtime::register_engine_settings), then
-        // core::load_settings resolves it: compiled defaults, the project's, the settings file, the environment,
-        // then the command line. --help is answered here, before the engine and its window are ever constructed.
+        // core::load_settings resolves it: compiled defaults, the running backend's preset, the project's, the
+        // settings file, the environment, then the command line. --help is answered here, before the engine and its
+        // window are ever constructed.
         runtime::engine_settings engine_settings;
         core::settings_registry registry;
         runtime::register_engine_settings(registry, engine_settings);
@@ -363,7 +365,12 @@ namespace app
             static_cast<int>(options.arguments.size()),
             options.arguments.data(),
             [] { return platform::pref_path("AlphaEngine", "AlphaEngine"); },
-            project_layers);
+            project_layers,
+            [&engine_settings]
+            {
+                return rendering_engine::graphics_preset(
+                    rendering_engine::running_graphics_backend(engine_settings.graphics.backend));
+            });
         if (startup.help_requested)
         {
             const std::string leading_options = std::string{k_project_help} + m_settings->help_lines();
