@@ -28,7 +28,9 @@
  * file. @c "order" places the object among its siblings: the objects are
  * joined by ascending order, ties broken by GUID. The nodes are a scene
  * file's node entries (runtime/scene_serializer.hpp), the object's own node
- * first, with no parent, and their ids local to the file.
+ * first, with no parent, and their ids local to the file. A tile that a
+ * world's partition cuts from an object (assets/world_partition.hpp) names
+ * that object's GUID in @c "cut_from" beside its own.
  *
  * Joining (@ref join_scene_objects) gives the whole form of the same scene:
  * the objects' nodes in order, renumbered to be unique, each object's own
@@ -105,6 +107,8 @@ namespace assets
         core::guid id;
         /** @brief Its @c "order", or NaN when the file has none. */
         double order{std::numeric_limits<double>::quiet_NaN()};
+        /** @brief The object a world's partition cut it from, its @c "cut_from"; nil for an object of its own. */
+        core::guid cut_from;
     };
 
     /**

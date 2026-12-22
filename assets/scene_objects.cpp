@@ -85,8 +85,8 @@ namespace assets
             return out;
         }
 
-        // Takes an object file's top-level "guid" and "order", stopping at its nodes once it has both, so a large
-        // object's nodes are not parsed.
+        // Takes an object file's top-level "guid", "order" and "cut_from", stopping at its nodes once it has the
+        // first two, so a large object's nodes are not parsed; a partition writes "cut_from" above them.
         struct header_reader final : json::json_sax_t
         {
             scene_object_header header;
@@ -124,6 +124,10 @@ namespace assets
                 if (m_depth == 1 && m_key == "guid")
                 {
                     header.id = core::guid::parse(text).value_or(core::guid{});
+                }
+                else if (m_depth == 1 && m_key == "cut_from")
+                {
+                    header.cut_from = core::guid::parse(text).value_or(core::guid{});
                 }
                 return true;
             }
