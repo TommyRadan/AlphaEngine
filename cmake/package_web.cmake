@@ -83,10 +83,12 @@ if(SINGLE_THREADED)
             file(COPY_FILE "${SINGLE_THREADED}/${file}" "${FOLDER}/single-threaded/${file}")
         endif()
     endforeach()
-    # The page's own script tag, which Emscripten writes into the shell's {{{ SCRIPT }}}, becomes the loader.
+    # The page's own script tag, which Emscripten writes into the shell's {{{ SCRIPT }}}, becomes the loader. An
+    # optimised build minifies the page, which takes the quotes from the tag's attributes.
     file(READ "${FOLDER}/${PAGE}" page_text)
     string(REGEX REPLACE "([][+.*?^$()|\\])" "\\\\\\1" name_pattern "${name}")
-    set(tag_pattern "<script[^>]*src=\"${name_pattern}\\.js\"[^>]*></script>")
+    set(tag_pattern
+        "<script[^>]*src=(\"${name_pattern}\\.js\"[^>]*|${name_pattern}\\.js( [^>]*)?)></script>")
     string(REGEX MATCH "${tag_pattern}" tag "${page_text}")
     if(NOT tag)
         message(FATAL_ERROR "package_web.cmake: ${PAGE} has no <script src=\"${name}.js\"> to load the builds from")
