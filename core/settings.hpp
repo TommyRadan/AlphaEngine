@@ -3,9 +3,10 @@
 
 /**
  * @file settings.hpp
- * @brief Top-level settings resolution: compiled defaults (each module's own struct), then the caller's base
- *        layers (a project's defaults), then `<pref path>/settings.json`, then the `ALPHAENGINE_*` environment
- *        variables, then the command line, each layer overriding the one before it.
+ * @brief Top-level settings resolution: compiled defaults (each module's own struct), then the caller's preset
+ *        (what the graphics backend starts with), then its base layers (a project's defaults), then
+ *        `<pref path>/settings.json`, then the `ALPHAENGINE_*` environment variables, then the command line, each
+ *        layer overriding the one before it.
  *
  * Every domain struct (window, graphics, post-processing, input, ...) is owned and defined by the module it
  * configures; this file only drives the resolution and owns the three command-line options that are not
@@ -56,11 +57,11 @@ namespace core
     };
 
     /**
-     * @brief Resolves every field @p registry holds: compiled defaults, then @p base_layers, then `settings.json`
-     *        in the per-user preference directory (or the file named by @c --settings), then the `ALPHAENGINE_*`
-     *        environment variables, then the command line. A missing or malformed file or layer and any
-     *        unrecognised value are logged and skipped, never fatal. Applies @c --log-level to @ref core::logging
-     *        on the way and logs every section's resolved values once at INFO
+     * @brief Resolves every field @p registry holds: compiled defaults, then @p preset, then @p base_layers, then
+     *        `settings.json` in the per-user preference directory (or the file named by @c --settings), then the
+     *        `ALPHAENGINE_*` environment variables, then the command line. A missing or malformed file or layer and
+     *        any unrecognised value are logged and skipped, never fatal. Applies @c --log-level to
+     *        @ref core::logging on the way and logs every section's resolved values once at INFO
      *        (@ref settings_registry::log_all_resolved). Requires @c LOG_INIT to have run and @p registry to
      *        already hold every module's registered section (see @ref settings_registry::add_section).
      * @param argc           Argument count as given to @c main.
@@ -70,12 +71,17 @@ namespace core
      *                       the settings file is read from there: not for @c --help, nor with @c --settings.
      * @param base_layers    Documents in the shape of `settings.json`, applied in order on top of the compiled
      *                       defaults and below the settings file: the defaults the application's project declares.
+     * @param preset         Returns a document in the shape of `settings.json` that takes the compiled defaults'
+     *                       place, under every other layer; empty for none. Called once the other layers have
+     *                       applied, since what picks a preset (the graphics backend) is a setting itself, with
+     *                       every field at the value they gave it.
      */
     settings_load_result load_settings(const settings_registry& registry,
                                        int argc,
                                        char* const argv[],
                                        const std::function<std::filesystem::path()>& pref_directory,
-                                       std::span<const std::string> base_layers = {});
+                                       std::span<const std::string> base_layers = {},
+                                       const std::function<std::string()>& preset = {});
 
     /**
      * @brief Writes @p values as the section @p section of the settings file @p file: the file is read (a

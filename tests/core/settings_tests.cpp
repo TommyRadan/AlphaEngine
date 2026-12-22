@@ -590,6 +590,7 @@ TEST_CASE("load_settings: --help leaves the record empty")
 TEST_CASE("settings_layer_name: names each layer as load_settings applies it")
 {
     CHECK(std::string_view{core::settings_layer_name(core::settings_layer::compiled_default)} == "compiled default");
+    CHECK(std::string_view{core::settings_layer_name(core::settings_layer::preset)} == "preset");
     CHECK(std::string_view{core::settings_layer_name(core::settings_layer::project)} == "project");
     CHECK(std::string_view{core::settings_layer_name(core::settings_layer::settings_file)} == "settings file");
     CHECK(std::string_view{core::settings_layer_name(core::settings_layer::environment)} == "environment");
@@ -724,4 +725,62 @@ TEST_CASE("load_settings: base layers apply in order, above the defaults and bel
     CHECK(values.count == 5);
     CHECK(values.label == "file");
     CHECK(values.scale == 1.0f);
+}
+
+TEST_CASE("load_settings: the preset lies above the compiled defaults and under every other layer")
+{
+    tests::temporary_directory directory;
+    directory.write_file("settings.json", R"({"sample": {"scale": 2}})");
+    const tests::scoped_environment_variable count{"ALPHAENGINE_TEST_COUNT", std::nullopt};
+    const tests::scoped_environment_variable label{"ALPHAENGINE_TEST_LABEL", std::nullopt};
+    const tests::scoped_environment_variable scale{"ALPHAENGINE_TEST_SCALE", std::nullopt};
+    const tests::scoped_environment_variable enabled{"ALPHAENGINE_TEST_ENABLED", std::nullopt};
+    const tests::scoped_environment_variable taste{"ALPHAENGINE_TEST_TASTE", "chocolate"};
+
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+
+    // The command line picks the preset, which names every field and one the registry does not hold.
+    const std::vector<std::string> project = {R"({"sample": {"count": 6}})"};
+    const char* argv[] = {"alpha_tests", "--test-label", "command line", nullptr};
+    const core::settings_load_result result = core::load_settings(
+        registry,
+        3,
+        const_cast<char* const*>(argv),
+        [&] { return directory.path(); },
+        project,
+        [&]
+        {
+            CHECK(values.label == "command line");
+            CHECK(values.count == 6);
+            return std::string{R"({"sample": {"enabled": true, "count": 3, "scale": 0.5, "label": "preset",
+                                              "taste": "strawberry", "missing": 1}})"};
+        });
+    CHECK(values.enabled);
+    CHECK(values.count == 6);
+    CHECK(values.scale == 2.0f);
+    CHECK(values.label == "command line");
+    CHECK(values.taste == flavour::chocolate);
+    CHECK_FALSE(values.strict);
+
+    const core::settings_value_source* enabled_source = result.sources.find("sample", "enabled");
+    REQUIRE(enabled_source != nullptr);
+    CHECK(enabled_source->layer == core::settings_layer::preset);
+    CHECK(enabled_source->value == true);
+
+    // The record keeps the preset's value under the layer that overrides it, in the layers' order.
+    const core::settings_value_source* count_source = result.sources.find("sample", "count");
+    REQUIRE(count_source != nullptr);
+    CHECK(count_source->layer == core::settings_layer::project);
+    CHECK(count_source->value == 6);
+    REQUIRE(count_source->layers.size() == 3);
+    CHECK(count_source->layers[0].layer == core::settings_layer::compiled_default);
+    CHECK(count_source->layers[1].layer == core::settings_layer::preset);
+    CHECK(count_source->layers[1].value == 3);
+    CHECK(count_source->layers[2].layer == core::settings_layer::project);
+
+    const core::settings_value_source* strict_source = result.sources.find("sample", "strict");
+    REQUIRE(strict_source != nullptr);
+    CHECK(strict_source->layer == core::settings_layer::compiled_default);
 }

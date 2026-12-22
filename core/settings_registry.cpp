@@ -572,6 +572,24 @@ namespace core
         }
     }
 
+    void settings_registry::apply_preset(std::string_view text, settings_sources& sources) const
+    {
+        // Applied as any document is, then the fields the layers above it named take their values back.
+        std::vector<settings_value_source> named;
+        for (const settings_value_source& source : sources.values())
+        {
+            if (source.layer > settings_layer::preset)
+            {
+                named.push_back(source);
+            }
+        }
+        apply_json(text, settings_layer::preset, &sources);
+        for (const settings_value_source& source : named)
+        {
+            set_value(source.section + "." + source.key, source.value);
+        }
+    }
+
     std::string settings_registry::help_lines_for(std::string_view section_name) const
     {
         const auto section_it =

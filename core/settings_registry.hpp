@@ -260,6 +260,13 @@ namespace core
          *         each field in @p sources, when given. */
         void apply_command_line(const settings_command_line_result& result, settings_sources* sources = nullptr) const;
 
+        /**
+         * @brief Applies @p text, a `settings.json`-shaped document, under the layers @p sources records: a field
+         *        only the compiled default gave a value takes the document's, and one a layer named keeps its own.
+         *        Both are noted in @p sources as coming from @ref settings_layer::preset.
+         */
+        void apply_preset(std::string_view text, settings_sources& sources) const;
+
         /** @brief The `--help` lines of every field in the section named @p section_name, in registration
          *         order, concatenated verbatim; empty when no such section is registered. */
         std::string help_lines_for(std::string_view section_name) const;

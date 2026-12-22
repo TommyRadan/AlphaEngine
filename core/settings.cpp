@@ -135,7 +135,8 @@ namespace core
                                        int argc,
                                        char* const argv[],
                                        const std::function<std::filesystem::path()>& pref_directory,
-                                       std::span<const std::string> base_layers)
+                                       std::span<const std::string> base_layers,
+                                       const std::function<std::string()>& preset)
     {
         settings_load_result result;
 
@@ -178,6 +179,10 @@ namespace core
         }
         registry.apply_environment([](const char* name) { return std::getenv(name); }, &result.sources);
         registry.apply_command_line(options, &result.sources);
+        if (const std::string document = preset ? preset() : std::string{}; !document.empty())
+        {
+            registry.apply_preset(document, result.sources);
+        }
 
         if (options.log_level.has_value())
         {

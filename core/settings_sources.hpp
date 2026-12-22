@@ -30,6 +30,7 @@ namespace core
     enum class settings_layer
     {
         compiled_default, /**< The value the owning module's struct is constructed with. */
+        preset,           /**< The preset @ref load_settings is handed, under every layer a game or a user writes. */
         project,          /**< The project's @c settings (the base layers @ref load_settings is handed). */
         settings_file,    /**< The user's `settings.json` in the preference directory, or the file @c --settings
                                names. */
@@ -109,7 +110,8 @@ namespace core
 
         /**
          * @brief Notes that @p layer gave the field @p key of @p section the value @p value, which is now its
-         *        effective one. A field with no record is ignored.
+         *        effective one, unless a layer above @p layer gave it one already: the value then goes under that
+         *        layer's. A field with no record is ignored.
          */
         void record(std::string_view section, std::string_view key, settings_layer layer, nlohmann::json value);
 
