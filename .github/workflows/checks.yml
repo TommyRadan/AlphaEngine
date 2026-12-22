@@ -627,6 +627,23 @@ jobs:
             --frame-time 0.0166667 --bloom off --auto-exposure off --fail-on-error --screenshot depth-range.pfm
           python3 tests/fixtures/depth_range/check_depth_range.py depth-range.pfm
 
+      # At WebGPU's default limits the surfaces take the reduced lit path,
+      # which estimates the air without its volume.
+      - name: Check the air in front of far terrain
+        run: |
+          set -euo pipefail
+          for limits in adapter core; do
+            for frames in 25 55; do
+              xvfb-run -a "${RUNNER_TEMP}/consumer/bin/native_game/alpha_consumer_native" \
+                --project tests/fixtures/aerial_perspective --backend webgpu --webgpu-limits "${limits}" \
+                --reduced-lit-path on --width 640 --height 360 --frames "${frames}" --frame-time 0.0166667 \
+                --tonemap none --bloom off --auto-exposure off --fail-on-error \
+                --screenshot "aerial-${limits}-${frames}.pfm"
+            done
+            python3 tests/fixtures/aerial_perspective/check_aerial_perspective.py \
+              "aerial-${limits}-25.pfm" "aerial-${limits}-55.pfm"
+          done
+
   result:
     name: PR checks
     if: always() && github.event_name == 'pull_request'

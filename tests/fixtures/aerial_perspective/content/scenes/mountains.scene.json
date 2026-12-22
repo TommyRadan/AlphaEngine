@@ -1,0 +1,239 @@
+{
+    "format": "alphaengine.scene",
+    "version": 4,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "mountain_1km",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [877.583, 479.426, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "terrain",
+                    "fields": {
+                        "apron": false,
+                        "heightmap": "",
+                        "splat_map": "",
+                        "size": 500.0,
+                        "height_scale": 150.0,
+                        "layer0_albedo": "",
+                        "layer0_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer1_albedo": "",
+                        "layer1_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer2_albedo": "",
+                        "layer2_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer3_albedo": "",
+                        "layer3_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer_scale": [8.0, 8.0, 8.0, 8.0],
+                        "layer_roughness": [0.9, 0.9, 0.9, 0.9],
+                        "virtual_albedo": "",
+                        "virtual_texels_per_metre": 0.0,
+                        "lod_distance": 2.0,
+                        "casts_shadow": false,
+                        "joined_edges": 0,
+                        "source_size": 0.0,
+                        "source_offset": [0.0, 0.0]
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/mountain.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "name": "mountain_10km",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [10000.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "terrain",
+                    "fields": {
+                        "apron": false,
+                        "heightmap": "",
+                        "splat_map": "",
+                        "size": 5000.0,
+                        "height_scale": 1500.0,
+                        "layer0_albedo": "",
+                        "layer0_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer1_albedo": "",
+                        "layer1_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer2_albedo": "",
+                        "layer2_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer3_albedo": "",
+                        "layer3_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer_scale": [8.0, 8.0, 8.0, 8.0],
+                        "layer_roughness": [0.9, 0.9, 0.9, 0.9],
+                        "virtual_albedo": "",
+                        "virtual_texels_per_metre": 0.0,
+                        "lod_distance": 2.0,
+                        "casts_shadow": false,
+                        "joined_edges": 0,
+                        "source_size": 0.0,
+                        "source_offset": [0.0, 0.0]
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/mountain.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "name": "mountain_60km",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [52654.954, -28765.532, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "terrain",
+                    "fields": {
+                        "apron": false,
+                        "heightmap": "",
+                        "splat_map": "",
+                        "size": 30000.0,
+                        "height_scale": 9000.0,
+                        "layer0_albedo": "",
+                        "layer0_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer1_albedo": "",
+                        "layer1_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer2_albedo": "",
+                        "layer2_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer3_albedo": "",
+                        "layer3_color": [0.16, 0.12, 0.09, 1.0],
+                        "layer_scale": [8.0, 8.0, 8.0, 8.0],
+                        "layer_roughness": [0.9, 0.9, 0.9, 0.9],
+                        "virtual_albedo": "",
+                        "virtual_texels_per_metre": 0.0,
+                        "lod_distance": 2.0,
+                        "casts_shadow": false,
+                        "joined_edges": 0,
+                        "source_size": 0.0,
+                        "source_offset": [0.0, 0.0]
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/mountain.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 4,
+            "name": "ground",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, -50.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:3e+05x3e+05x100:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.16, 0.12, 0.09, 1.0],
+                                "roughness": 1.0,
+                                "metallic": 0.0
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 5,
+            "name": "camera",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 30.0],
+                "rotation": [0.9987503, -0.0, -0.0499792, -0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 0.8,
+                        "near_clip": 0.5,
+                        "far_clip": 10000.0,
+                        "infinite_far": true,
+                        "depth_of_field": false,
+                        "focus_distance": 10.0,
+                        "aperture": 2.8,
+                        "focal_length": 50.0,
+                        "blade_count": 0,
+                        "blade_rotation": 0.0,
+                        "lens_flare": 0.0,
+                        "chromatic_aberration": 0.0,
+                        "vignette": 0.0,
+                        "film_grain": 0.0,
+                        "sharpen": 0.0,
+                        "priority": 0,
+                        "main": true,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                }
+            ]
+        },
+        {
+            "id": 6,
+            "name": "sun",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [0.8958957, -0.1031114, 0.2824748, 0.3270275],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "directional",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 6.0,
+                        "cast_shadow": false,
+                        "light_function": ""
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/air.lua"
+                    }
+                }
+            ]
+        }
+    ]
+}
