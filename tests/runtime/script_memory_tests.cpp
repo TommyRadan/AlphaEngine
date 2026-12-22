@@ -227,11 +227,12 @@ return s
         peak = std::max(peak, host.memory().bytes);
     }
     REQUIRE_FALSE(behavior.has_failed());
-    // The collector keeps up with the frames' garbage: the state never holds much more than what is live. A
-    // cycle starts once the frames' garbage and steps add up to about what is live, so the headroom is a share of
-    // what is live, the share the step keeps from the frames' garbage; paced by the allocations alone, the state
-    // would double before a cycle starts.
-    CHECK(peak < floor + floor * 3 / 4);
+    // The collector keeps up with the frames' garbage. A cycle starts once the frames' garbage and steps add up to
+    // about what is live, so the headroom is a share of what is live: between 0.57 and 1.26 of it, as a few bytes
+    // more or less of live state move the point in the frame where a cycle starts. One that starts in the
+    // allocation of a value with a finalizer sweeps the dead values behind it outside Lua's estimate of what is
+    // live, which puts the next cycle off. Paced by the allocations alone, the headroom is three times what is live.
+    CHECK(peak < floor + floor * 3 / 2);
     // And none of it stays: what is live after the run is what was live before it.
     CHECK(collected_bytes(host) <= floor + 4 * 1024);
 }
