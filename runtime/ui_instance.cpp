@@ -33,12 +33,12 @@ namespace runtime
     {
         namespace ui = rendering_engine::ui;
 
-        // Whether @p services can build a widget's element: a device to upload to, the renderer's ui materials and
-        // the asset cache fonts load through.
+        // Whether @p services can build a widget's element: a device to upload to, the renderer's ui materials,
+        // which it has from its init on, and the asset cache fonts load through.
         bool can_draw(const engine_services* services)
         {
             return services != nullptr && services->gpu != nullptr && services->renderer != nullptr &&
-                   services->assets != nullptr;
+                   services->renderer->materials().is_initialized() && services->assets != nullptr;
         }
 
         std::unique_ptr<ui::element> make_panel(const engine_services& services, const ui::placed_widget& placed)
