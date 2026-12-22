@@ -1446,9 +1446,9 @@ namespace assets
             return fail(error, std::string{world_path} + ": " + reason);
         }
 
-        // The cells directory is the partition's own: written, then rid of what this partition did not write,
-        // but for the meta file beside a scene or a file of a streamed object it wrote, which keeps its GUID across
-        // partitions.
+        // The cells directory is the partition's own: written, then, once the world file names what is in it, rid of
+        // what this partition did not write, but for the meta file beside a scene or a file of a streamed object it
+        // wrote, which keeps its GUID across partitions.
         const std::filesystem::path directory = content_root / core::os::utf8_path(cells_directory);
         std::set<std::filesystem::path> kept;
         std::error_code failure;
@@ -1538,13 +1538,29 @@ namespace assets
             }
             layout->persistent_level = cells_directory + "/" + std::string{k_partition_persistent_scene};
         }
-        std::vector<std::filesystem::path> stale;
-        for (const std::filesystem::directory_entry& entry :
-             std::filesystem::recursive_directory_iterator(directory, failure))
+
+        // In one step, and before the files the world named until now go: a write that fails leaves the world as it
+        // was, with every scene it names.
+        const std::string written = to_json(*layout);
+        if (!core::os::replace_file(world_file, written.data(), written.size(), &reason))
         {
-            if (entry.is_regular_file() && !kept.contains(entry.path().lexically_normal()))
+            return fail(error, "the world " + std::string{world_path} + " cannot be written: " + reason);
+        }
+
+        // What cannot be read or removed stays, named by nothing.
+        std::vector<std::filesystem::path> stale;
+        std::vector<std::filesystem::path> directories;
+        for (std::filesystem::recursive_directory_iterator
+                 entry{directory, std::filesystem::directory_options::skip_permission_denied, failure},
+             end;
+             !failure && entry != end;
+             entry.increment(failure))
+        {
+            std::error_code unknown;
+            const bool is_directory = entry->is_directory(unknown);
+            if (is_directory || (entry->is_regular_file(unknown) && !kept.contains(entry->path().lexically_normal())))
             {
-                stale.push_back(entry.path());
+                (is_directory ? directories : stale).push_back(entry->path());
             }
         }
         for (const std::filesystem::path& path : stale)
@@ -1552,15 +1568,6 @@ namespace assets
             std::filesystem::remove(path, failure);
         }
         // The directories left empty, deepest first.
-        std::vector<std::filesystem::path> directories;
-        for (const std::filesystem::directory_entry& entry :
-             std::filesystem::recursive_directory_iterator(directory, failure))
-        {
-            if (entry.is_directory())
-            {
-                directories.push_back(entry.path());
-            }
-        }
         std::sort(directories.rbegin(), directories.rend());
         for (const std::filesystem::path& path : directories)
         {
@@ -1568,12 +1575,6 @@ namespace assets
             {
                 std::filesystem::remove(path, failure);
             }
-        }
-
-        const std::string written = to_json(*layout);
-        if (!core::os::write_file(world_file, written.data(), written.size(), &reason))
-        {
-            return fail(error, "the world " + std::string{world_path} + " cannot be written: " + reason);
         }
         return true;
     }

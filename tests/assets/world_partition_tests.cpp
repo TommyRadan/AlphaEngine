@@ -11,6 +11,8 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -25,6 +27,7 @@
 #include <assets/world_partition.hpp>
 #include <core/guid.hpp>
 #include <core/math/dvec3.hpp>
+#include <core/os/os.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -214,6 +217,75 @@ TEST_CASE("world partition: a world file is partitioned into split cell scenes a
     // Partitioned again, it is written the same.
     REQUIRE(assets::partition_world_file(directory.path(), "world/main.world.json", {}, &error));
     CHECK(tests::read_file(directory.path() / "world/main.world.json") == text);
+}
+
+namespace
+{
+    // Keeps a file from being replaced while it lives: read-only for Windows, in a directory that takes no new file
+    // for the others.
+    class write_protection
+    {
+    public:
+        explicit write_protection(std::filesystem::path file) : m_file(std::move(file))
+        {
+            set(std::filesystem::perm_options::remove);
+        }
+        ~write_protection()
+        {
+            set(std::filesystem::perm_options::add);
+        }
+        write_protection(const write_protection&) = delete;
+        write_protection& operator=(const write_protection&) = delete;
+
+    private:
+        void set(std::filesystem::perm_options change) const
+        {
+            constexpr std::filesystem::perms k_write = std::filesystem::perms::owner_write |
+                                                       std::filesystem::perms::group_write |
+                                                       std::filesystem::perms::others_write;
+            std::error_code ignored;
+            std::filesystem::permissions(m_file, k_write, change, ignored);
+            std::filesystem::permissions(m_file.parent_path(), k_write, change, ignored);
+        }
+
+        std::filesystem::path m_file;
+    };
+} // namespace
+
+TEST_CASE("world partition: a world file that cannot be written keeps every scene it names")
+{
+    tests::temporary_directory directory;
+    directory.write_file("world/objects.scene.json",
+                         R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    const assets::scene_object_source barrel = object(0, "barrel", {5.0, 5.0, 0.0}, "props");
+    directory.write_file("world/objects.objects/" + barrel.name, barrel.text);
+    directory.write_file("world/main.world.json", assets::to_json(two_grids()));
+    std::string error;
+    REQUIRE_MESSAGE(assets::partition_world_file(directory.path(), "world/main.world.json", {}, &error), error);
+    const std::filesystem::path world = directory.path() / "world/main.world.json";
+    const std::string before = tests::read_file(world);
+
+    // The barrel moves to another cell, so the partition has no use for the scene of the one it was in.
+    directory.write_file("world/objects.objects/" + barrel.name, object(0, "barrel", {15.0, 5.0, 0.0}, "props").text);
+    {
+        const write_protection protection{world};
+        if (core::os::replace_file(world, before.data(), before.size()))
+        {
+            MESSAGE("not checked: this user may write everywhere");
+            return;
+        }
+        CHECK_FALSE(assets::partition_world_file(directory.path(), "world/main.world.json", {}, &error));
+        CHECK(error.find("cannot be written") != std::string::npos);
+    }
+    CHECK(tests::read_file(world) == before);
+    CHECK(std::filesystem::exists(directory.path() / "world/main.cells/props_0_0.scene.json"));
+    CHECK(std::filesystem::exists(directory.path() / "world/main.cells/props_0_0.objects" / barrel.name));
+
+    // Once it can be, the old scene goes.
+    REQUIRE_MESSAGE(assets::partition_world_file(directory.path(), "world/main.world.json", {}, &error), error);
+    CHECK(tests::read_file(world).find("props_1_0") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "world/main.cells/props_0_0.scene.json"));
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "world/main.cells/props_0_0.objects"));
 }
 
 namespace
