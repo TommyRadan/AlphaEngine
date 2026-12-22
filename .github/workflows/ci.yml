@@ -444,6 +444,15 @@ jobs:
           set -euo pipefail
           work="${RUNNER_TEMP}/distributed"
           mkdir -p "${work}"
+          # A worker that is never given a unit does not exit, so a wait for it
+          # that has no end would hold the job to its time limit.
+          wait_for_exit() {
+            for _ in $(seq "$2"); do
+              kill -0 "$1" 2>/dev/null || return 0
+              sleep 1
+            done
+            return 1
+          }
           url=http://127.0.0.1:18559
           ./Binaries/alpha_build_coordinator --port 18559 --loopback --lease 5 > "${work}/coordinator.log" 2>&1 &
           coordinator=$!
@@ -458,6 +467,11 @@ jobs:
           ./Binaries/alpha_shaderc --coordinator "${url}" --ddc-shared "${work}/shared" --ddc "${work}/sender-ddc" \
             --jobs 1 shaders/variants.json "${work}/table-distributed.cpp" 2>&1 | tee "${work}/sender.log" || status=1
           kill "${worker}" "${coordinator}" || true
+          if ! wait_for_exit "${dying}" 30; then
+            kill -9 "${dying}" || true
+            echo "::error::the --exit-after worker was never given a unit, so it did not exit"
+            status=1
+          fi
           wait "${dying}" || true
           ./Binaries/alpha_shaderc --jobs 4 shaders/variants.json "${work}/table-local.cpp" > "${work}/local.log" 2>&1
           cat "${work}/coordinator.log" "${work}/worker-2.log"
@@ -469,12 +483,52 @@ jobs:
           echo "units made by workers: ${made}"
           test "${made:-0}" -gt 0
 
+      # The fixture's own units are so small that the sender finishes them
+      # before an idle worker, which asks again every 200 ms, is given one.
+      # The cook takes a copy with 48 more textures of 512 by 512 texels, the
+      # meta files of which one ordinary cook writes, so that it lasts long
+      # enough for both workers to be given units and for the lease of the
+      # dead one to run out while the job is still open.
       - name: Cook through a coordinator and two workers
         timeout-minutes: 20
         run: |
           set -euo pipefail
           work="${RUNNER_TEMP}/distributed"
           mkdir -p "${work}"
+          # A worker that is never given a unit does not exit, so a wait for it
+          # that has no end would hold the job to its time limit.
+          wait_for_exit() {
+            for _ in $(seq "$2"); do
+              kill -0 "$1" 2>/dev/null || return 0
+              sleep 1
+            done
+            return 1
+          }
+          fixture="${work}/cook-fixture"
+          rm -rf "${fixture}"
+          cp -R tests/fixtures/cook_determinism "${fixture}"
+          python3 - "${fixture}/content/textures/bulk" <<'PY'
+          import random, struct, sys, zlib
+          from pathlib import Path
+
+          def png(path, size, seed):
+              # Noise does not compress, so each file takes time to decode and to cook.
+              rows = random.Random(seed).randbytes(size * size * 4)
+              raw = b"".join(b"\0" + rows[y * size * 4:(y + 1) * size * 4] for y in range(size))
+              def chunk(kind, data):
+                  body = kind + data
+                  return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+              path.write_bytes(b"\x89PNG\r\n\x1a\n"
+                               + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+                               + chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b""))
+
+          folder = Path(sys.argv[1])
+          folder.mkdir(parents=True)
+          for index in range(48):
+              png(folder / f"noise_{index:02d}.png", 512, index)
+          PY
+          # An ordinary cook writes the meta files the frozen ones need.
+          ./Binaries/alpha_cook --no-ddc "${fixture}" "${work}/cook-metas" > "${work}/cook-metas.log" 2>&1
           url=http://127.0.0.1:18560
           ./Binaries/alpha_build_coordinator --port 18560 --loopback --lease 5 > "${work}/cook-coordinator.log" 2>&1 &
           coordinator=$!
@@ -486,12 +540,17 @@ jobs:
           dying=$!
           sleep 1
           status=0
-          ./Binaries/alpha_cook --frozen --coordinator "${url}" --ddc "${work}/cook-sender-ddc" \
-            --ddc-shared "${work}/cook-shared" --jobs 1 tests/fixtures/cook_determinism "${work}/cook-distributed" 2>&1 \
+          timeout 600 ./Binaries/alpha_cook --frozen --coordinator "${url}" --ddc "${work}/cook-sender-ddc" \
+            --ddc-shared "${work}/cook-shared" --jobs 1 "${fixture}" "${work}/cook-distributed" 2>&1 \
             | tee "${work}/cook-sender.log" || status=1
           kill "${worker}" "${coordinator}" || true
+          if ! wait_for_exit "${dying}" 30; then
+            kill -9 "${dying}" || true
+            echo "::error::the --exit-after worker was never given a unit, so it did not exit"
+            status=1
+          fi
           wait "${dying}" || true
-          ./Binaries/alpha_cook --frozen --no-ddc tests/fixtures/cook_determinism "${work}/cook-local" \
+          ./Binaries/alpha_cook --frozen --no-ddc "${fixture}" "${work}/cook-local" \
             > "${work}/cook-local.log" 2>&1
           cat "${work}/cook-coordinator.log" "${work}/cook-worker-2.log"
           test "${status}" -eq 0
