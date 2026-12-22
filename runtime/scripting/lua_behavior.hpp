@@ -644,7 +644,9 @@
  *   @c set_switch(name, value) (its sound's blend parameters and switches),
  *   @c graph (the audio graph it plays in place of its clip and sound, by
  *   path; its parameters through @c set_parameter) and @c trigger(name),
- *   @c bus (the mixer bus it plays into,
+ *   @c wind_gain (how much of the gain comes and goes with the wind's
+ *   level, 0 to 1) and @c wind_parameter (the parameter of its sound or
+ *   graph the level drives), @c bus (the mixer bus it plays into,
  *   by name), @c min_distance, @c max_distance, @c rolloff, @c curve
  *   (@c "linear", @c "inverse", @c "exponential" or @c "custom") and
  *   @c curve_points (a custom curve's, at most eight @c vec2s of a

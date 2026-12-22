@@ -1898,6 +1898,12 @@ namespace
         type["pitch"] =
             sol::property([](const audio_source_ref& self) { return self.resolve().pitch(); },
                           [](const audio_source_ref& self, float pitch) { self.resolve().set_pitch(pitch); });
+        type["wind_gain"] =
+            sol::property([](const audio_source_ref& self) { return self.resolve().configuration().wind_gain; },
+                          [](const audio_source_ref& self, float share) { self.resolve().set_wind_gain(share); });
+        type["wind_parameter"] = sol::property(
+            [](const audio_source_ref& self) { return self.resolve().configuration().wind_parameter; },
+            [](const audio_source_ref& self, const std::string& name) { self.resolve().set_wind_parameter(name); });
         type["min_distance"] = sol::property(
             [](const audio_source_ref& self) { return self.resolve().configuration().min_distance; },
             [](const audio_source_ref& self, float value)
