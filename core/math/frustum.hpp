@@ -19,8 +19,11 @@ namespace core::math
      * the inside of a plane when @c dot(n, p) + d >= 0. Planes are
      * normalized so signed-distance tests are valid.
      *
-     * The @c near_p / @c far_p suffixes avoid the @c near / @c far
-     * macros that some Windows headers still define.
+     * The depth planes are named for the clip-space bound they come from,
+     * z >= 0 and z <= w: the near and the far plane of @ref perspective,
+     * the far and the near one of @ref perspective_reversed. A far plane at
+     * infinity has a zero normal and a positive distance, so every point is
+     * inside it.
      */
     struct ALPHA_API frustum
     {
@@ -30,8 +33,8 @@ namespace core::math
             right = 1,
             bottom = 2,
             top = 3,
-            near_p = 4,
-            far_p = 5,
+            depth_min = 4,
+            depth_max = 5,
             count = 6
         };
 
