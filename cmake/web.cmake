@@ -13,7 +13,7 @@
 #     table alpha_shaderc precompiles, and no Vulkan SDK or DXC is needed.
 #   - Every C++ target, first-party and third-party, is compiled and linked
 #     with WebAssembly exceptions (-fwasm-exceptions); alpha_core carries
-#     them to a game's targets.
+#     them, and a threaded build's -pthread, to a game's targets.
 #   - The build's host tools, alpha_cook and alpha_shaderc, run on the
 #     build machine: from ALPHAENGINE_HOST_TOOLS, a directory holding them
 #     (a native build's Binaries/, or an installed sdk package's bin/), else
@@ -42,11 +42,19 @@ if(ALPHAENGINE_SHARED)
     message(FATAL_ERROR "ALPHAENGINE_SHARED: the web build links the engine statically")
 endif()
 
-add_compile_options(-fwasm-exceptions)
-add_link_options(-fwasm-exceptions)
+# What every object and every executable of a web build has to be made with
+# alike. The directory's options reach the engine's targets and the libraries
+# it fetches; the root CMakeLists.txt puts them on alpha_core as well, for the
+# targets of a game that adds the engine, which are outside the directory.
+set(alpha_web_compile_options -fwasm-exceptions)
+set(alpha_web_link_options -fwasm-exceptions)
 if(ALPHAENGINE_WEB_THREADS)
-    add_compile_options(-pthread)
-    add_link_options(-pthread "-sPTHREAD_POOL_SIZE=${ALPHAENGINE_WEB_THREAD_POOL}")
+    list(APPEND alpha_web_compile_options -pthread)
+    list(APPEND alpha_web_link_options -pthread "-sPTHREAD_POOL_SIZE=${ALPHAENGINE_WEB_THREAD_POOL}")
+endif()
+add_compile_options(${alpha_web_compile_options})
+add_link_options(${alpha_web_link_options})
+if(ALPHAENGINE_WEB_THREADS)
     message(STATUS "Web build: WebAssembly threads, ${ALPHAENGINE_WEB_THREAD_POOL} web workers")
 else()
     message(STATUS "Web build: single-threaded")
