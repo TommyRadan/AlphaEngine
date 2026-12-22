@@ -3218,6 +3218,8 @@ function time_of_day.moon() end
 
 --- A physically based atmosphere; every field left out keeps the Earth's.
 ---@class atmosphere_settings
+---@field aerial_perspective? boolean whether the scene is seen through the air in front of it, true by default
+---@field aerial_perspective_distance? number kilometres the finely sliced part of that air reaches, 64 by default
 ---@field planet_radius? number kilometres
 ---@field atmosphere_height? number kilometres above the ground
 ---@field rayleigh_scattering? vec3 per kilometre

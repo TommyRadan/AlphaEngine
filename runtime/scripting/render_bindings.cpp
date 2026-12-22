@@ -80,6 +80,7 @@ namespace
         {
             raise(std::string{function} + ": '" + key + "' is a " +
                   (std::is_same_v<T, float>         ? "number"
+                   : std::is_same_v<T, bool>        ? "boolean"
                    : std::is_same_v<T, std::string> ? "string"
                    : std::is_same_v<T, math::vec2>  ? "vec2"
                                                     : "vec3"));
@@ -162,6 +163,8 @@ namespace
         rendering_engine::atmosphere_settings atmosphere{};
         atmosphere.enabled = true;
         const char* function = "render.set_atmosphere";
+        read_entry(table, function, "aerial_perspective", atmosphere.aerial_perspective);
+        read_entry(table, function, "aerial_perspective_distance", atmosphere.aerial_perspective_distance);
         read_entry(table, function, "planet_radius", atmosphere.planet_radius);
         read_entry(table, function, "atmosphere_height", atmosphere.atmosphere_height);
         read_entry(table, function, "rayleigh_scattering", atmosphere.rayleigh_scattering);
@@ -193,6 +196,10 @@ namespace
         if (!(atmosphere.mie_anisotropy > -1.0f && atmosphere.mie_anisotropy < 1.0f))
         {
             raise("render.set_atmosphere: 'mie_anisotropy' is between -1 and 1");
+        }
+        if (!(atmosphere.aerial_perspective_distance > 0.0f))
+        {
+            raise("render.set_atmosphere: 'aerial_perspective_distance' is above 0");
         }
         return atmosphere;
     }
