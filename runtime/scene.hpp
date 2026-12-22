@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/guid.hpp>
 #include <core/string_id.hpp>
 #include <runtime/component.hpp>
 #include <runtime/node.hpp>
@@ -34,6 +36,16 @@ namespace runtime
 {
     struct engine_services;
     struct scene_manager;
+
+    /** @brief An object file of a split scene that is a scene's own (@ref scene::own_files). */
+    struct own_object_file
+    {
+        /** @brief The object the scene loaded from the file or wrote to it. */
+        core::guid object;
+    };
+
+    /** @brief The object files of one split scene file that are a scene's own, by file name. */
+    using own_object_files = std::map<std::string, own_object_file>;
 
     /**
      * @brief A scene: owns its nodes, the component store they draw from and
@@ -461,6 +473,22 @@ namespace runtime
             m_source_split = split;
         }
 
+        /**
+         * @brief The object files this scene loaded an object from or wrote,
+         *        by the scene file they belong to; the loads and saves of
+         *        runtime/scene_serializer.hpp keep them.
+         *
+         * They tell a save which files are of objects removed from the
+         * scene, the only ones it deletes: any other there could not be read
+         * or was added since the load, and stays. A scene built from this
+         * one's nodes that takes its @ref source_path has none of its own, so
+         * a save of it to that path deletes nothing.
+         */
+        std::map<std::filesystem::path, own_object_files>& own_files() noexcept
+        {
+            return m_own_object_files;
+        }
+
         /** @brief A node the level file gave this scene, as save games know it (runtime/save_game.hpp). */
         struct level_node
         {
@@ -575,6 +603,8 @@ namespace runtime
         std::filesystem::path m_source_path;
         // Whether that file is in the split form (see source_split).
         bool m_source_split{false};
+        // The object files that are the scene's own (see own_files).
+        std::map<std::filesystem::path, own_object_files> m_own_object_files;
         // The nodes the level gave the scene (see level_nodes).
         std::vector<level_node> m_level_nodes;
 

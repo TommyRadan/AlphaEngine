@@ -4,15 +4,17 @@
 #include <assets/scene_objects.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <map>
-#include <set>
 #include <utility>
 
 #include <nlohmann/json.hpp>
 
 #include <core/guid.hpp>
 #include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
 
 namespace assets
 {
@@ -82,6 +84,109 @@ namespace assets
             out.nodes = std::move(*nodes);
             return out;
         }
+
+        // Takes an object file's top-level "guid" and "order", stopping at its nodes once it has both, so a large
+        // object's nodes are not parsed.
+        struct header_reader final : json::json_sax_t
+        {
+            scene_object_header header;
+            // Whether it stopped at the nodes with nothing left to find, rather than at the end of the text or an
+            // error in it.
+            bool complete{false};
+
+            std::optional<scene_object_header> result() const
+            {
+                return header.id.is_nil() ? std::nullopt : std::optional<scene_object_header>{header};
+            }
+
+            bool null() override
+            {
+                return true;
+            }
+            bool boolean(bool /*unused*/) override
+            {
+                return true;
+            }
+            bool number_integer(json::number_integer_t number) override
+            {
+                return take_number(static_cast<double>(number));
+            }
+            bool number_unsigned(json::number_unsigned_t number) override
+            {
+                return take_number(static_cast<double>(number));
+            }
+            bool number_float(json::number_float_t number, const json::string_t& /*unused*/) override
+            {
+                return take_number(number);
+            }
+            bool string(json::string_t& text) override
+            {
+                if (m_depth == 1 && m_key == "guid")
+                {
+                    header.id = core::guid::parse(text).value_or(core::guid{});
+                }
+                return true;
+            }
+            bool binary(json::binary_t& /*unused*/) override
+            {
+                return true;
+            }
+            bool start_object(std::size_t /*unused*/) override
+            {
+                ++m_depth;
+                return true;
+            }
+            bool key(json::string_t& name) override
+            {
+                if (m_depth == 1)
+                {
+                    m_key = name;
+                    complete = name == "nodes" && !header.id.is_nil() && std::isfinite(header.order);
+                }
+                return !complete;
+            }
+            bool end_object() override
+            {
+                --m_depth;
+                return true;
+            }
+            bool start_array(std::size_t /*unused*/) override
+            {
+                ++m_depth;
+                return true;
+            }
+            bool end_array() override
+            {
+                --m_depth;
+                return true;
+            }
+            bool parse_error(std::size_t /*unused*/,
+                             const std::string& /*unused*/,
+                             const nlohmann::detail::exception& /*unused*/) override
+            {
+                return false;
+            }
+
+        private:
+            bool take_number(double number)
+            {
+                if (m_depth == 1 && m_key == "order")
+                {
+                    header.order = number;
+                }
+                return true;
+            }
+
+            int m_depth{0};
+            std::string m_key;
+        };
+
+        header_reader read_header(std::string_view text)
+        {
+            header_reader reader;
+            json::sax_parse(text.begin(), text.end(), &reader);
+            return reader;
+        }
     } // namespace
 
     std::filesystem::path scene_objects_directory(const std::filesystem::path& scene)
@@ -108,11 +213,36 @@ namespace assets
         return layout != document.end() && layout->is_string() && layout->get<std::string>() == "split";
     }
 
+    std::optional<scene_object_header> read_scene_object_header(const std::filesystem::path& file)
+    {
+        // The header of a file a save wrote ends well within this, its nodes after it.
+        constexpr std::uint64_t k_start_size = 512;
+        const core::vfs& files = core::default_vfs();
+        const std::optional<std::uint64_t> size = files.file_size(file);
+        std::vector<std::byte> start;
+        if (size.has_value() && *size > k_start_size && files.read_file_range(file, 0, k_start_size, start))
+        {
+            const header_reader reader =
+                read_header(std::string_view{reinterpret_cast<const char*>(start.data()), start.size()});
+            if (reader.complete)
+            {
+                return reader.result();
+            }
+        }
+        std::string text;
+        if (!files.read_text_file(file, text))
+        {
+            return std::nullopt;
+        }
+        return read_header(text).result();
+    }
+
     std::optional<std::string> join_scene_objects(std::string_view scene_text,
                                                   const std::vector<scene_object_source>& objects,
                                                   bool keep_object_keys,
                                                   std::vector<std::string>& problems,
-                                                  std::string* error)
+                                                  std::string* error,
+                                                  std::map<std::string, core::guid>* joined)
     {
         json scene = json::parse(scene_text, nullptr, false);
         if (scene.is_discarded() || !scene.is_object())
@@ -134,7 +264,8 @@ namespace assets
         }
 
         std::vector<parsed_object> parsed;
-        std::set<core::guid> seen;
+        // Where in parsed each object is, and the file that gave it.
+        std::map<core::guid, std::pair<std::size_t, const scene_object_source*>> taken;
         // By name, so which of two files claiming one GUID is kept does not
         // depend on the order the caller listed them in.
         std::vector<const scene_object_source*> sorted;
@@ -163,13 +294,28 @@ namespace assets
                 problems.push_back(object->name + " holds the object " + read->id.to_string() +
                                    ", whose file is named " + expected);
             }
-            if (!seen.insert(read->id).second)
+            const auto [first, added] = taken.try_emplace(read->id, parsed.size(), object);
+            if (added)
             {
-                problems.push_back(object->name + ": the object " + read->id.to_string() +
-                                   " is in another file as well; left out");
+                parsed.push_back(std::move(*read));
                 continue;
             }
-            parsed.push_back(std::move(*read));
+            // A save writes the object to the file named after it, so any other is a copy or was left by a rename.
+            auto& [index, kept] = first->second;
+            const scene_object_source* left_out = object->name == expected ? std::exchange(kept, object) : object;
+            problems.push_back(left_out->name + ": the object " + read->id.to_string() +
+                               " is in another file as well; left out");
+            if (kept == object)
+            {
+                parsed[index] = std::move(*read);
+            }
+        }
+        if (joined != nullptr)
+        {
+            for (const auto& [id, place] : taken)
+            {
+                joined->emplace(place.second->name, id);
+            }
         }
         std::sort(parsed.begin(),
                   parsed.end(),

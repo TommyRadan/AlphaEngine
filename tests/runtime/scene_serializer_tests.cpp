@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -18,6 +19,7 @@
 #include <nlohmann/json.hpp>
 
 #include <assets/scene_objects.hpp>
+#include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/quat.hpp>
@@ -663,10 +665,44 @@ namespace
         return rewritten;
     }
 
+    // The name of the object file the object @p id is saved to.
+    std::string object_file_of(const core::guid& id)
+    {
+        return id.to_string() + std::string{assets::scene_object_extension};
+    }
+
     // The name of the object file @p target is saved to.
     std::string object_file_of(const runtime::node& target)
     {
-        return target.object_id().to_string() + std::string{assets::scene_object_extension};
+        return object_file_of(target.object_id());
+    }
+
+    // Saves the split scene @p path of an object per name in @p names, and gives their GUIDs.
+    std::vector<core::guid> save_split_scene(const std::filesystem::path& path, const std::vector<std::string>& names)
+    {
+        scene_fixture original;
+        for (const std::string& name : names)
+        {
+            original.scene.create_node(core::string_id{name});
+        }
+        REQUIRE(runtime::save_scene(original.scene, path, runtime::scene_layout::split));
+        std::vector<core::guid> ids;
+        for (const runtime::node* top : original.scene.root.children())
+        {
+            ids.push_back(top->object_id());
+        }
+        return ids;
+    }
+
+    // The names of @p scene's top-level nodes, in order.
+    std::vector<std::string> top_level_names(const runtime::scene& scene)
+    {
+        std::vector<std::string> names;
+        for (const runtime::node* top : scene.root.children())
+        {
+            names.emplace_back(top->name().view());
+        }
+        return names;
     }
 
     // A scene manager with no engine, quit when the test is done.
@@ -847,6 +883,257 @@ TEST_CASE("scene serializer: an unfit object file is left out of its scene with 
     CHECK(document->is_split());
     CHECK(document->node_count() == 1);
     CHECK_FALSE(assets::read_scene_source(path).has_value());
+}
+
+TEST_CASE("scene serializer: a save of a split scene deletes only the files of objects it loaded or saved")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "valley.scene.json";
+    const std::vector<core::guid> ids = save_split_scene(path, {"farm", "mill", "well", "barn"});
+    const std::map<std::string, std::string> before = object_files(path);
+    // A merge left its conflict markers in the mill's file, and a second file gives the farm as well.
+    const std::string mill = object_file_of(ids[1]);
+    const std::string conflict = "<<<<<<< ours\n" + before.at(mill);
+    directory.write_file("valley.objects/" + mill, conflict);
+    const std::string twin = "z" + object_file_of(ids[0]);
+    directory.write_file("valley.objects/" + twin, before.at(object_file_of(ids[0])) + "\n");
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(scene != nullptr);
+    REQUIRE(top_level_names(*scene) == std::vector<std::string>{"farm", "well", "barn"});
+
+    // With the well removed, and another person's shed there since the load, the well's file alone goes.
+    const core::guid shed = *core::guid::parse("00112233445566778899aabbccddeeff");
+    directory.write_file("valley.objects/" + object_file_of(shed),
+                         R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" + shed.to_string() +
+                             R"(", "order": 9, "nodes": [{"id": 1, "name": "shed", "parent": null}]})");
+    scene->destroy_node(*scene->root.children()[1]);
+    scene->apply_deferred();
+    REQUIRE(runtime::save_scene(*scene, path));
+    std::map<std::string, std::string> after = object_files(path);
+    CHECK_FALSE(after.contains(object_file_of(ids[2])));
+    CHECK(after.contains(object_file_of(shed)));
+    CHECK(after.contains(twin));
+    CHECK(after.at(mill) == conflict);
+
+    // The merge resolved, the mill is still none of the scene's; nor is the well once it is brought back.
+    directory.write_file("valley.objects/" + mill, before.at(mill));
+    directory.write_file("valley.objects/" + object_file_of(ids[2]), before.at(object_file_of(ids[2])));
+    REQUIRE(runtime::save_scene(*scene, path));
+    after = object_files(path);
+    CHECK(after.at(mill) == before.at(mill));
+    CHECK(after.contains(object_file_of(ids[2])));
+
+    // Converted to the whole form, the scene takes its own files with it and no other.
+    REQUIRE(runtime::save_scene(*scene, path, runtime::scene_layout::whole));
+    after = object_files(path);
+    CHECK(after.size() == 4);
+    CHECK_FALSE(after.contains(object_file_of(ids[0])));
+    CHECK_FALSE(after.contains(object_file_of(ids[3])));
+}
+
+TEST_CASE("scene serializer: a split scene follows an object file renamed while it is loaded")
+{
+    // The new name is listed before every GUID, or after.
+    for (const std::string name : {"0mill.object.json", "mill.object.json"})
+    {
+        tests::temporary_directory directory;
+        const std::filesystem::path path = directory.path() / "valley.scene.json";
+        const std::filesystem::path objects = assets::scene_objects_directory(path);
+        const std::vector<core::guid> ids = save_split_scene(path, {"farm", "mill", "well"});
+        const std::string mill = object_file_of(ids[1]);
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        scenes_fixture loaded;
+        runtime::scene* scene = runtime::load_scene(loaded.scenes, path, true);
+        REQUIRE(scene != nullptr);
+
+        // The mill moved, its file has its object's name again and the renamed one is gone.
+        std::filesystem::rename(objects / mill, objects / name);
+        scene->root.children()[1]->transform.set_position(core::math::vec3{9.0f, 0.0f, 0.0f});
+        REQUIRE(runtime::save_scene(*scene, path));
+        CHECK(object_files(path).size() == 3);
+        CHECK(object_files(path).contains(mill));
+
+        // A copy of the file, which the scene knows nothing of, stays and does not hide what is saved after it.
+        std::filesystem::copy_file(objects / mill, objects / name);
+        scene->root.children()[1]->transform.set_position(core::math::vec3{12.0f, 0.0f, 0.0f});
+        REQUIRE(runtime::save_scene(*scene, path));
+        CHECK(object_files(path).size() == 4);
+        {
+            scenes_fixture again;
+            const runtime::scene* whole = runtime::load_scene(again.scenes, path, true);
+            REQUIRE(whole != nullptr);
+            REQUIRE(whole->root.children().size() == 3u);
+            CHECK(whole->root.children()[1]->transform.get_position().x == 12.0f);
+        }
+        std::filesystem::remove(objects / name);
+
+        // The mill removed, its renamed file goes with it.
+        std::filesystem::rename(objects / mill, objects / name);
+        scene->destroy_node(*scene->root.children()[1]);
+        scene->apply_deferred();
+        REQUIRE(runtime::save_scene(*scene, path));
+        CHECK(object_files(path).size() == 2);
+        CHECK_FALSE(object_files(path).contains(name));
+    }
+}
+
+TEST_CASE("scene serializer: a scene saved over another replaces it, and knows its files there from then on")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "valley.scene.json";
+    const std::filesystem::path other = directory.path() / "town.scene.json";
+    const std::vector<core::guid> ids = save_split_scene(path, {"farm", "mill"});
+    const std::vector<core::guid> town = save_split_scene(other, {"inn", "forge"});
+    const std::string inn = object_files(other).at(object_file_of(town[0]));
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(scene != nullptr);
+    REQUIRE(runtime::save_scene(*scene, other));
+    CHECK(object_files(other) == object_files(path));
+
+    // The removed mill's file goes, and the inn's, brought back by another program, stays.
+    directory.write_file("town.objects/" + object_file_of(town[0]), inn);
+    scene->destroy_node(*scene->root.children()[1]);
+    scene->apply_deferred();
+    REQUIRE(runtime::save_scene(*scene, other));
+    const std::map<std::string, std::string> after = object_files(other);
+    CHECK(after.size() == 2);
+    CHECK(after.contains(object_file_of(ids[0])));
+    CHECK(after.contains(object_file_of(town[0])));
+    CHECK(object_files(path).size() == 2);
+
+    // A scene built from this one's nodes that takes its path knows no file there, so its save deletes none.
+    runtime::scene& copy = loaded.scenes.load(core::string_id{"copy"}, runtime::load_mode::additive);
+    runtime::instantiate(runtime::save_scene(*scene), copy.root);
+    copy.set_source_path(path);
+    copy.set_source_split(true);
+    REQUIRE(runtime::save_scene(copy, path));
+    CHECK(object_files(path).size() == 2);
+}
+
+TEST_CASE("scene serializer: a file the scene does not know keeps its text when an object takes its name")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "valley.scene.json";
+    const std::vector<core::guid> ids = save_split_scene(path, {"farm", "mill"});
+    const std::string mill = object_file_of(ids[1]);
+    const std::string text = object_files(path).at(mill);
+    const std::string conflict = "<<<<<<< ours\n" + text;
+    directory.write_file("valley.objects/mill.object.json", text);
+    directory.write_file("valley.objects/" + mill, conflict);
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(scene != nullptr);
+    REQUIRE(top_level_names(*scene) == std::vector<std::string>{"farm", "mill"});
+    // A second save finds the copy the first made and adds none.
+    for (int save = 0; save < 2; ++save)
+    {
+        REQUIRE(runtime::save_scene(*scene, path));
+        const std::map<std::string, std::string> after = object_files(path);
+        CHECK(after.size() == 3);
+        CHECK(after.at(mill) == text);
+        CHECK(std::count_if(after.begin(), after.end(), [&](const auto& file) { return file.second == conflict; }) ==
+              1);
+    }
+}
+
+TEST_CASE("scene serializer: a split scene keeps the file of an instance whose prefab cannot be read")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "valley.scene.json";
+    const std::vector<core::guid> ids = save_split_scene(path, {"farm", "well", "barn"});
+    const std::filesystem::path prefab = directory.path() / "well.prefab.json";
+    directory.write_file(
+        "valley.objects/" + object_file_of(ids[1]),
+        R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" + ids[1].to_string() +
+            R"(", "order": 1.5, "nodes": [{"id": 1, "name": "well", "parent": null, "prefab": ")" +
+            core::os::generic_path_to_utf8(prefab) +
+            R"("}, {"id": 2, "name": "bucket", "parent": 1}, {"id": 3, "name": "path", "parent": null}]})");
+    const std::map<std::string, std::string> before = object_files(path);
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(scene != nullptr);
+    // The bucket below the well and the path beside it come up with the well alone, so no save writes them again.
+    CHECK(top_level_names(*scene) == std::vector<std::string>{"farm", "barn"});
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK(object_files(path) == before);
+
+    // With the prefab back, so is the instance.
+    directory.write_file(
+        "well.prefab.json",
+        R"({"format": "alphaengine.scene", "version": 4, "nodes": [{"id": 1, "name": "well", "parent": null}]})");
+    scene = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(scene != nullptr);
+    CHECK(top_level_names(*scene) == std::vector<std::string>{"farm", "well", "path", "barn"});
+    CHECK(scene->node_count() == 5);
+}
+
+TEST_CASE("scene serializer: an object that is in the scene but not saved keeps its file")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "valley.scene.json";
+    const std::vector<core::guid> ids = save_split_scene(path, {"farm", "mill"});
+    const std::string mill = object_files(path).at(object_file_of(ids[1]));
+    const std::filesystem::path prefab =
+        directory.write_file("crate.prefab.json",
+                             R"({"format": "alphaengine.scene", "version": 4, "nodes": [
+                                    {"id": 1, "name": "crate", "parent": null}, {"id": 2, "name": "lid", "parent": 1}]})");
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(scene != nullptr);
+    runtime::node* crate = runtime::instantiate_prefab(core::os::generic_path_to_utf8(prefab), scene->root);
+    REQUIRE(crate != nullptr);
+    REQUIRE(crate->children().size() == 1);
+    // A prefab instance saves no node added below its root's own children, such as the mill below the crate's lid.
+    crate->children()[0]->add(*scene->root.children()[1]);
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK(object_files(path).size() == 3);
+    CHECK(object_files(path).at(object_file_of(ids[1])) == mill);
+
+    // Below the root itself it is saved with the instance, and its own file goes.
+    crate->add(*crate->children()[0]->children()[0]);
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK(object_files(path).size() == 2);
+    CHECK_FALSE(object_files(path).contains(object_file_of(ids[1])));
+}
+
+TEST_CASE("scene serializer: an object file named in upper case keeps its object through a save")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "valley.scene.json";
+    const std::vector<core::guid> ids = save_split_scene(path, {"farm", "mill"});
+    const std::filesystem::path objects = assets::scene_objects_directory(path);
+    std::string upper = ids[0].to_string();
+    std::transform(upper.begin(),
+                   upper.end(),
+                   upper.begin(),
+                   [](char c) { return c >= 'a' && c <= 'f' ? static_cast<char>(c - 'a' + 'A') : c; });
+    std::filesystem::remove(objects / object_file_of(ids[0]));
+    directory.write_file("valley.objects/" + upper + std::string{assets::scene_object_extension},
+                         R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" + ids[0].to_string() +
+                             R"(", "order": 1, "nodes": [{"id": 1, "name": "farm", "parent": null}]})");
+
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    scenes_fixture loaded;
+    runtime::scene* scene = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(scene != nullptr);
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK(object_files(path).size() == 2);
+    scene = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(scene != nullptr);
+    CHECK(top_level_names(*scene) == std::vector<std::string>{"farm", "mill"});
+
+    // Removed, the farm takes its file with it whatever the name's case.
+    scene->destroy_node(*scene->root.children()[0]);
+    scene->apply_deferred();
+    REQUIRE(runtime::save_scene(*scene, path));
+    CHECK(object_files(path).size() == 1);
 }
 
 TEST_CASE("scene serializer: two branches that add and edit different objects of a split scene merge cleanly")

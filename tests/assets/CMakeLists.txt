@@ -44,6 +44,7 @@ target_sources(alpha_tests PRIVATE
     reflection_capture_tests.cpp
     release_manifest_tests.cpp
     scatter_tests.cpp
+    scene_objects_tests.cpp
     sequence_tests.cpp
     skin_bounds_tests.cpp
     sound_container_tests.cpp
