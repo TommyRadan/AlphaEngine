@@ -762,7 +762,7 @@ namespace rendering_engine
     {
         if (enabled)
         {
-            m_culling = std::make_unique<gpu_culling>(device, name, false);
+            m_culling = std::make_unique<gpu_culling>(device, name);
         }
     }
 

@@ -96,8 +96,7 @@ namespace rendering_engine
         return eye;
     }
 
-    gpu_culling::gpu_culling(gpu::device& device, const char* name, bool history)
-        : m_device(&device), m_name(name), m_history_enabled(history)
+    gpu_culling::gpu_culling(gpu::device& device, const char* name) : m_device(&device), m_name(name)
     {
         auto& gpu = *m_device;
         if (!plan_render_features(gpu).runs(render_feature::gpu_culling))
