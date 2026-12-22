@@ -154,6 +154,7 @@ namespace rendering_engine::gpu::backend::metal
         m_features.debug_labels = true;
         // Compute writes cube-map mip levels through a view of each level.
         m_features.compute_prefilter = true;
+        m_features.point_size = true;
         // Acceleration structures and intersection queries, read through
         // the Tier 2 argument buffers every bind group is.
         m_features.ray_query = m_device->supportsRaytracing();

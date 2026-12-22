@@ -61,6 +61,7 @@ namespace rendering_engine
             {"gpu_prefilter",
              "compute writing cube mip levels",
              "the image-based lighting and the shading tables are convolved on the CPU"},
+            {"sized_points", "a point size from the vertex stage", "each point draws one pixel"},
             {"gpu_timing", "timestamp queries", "no per-pass GPU times"},
             {"shadow_map_size", "a 2D texture of the size asked for", "the shadow maps held to the device's limit"},
         }};
@@ -138,6 +139,9 @@ namespace rendering_engine
             case render_feature::gpu_prefilter:
                 need(caps.compute_prefilter, "compute writing cube mip levels", missing);
                 break;
+            case render_feature::sized_points:
+                need(caps.point_size, "point sizes", missing);
+                break;
             case render_feature::gpu_timing:
                 need(caps.timestamp_queries, "timestamp queries", missing);
                 break;
@@ -197,6 +201,7 @@ namespace rendering_engine
         caps.mesh_shader = features.mesh_shader;
         caps.bindless = features.bindless && device.bindless_bind_group_layout().valid();
         caps.compute_prefilter = features.compute_prefilter;
+        caps.point_size = features.point_size;
         caps.timestamp_queries = features.timestamp_queries;
         const gpu::texture_usage rate_usage = device.format_support(gpu::texture_format::r8_uint);
         caps.shading_rate_image = features.shading_rate_image && features.shading_rate_tile_size != 0 &&
@@ -233,6 +238,7 @@ namespace rendering_engine
             caps.mesh_shader = true;
             caps.bindless = true;
             caps.compute_prefilter = true;
+            caps.point_size = true;
             caps.timestamp_queries = true;
             caps.shading_rate_image = true;
             caps.max_texture_size_2d = 16384;
@@ -256,6 +262,7 @@ namespace rendering_engine
             caps.ray_query = true;
             caps.mesh_shader = true;
             caps.compute_prefilter = true;
+            caps.point_size = true;
             caps.rasterization_rate_map = true;
             // The Metal backend's storage uses on a device of read-write
             // tier 2, a copy of mtl_device::format_support (mtl_device.cpp),
