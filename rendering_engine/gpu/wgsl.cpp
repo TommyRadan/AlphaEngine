@@ -803,7 +803,10 @@ namespace rendering_engine::gpu
     std::vector<uint32_t> wgsl_words(std::string_view wgsl)
     {
         std::vector<uint32_t> words(wgsl.size() / sizeof(uint32_t) + 1, 0);
-        std::memcpy(words.data(), wgsl.data(), wgsl.size());
+        if (!wgsl.empty())
+        {
+            std::memcpy(words.data(), wgsl.data(), wgsl.size());
+        }
         return words;
     }
 
