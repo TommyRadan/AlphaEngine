@@ -43,6 +43,8 @@ if(TARGET AlphaEngine::engine_shared)
     target_compile_definitions(ConsumerGameplayNext PRIVATE CONSUMER_TURN_SPEED=2)
     set_target_properties(ConsumerGameplayNext PROPERTIES
         OUTPUT_NAME ConsumerGameplay
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/next")
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/next"
+        # MSVC's import library, which would be the first library's file otherwise.
+        ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/next")
     add_dependencies(alpha_consumer_runner ConsumerGameplayNext)
 endif()
