@@ -1194,6 +1194,13 @@ if(NOT MSVC)
     endforeach()
 endif()
 
+# engine.cpp joins every subsystem's services, and on the shared engine MSVC
+# gives each exported inline function of theirs a section of its own: a
+# tools build has more of them than its default object format holds.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/runtime/engine.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
+endif()
+
 # yojimbo — the UDP transport behind core/net (see cmake/networking.cmake),
 # only for the engine's networking.
 if(ALPHAENGINE_WITH_NETWORKING)
