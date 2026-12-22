@@ -999,8 +999,9 @@ int main(int argc, char** argv)
             {
 #if defined(ALPHAENGINE_SHADERC_WGSL)
                 // A variant that needs what WebGPU lacks (a bindless
-                // material, a mesh stage, ray queries) is one the WebGPU
-                // device never asks for, so the table holds no WGSL for it.
+                // material, a mesh stage, ray queries, a storage format the
+                // tier does not write) is one the WebGPU device never asks
+                // for, so the table holds no WGSL for it.
                 // One that needs what no shader may (64-bit atomics) fails
                 // the build.
                 if (target == gpu::shader_target::wgsl)
@@ -1017,7 +1018,7 @@ int main(int argc, char** argv)
                     }
                     if (gap.has_value())
                     {
-                        LOG_DBG("%s: left out, WebGPU has no %s", variant.description.c_str(), gap->feature.c_str());
+                        LOG_DBG("%s: left out, WebGPU lacks %s", variant.description.c_str(), gap->feature.c_str());
                         return;
                     }
                 }

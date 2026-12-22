@@ -351,6 +351,11 @@ TEST_CASE("wgsl: a module needing what no shader may is refused, naming the feat
         words.insert(words.end(), body.begin(), body.end());
         return words;
     };
+    constexpr uint32_t op_type_image = 25;
+    // OpTypeImage %id %float 2D depth=0 arrayed=0 ms=0 sampled=2 format.
+    const auto storage_image = [&](uint32_t format)
+    { return module({(9u << 16) | op_type_image, 1u, 2u, 1u, 0u, 0u, 0u, 2u, format}); };
+
     SUBCASE("64-bit atomics are refused")
     {
         const std::optional<gpu::wgsl_tier_gap> gap =
@@ -358,6 +363,37 @@ TEST_CASE("wgsl: a module needing what no shader may is refused, naming the feat
         REQUIRE(gap.has_value());
         CHECK(gap->feature == "64-bit atomics");
         CHECK(gap->response == gpu::wgsl_tier_response::refuse);
+    }
+
+    SUBCASE("a storage texture of a format the tier writes is not a gap")
+    {
+        // rgba8, rgba16f, rgba32f, r32f, r32ui and rg32f.
+        for (const uint32_t format : {4u, 2u, 1u, 3u, 33u, 6u})
+        {
+            CHECK_FALSE(gpu::find_wgsl_tier_gap(storage_image(format)).has_value());
+        }
+        // Unknown names no format: the shader's declaration decides.
+        CHECK_FALSE(gpu::find_wgsl_tier_gap(storage_image(0u)).has_value());
+    }
+
+    SUBCASE("a storage texture of a format outside the tier is left out, named by its format")
+    {
+        const std::optional<gpu::wgsl_tier_gap> gap = gpu::find_wgsl_tier_gap(storage_image(7u));
+        REQUIRE(gap.has_value());
+        CHECK(gap->feature == "a storage texture of format rg16f");
+        CHECK(gap->response == gpu::wgsl_tier_response::leave_out);
+        // rg8, r8 and r16f, which FSR 2 writes, and a format the engine has no name for.
+        CHECK(gpu::find_wgsl_tier_gap(storage_image(13u))->feature == "a storage texture of format rg8");
+        CHECK(gpu::find_wgsl_tier_gap(storage_image(15u))->feature == "a storage texture of format r8");
+        CHECK(gpu::find_wgsl_tier_gap(storage_image(9u))->feature == "a storage texture of format r16f");
+        CHECK(gpu::find_wgsl_tier_gap(storage_image(5u))->feature ==
+              "a storage texture of format SPIR-V image format 5");
+    }
+
+    SUBCASE("a sampled image of any format is not a gap")
+    {
+        CHECK_FALSE(
+            gpu::find_wgsl_tier_gap(module({(9u << 16) | op_type_image, 1u, 2u, 1u, 0u, 0u, 0u, 1u, 7u})).has_value());
     }
 
     SUBCASE("ray queries are left out, as the WebGPU device never asks for them")

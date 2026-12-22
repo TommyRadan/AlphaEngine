@@ -12,6 +12,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/webgpu/wgpu_device.hpp>
 #include <rendering_engine/gpu/backend/webgpu/wgpu_translate.hpp>
+#include <rendering_engine/gpu/webgpu_limits.hpp>
 
 namespace rendering_engine::gpu::backend::webgpu
 {
@@ -74,27 +75,12 @@ fn fs_main(in : varyings) -> @location(0) vec4f {
         {
             usage |= texture_usage_render_attachment;
         }
-        // render_device_profile (render_feature_plan.cpp) copies these
-        // storage uses for a typical WebGPU device: a change here changes it.
-        switch (format)
-        {
-        case texture_format::rgba8_unorm:
-        case texture_format::rgba16_float:
-        case texture_format::rgba32_float:
-        case texture_format::r32_float:
-        case texture_format::r32_uint:
-        case texture_format::rg32_float:
-            usage |= texture_usage_storage;
-            break;
-        default:
-            break;
-        }
-        // WGSL has no atomics on a storage texture, so no format offers
-        // texture_usage_storage_atomic.
-        if (format == texture_format::r32_uint)
-        {
-            usage |= texture_usage_storage_read;
-        }
+        // The storage uses are the tier's one list (webgpu_storage_usage,
+        // webgpu_limits.hpp), which alpha_shaderc reads to leave out a shader
+        // that writes another format; render_device_profile
+        // (render_feature_plan.cpp) copies it for a typical WebGPU device: a
+        // change there changes it.
+        usage |= webgpu_storage_usage(format);
         return usage;
     }
 
