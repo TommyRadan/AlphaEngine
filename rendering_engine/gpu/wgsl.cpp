@@ -399,7 +399,7 @@ namespace rendering_engine::gpu
         }
     } // namespace
 
-    std::string wgsl_unsupported_feature(std::span<const uint32_t> spirv)
+    std::optional<wgsl_tier_gap> find_wgsl_tier_gap(std::span<const uint32_t> spirv)
     {
         constexpr uint32_t magic = 0x07230203u;
         constexpr size_t header_words = 5;
@@ -407,19 +407,21 @@ namespace rendering_engine::gpu
         constexpr uint32_t op_image_texel_pointer = 60;
         constexpr uint32_t capability_geometry = 2;
         constexpr uint32_t capability_tessellation = 3;
+        constexpr uint32_t capability_int64_atomics = 12;
         constexpr uint32_t capability_ray_query = 4472;
         constexpr uint32_t capability_mesh_shading = 5283;
         constexpr uint32_t capability_runtime_descriptor_array = 5302;
         if (spirv.size() < header_words || spirv[0] != magic)
         {
-            return {};
+            return std::nullopt;
         }
+        const auto left_out = [](const char* feature) { return wgsl_tier_gap{feature, wgsl_tier_response::leave_out}; };
         for (size_t at = header_words; at < spirv.size();)
         {
             const uint32_t count = spirv[at] >> 16;
             if (count == 0 || at + count > spirv.size())
             {
-                return {};
+                return std::nullopt;
             }
             const uint32_t opcode = spirv[at] & 0xFFFFu;
             if (opcode == op_capability && count >= 2)
@@ -427,26 +429,34 @@ namespace rendering_engine::gpu
                 switch (spirv[at + 1])
                 {
                 case capability_geometry:
-                    return "geometry shaders";
+                    return left_out("geometry shaders");
                 case capability_tessellation:
-                    return "tessellation";
+                    return left_out("tessellation");
                 case capability_ray_query:
-                    return "ray queries";
+                    return left_out("ray queries");
                 case capability_mesh_shading:
-                    return "mesh shaders";
+                    return left_out("mesh shaders");
                 case capability_runtime_descriptor_array:
-                    return "bindless descriptor arrays";
+                    return left_out("bindless descriptor arrays");
+                case capability_int64_atomics:
+                    return wgsl_tier_gap{"64-bit atomics", wgsl_tier_response::refuse};
                 default:
                     break;
                 }
             }
             if (opcode == op_image_texel_pointer)
             {
-                return "image atomics";
+                return left_out("image atomics");
             }
             at += count;
         }
-        return {};
+        return std::nullopt;
+    }
+
+    std::string wgsl_unsupported_feature(std::span<const uint32_t> spirv)
+    {
+        const std::optional<wgsl_tier_gap> gap = find_wgsl_tier_gap(spirv);
+        return gap.has_value() ? gap->feature : std::string{};
     }
 
     std::vector<uint32_t> spirv_for_wgsl_translation(std::span<const uint32_t> spirv)

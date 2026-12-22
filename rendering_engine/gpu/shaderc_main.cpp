@@ -1001,13 +1001,23 @@ int main(int argc, char** argv)
                 // A variant that needs what WebGPU lacks (a bindless
                 // material, a mesh stage, ray queries) is one the WebGPU
                 // device never asks for, so the table holds no WGSL for it.
+                // One that needs what no shader may (64-bit atomics) fails
+                // the build.
                 if (target == gpu::shader_target::wgsl)
                 {
-                    const std::string unsupported = gpu::wgsl_unsupported_feature(
+                    const std::optional<gpu::wgsl_tier_gap> gap = gpu::find_wgsl_tier_gap(
                         gpu::compile_library_shader(path, stage, defines, gpu::shader_target::spirv));
-                    if (!unsupported.empty())
+                    if (gap.has_value() && gap->response == gpu::wgsl_tier_response::refuse)
                     {
-                        LOG_DBG("%s: left out, WebGPU has no %s", variant.description.c_str(), unsupported.c_str());
+                        LOG_ERR("%s: needs %s, which WebGPU's tier lacks",
+                                variant.description.c_str(),
+                                gap->feature.c_str());
+                        failed = true;
+                        return;
+                    }
+                    if (gap.has_value())
+                    {
+                        LOG_DBG("%s: left out, WebGPU has no %s", variant.description.c_str(), gap->feature.c_str());
                         return;
                     }
                 }
