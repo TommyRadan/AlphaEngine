@@ -94,7 +94,7 @@ addToLibrary({
     },
 
     alpha_webgpu_import_device__deps: [
-        '$alphaWebgpu', '$stringToNewUTF8', 'importJsDevice', 'free', 'alpha_webgpu_report_error',
+        '$alphaWebgpu', '$stringToNewUTF8', '$WebGPU', 'free', 'alpha_webgpu_report_error',
     ],
     alpha_webgpu_import_device: () => {
         const report = (message) => {
@@ -115,6 +115,6 @@ addToLibrary({
                 report('the device was lost: ' + info.message);
             }
         });
-        return _importJsDevice(device);
+        return WebGPU.importJsDevice(device);
     },
 });
