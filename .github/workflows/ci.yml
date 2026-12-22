@@ -1223,6 +1223,30 @@ jobs:
           done
           python3 tests/fixtures/scene_wind/check_scene_wind.py scene-wind-30.png scene-wind-44.png \
             scene-wind-75.png scene-wind-89.png
+      # A day over Mount Everest (tests/fixtures/time_of_day): the time of
+      # day runs at 1440 times real time in frames of 48 seconds of the day
+      # and turns the sun under the engine's atmosphere, before a camera to
+      # the sunrise and then one to the sunset. check_day.py fails unless
+      # the sun's light crosses the horizon at the frames and azimuths the
+      # USNO publishes, the night is dark, and the sun stands in the middle
+      # of the sky just after it rises and just before it sets.
+      - name: Check a day's sunrise and sunset
+        if: matrix.name == 'linux-gcc-tools'
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native"
+          rm -rf time-of-day
+          cp -r tests/fixtures/time_of_day time-of-day
+          day() {
+            ${{ matrix.launcher }} "${game}" --project time-of-day --width 320 --height 180 --frame-time 0.0333333 \
+              --auto-exposure off --bloom off --fail-on-error "$@"
+          }
+          day --frames 60 --screenshot day-night.png 2>&1 | tee day-night.log
+          day --frames 420 --screenshot day-sunrise.png 2>&1 | tee day-sunrise.log
+          day --frames 1801 --screenshot day-sunset.png --screenshot-frame 1420 2>&1 | tee day.log
+          python3 tests/fixtures/time_of_day/check_day.py day.log day-night.png day-sunrise.png day-sunset.png
       # Each game runs with no arguments: the project.json beside its
       # executable names the project and its content root.
       - name: Run

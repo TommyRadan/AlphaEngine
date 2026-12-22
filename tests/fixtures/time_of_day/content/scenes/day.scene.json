@@ -1,0 +1,187 @@
+{
+    "format": "alphaengine.scene",
+    "version": 4,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "sky",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "time_of_day",
+                    "fields": {
+                        "date": "2024-06-20",
+                        "hours": 18.0,
+                        "latitude": 27.9881,
+                        "longitude": 86.925,
+                        "time_scale": 1440.0,
+                        "sun": "sun",
+                        "moon": "moon",
+                        "sun_intensity": 3.0,
+                        "moon_intensity": 0.02
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/day.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "name": "sun",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "directional",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 0.0,
+                        "cast_shadow": false,
+                        "light_function": ""
+                    }
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "name": "moon",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "directional",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 0.0,
+                        "cast_shadow": false,
+                        "light_function": ""
+                    }
+                }
+            ]
+        },
+        {
+            "id": 4,
+            "name": "ground",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "plane:400x400:1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.3, 0.3, 0.3, 1.0],
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 5,
+            "name": "sunrise camera",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 2.0],
+                "rotation": [0.9710359, 0.0102568, -0.0423963, 0.2349183],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 0.7853982,
+                        "near_clip": 0.1,
+                        "far_clip": 500.0,
+                        "depth_of_field": false,
+                        "focus_distance": 10.0,
+                        "aperture": 2.8,
+                        "focal_length": 50.0,
+                        "blade_count": 0,
+                        "blade_rotation": 0.0,
+                        "lens_flare": 0.0,
+                        "chromatic_aberration": 0.0,
+                        "vignette": 0.0,
+                        "film_grain": 0.0,
+                        "sharpen": 0.0,
+                        "priority": 0,
+                        "main": true,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                }
+            ]
+        },
+        {
+            "id": 6,
+            "name": "sunset camera",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 2.0],
+                "rotation": [-0.2357656, -0.0423874, 0.0102937, -0.9708305],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 0.7853982,
+                        "near_clip": 0.1,
+                        "far_clip": 500.0,
+                        "depth_of_field": false,
+                        "focus_distance": 10.0,
+                        "aperture": 2.8,
+                        "focal_length": 50.0,
+                        "blade_count": 0,
+                        "blade_rotation": 0.0,
+                        "lens_flare": 0.0,
+                        "chromatic_aberration": 0.0,
+                        "vignette": 0.0,
+                        "film_grain": 0.0,
+                        "sharpen": 0.0,
+                        "priority": 0,
+                        "main": false,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                }
+            ]
+        }
+    ]
+}
