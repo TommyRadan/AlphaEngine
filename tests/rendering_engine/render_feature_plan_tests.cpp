@@ -128,7 +128,7 @@ TEST_CASE("render feature plan: a device without compute takes every compute pat
 TEST_CASE("render feature plan: FSR 2 names the formats the device lacks")
 {
     re::render_device_caps caps = re::render_device_profile(gpu::backend_type::vulkan);
-    caps.fsr2_format_problem = "the device lacks texture uses FSR 2 needs: r16_float (storage)";
+    caps.fsr2_format_problem = "texture uses FSR 2 needs: r16_float (storage)";
     const re::render_feature_plan plan = re::plan_render_features(caps);
     CHECK_FALSE(plan.runs(re::render_feature::fsr2));
     CHECK(plan.entry(re::render_feature::fsr2).missing == caps.fsr2_format_problem);
@@ -255,8 +255,8 @@ TEST_CASE("render feature plan: the dynamic irradiance volumes need rgba16_float
 TEST_CASE("render feature plan: the Metal and WebGPU profiles name every format use FSR 2 misses there")
 {
     CHECK(plan_for(gpu::backend_type::metal).entry(re::render_feature::fsr2).missing ==
-          "the device lacks texture uses FSR 2 needs: r32_uint (storage atomics), rg32_float (storage reads)");
+          "texture uses FSR 2 needs: r32_uint (storage atomics), rg32_float (storage reads)");
     CHECK(plan_for(gpu::backend_type::webgpu).entry(re::render_feature::fsr2).missing ==
-          "the device lacks texture uses FSR 2 needs: r32_uint (storage atomics), rg16_float (storage), "
+          "texture uses FSR 2 needs: r32_uint (storage atomics), rg16_float (storage), "
           "r16_float (storage), r8_unorm (storage), rg8_unorm (storage), rg32_float (storage reads)");
 }

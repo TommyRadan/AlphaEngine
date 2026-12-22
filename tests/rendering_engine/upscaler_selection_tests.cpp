@@ -140,6 +140,12 @@ TEST_CASE("upscaler: a device runs fsr 2 only with compute and every format use 
             [](gpu::texture_format format) -> gpu::texture_usage
             { return format == gpu::texture_format::rg8_unorm ? gpu::texture_usage_default : full_support(format); });
         CHECK(problem == "the device lacks texture uses FSR 2 needs: rg8_unorm (storage)");
+        // The plan's entry names the lack without the device as its subject.
+        CHECK(re::fsr2_format_lack(
+                  [](gpu::texture_format format) -> gpu::texture_usage {
+                      return format == gpu::texture_format::rg8_unorm ? gpu::texture_usage_default
+                                                                      : full_support(format);
+                  }) == "texture uses FSR 2 needs: rg8_unorm (storage)");
     }
 
     SUBCASE("no query at all lacks everything")

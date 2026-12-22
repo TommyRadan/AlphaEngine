@@ -67,8 +67,8 @@ namespace rendering_engine
         /** @brief @c rgba16_float as a storage texture, which the dynamic irradiance volumes write their pages in. */
         bool rgba16_float_storage{false};
         /**
-         * @brief Why the device's formats cannot hold FSR 2's data (@ref fsr2_device_problem without the compute
-         *        check); empty when they can.
+         * @brief What the device's formats lack of FSR 2's data (@ref fsr2_format_lack, "texture uses FSR 2 needs:
+         *        ..."); empty when they hold it.
          */
         std::string fsr2_format_problem;
         /** @brief The largest side of a 2D texture; 0 for no limit known. */
@@ -228,7 +228,7 @@ namespace rendering_engine
      * @brief The caps a typical device of @p backend reports: a desktop GPU with ray tracing and mesh shaders on
      *        Vulkan and Direct3D 12, an Apple GPU of the Metal 3 family, and WebGPU's core features and default
      *        limits, a browser's device (the native backend asks its adapter for more). Each profile's FSR 2 problem
-     *        is what @ref fsr2_device_problem gives for its backend's storage uses. The null backend reports
+     *        is what @ref fsr2_format_lack gives for its backend's storage uses. The null backend reports
      *        nothing.
      */
     [[nodiscard]] ALPHA_API render_device_caps render_device_profile(gpu::backend_type backend);
