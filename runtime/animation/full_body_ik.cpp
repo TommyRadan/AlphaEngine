@@ -19,7 +19,9 @@ namespace runtime::animation
         namespace math = core::math;
 
         constexpr float epsilon = 1e-6f;
+#if ALPHA_WITH_PHYSICS
         constexpr float degrees = 0.017453292f;
+#endif
 
         math::trs compose(const math::trs& parent, const math::trs& local)
         {
