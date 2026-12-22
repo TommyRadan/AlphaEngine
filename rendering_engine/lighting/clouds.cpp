@@ -10,6 +10,7 @@
 #include <core/job_pool.hpp>
 #include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
+#include <rendering_engine/wind/wind_field.hpp>
 
 namespace math = core::math;
 
@@ -345,13 +346,48 @@ rendering_engine::cloud_lighting rendering_engine::compute_cloud_lighting(const 
     return lighting;
 }
 
+math::vec2 rendering_engine::cloud_drift::advance(const cloud_settings& clouds,
+                                                  float seconds,
+                                                  const wind_field& wind,
+                                                  double wind_time) noexcept
+{
+    const math::vec2 own{clouds.wind.x * seconds, clouds.wind.y * seconds};
+    if (!wind.active())
+    {
+        if (m_by_wind)
+        {
+            m_left = math::vec2{static_cast<float>(m_x - static_cast<double>(own.x)),
+                                static_cast<float>(m_y - static_cast<double>(own.y))};
+            m_by_wind = false;
+        }
+        m_started = true;
+        m_x = static_cast<double>(own.x) + static_cast<double>(m_left.x);
+        m_y = static_cast<double>(own.y) + static_cast<double>(m_left.y);
+        return own + m_left;
+    }
+    if (!m_by_wind)
+    {
+        // From where the clouds are, or from time 0 when none were drawn.
+        m_wind_time = m_started ? wind_time : 0.0;
+        m_by_wind = true;
+        m_started = true;
+    }
+    // A pattern looked up further back stands further on.
+    const math::vec2 velocity =
+        mean_wind(wind, std::max(clouds.bottom, 0.0f) + 0.5f * std::max(clouds.thickness, 1.0f));
+    m_x -= static_cast<double>(velocity.x) * (wind_time - m_wind_time);
+    m_y -= static_cast<double>(velocity.y) * (wind_time - m_wind_time);
+    m_wind_time = wind_time;
+    return math::vec2{static_cast<float>(m_x), static_cast<float>(m_y)};
+}
+
 std::array<float, rendering_engine::cloud_block_floats>
 rendering_engine::pack_cloud_block(const cloud_settings& clouds,
                                    const cloud_lighting& lighting,
                                    float planet_radius,
                                    float ground_height,
                                    const math::vec3& camera_position,
-                                   float time,
+                                   const math::vec2& offset,
                                    float frame,
                                    const math::mat4& inverse_view_projection) noexcept
 {
@@ -373,8 +409,8 @@ rendering_engine::pack_cloud_block(const cloud_settings& clouds,
                             inverse(clouds.detail_scale),
                             inverse(clouds.weather_scale),
                             std::max(clouds.fade_distance, 1.0f),
-                            clouds.wind.x * time,
-                            clouds.wind.y * time,
+                            offset.x,
+                            offset.y,
                             std::max(clouds.max_distance, 1.0f),
                             static_cast<float>(std::clamp(clouds.steps, 8u, 128u)),
                             std::clamp(clouds.forward_scattering, -0.99f, 0.99f),

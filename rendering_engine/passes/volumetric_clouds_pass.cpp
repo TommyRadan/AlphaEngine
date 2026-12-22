@@ -390,7 +390,7 @@ namespace rendering_engine
                                       planet_radius,
                                       ground_height,
                                       camera_position,
-                                      ctx.time_seconds,
+                                      ctx.cloud_offset,
                                       static_cast<float>(ctx.frame_index % noise_frame_period),
                                       inverse_view_projection);
         // The layer is a pattern of the world: the march's offset, which

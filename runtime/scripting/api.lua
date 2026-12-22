@@ -3190,7 +3190,7 @@ time = {}
 ---@field detail_scale? number metres per tile of the detail noise
 ---@field weather_scale? number metres per tile of the weather map
 ---@field detail_strength? number how deep the detail erodes the edges, from 0 to 1
----@field wind? vec2 metres per second along world X and Y
+---@field wind? vec2 metres per second along world X and Y, while the scene has no wind of its own (the wind table)
 ---@field forward_scattering? number the forward lobe's anisotropy
 ---@field back_scattering? number the backward lobe's anisotropy
 ---@field back_weight? number the backward lobe's share, from 0 to 1

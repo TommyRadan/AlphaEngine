@@ -39,6 +39,7 @@ namespace rendering_engine
 {
     struct atmosphere_view;
     struct view_lights;
+    struct wind_field;
 
     /**
      * @brief The scene's cloud layer, set with @ref renderer::set_clouds.
@@ -76,7 +77,11 @@ namespace rendering_engine
         /** @brief How deep the detail noise erodes the clouds' edges, from 0 to 1. */
         float detail_strength{0.35f};
 
-        /** @brief The wind that carries the clouds, in metres per second along world X and Y. */
+        /**
+         * @brief The wind that carries the clouds, in metres per second
+         *        along world X and Y, while the scene has none of its own
+         *        (@ref cloud_drift).
+         */
         core::math::vec2 wind{12.0f, 4.0f};
 
         /** @brief The anisotropy of the forward and the backward scattering lobes. */
@@ -175,6 +180,39 @@ namespace rendering_engine
                                                     const atmosphere_view& atmosphere,
                                                     const view_lights& lights) noexcept;
 
+    /**
+     * @brief Where the wind has carried the clouds: the offset the march
+     *        looks the layer's pattern up at, moved on once a frame.
+     *
+     * Without a wind of the scene's the offset is the settings' own wind
+     * times the seconds since the start. A scene's wind (@ref wind_field)
+     * carries the pattern along at its mean velocity in the middle of the
+     * layer, so the clouds go the way the trees below them lean; a wind the
+     * scene has from its first frame puts them where it would have by then
+     * had it blown since time 0. When a wind starts, turns or stops the
+     * clouds go on from where they are.
+     */
+    struct ALPHA_API cloud_drift
+    {
+        /**
+         * @brief Moves the clouds of @p clouds on to @p seconds since the
+         *        start or, by @p wind while it blows, to its time
+         *        @p wind_time, and returns their offset.
+         */
+        core::math::vec2
+        advance(const cloud_settings& clouds, float seconds, const wind_field& wind, double wind_time) noexcept;
+
+    private:
+        // The offset a scene's wind carried the pattern to, and what it
+        // left beyond the settings' own wind once it stopped.
+        double m_x{0.0};
+        double m_y{0.0};
+        double m_wind_time{0.0};
+        bool m_started{false};
+        bool m_by_wind{false};
+        core::math::vec2 m_left{0.0f, 0.0f};
+    };
+
     /** @brief The floats of the GPU block @ref pack_cloud_block writes: nine vec4s and a mat4. */
     inline constexpr std::size_t cloud_block_floats = 52;
 
@@ -182,7 +220,7 @@ namespace rendering_engine
      * @brief The std140 block @c shaders/passes/volumetric_clouds.hlsl reads:
      *        the planet's, the layer's and the camera's radii (metres), the
      *        coverage, density and detail strength, the noises' inverse
-     *        scales and the fade distance, the wind's offset with the march's
+     *        scales and the fade distance, the pattern's offset with the march's
      *        reach and steps, the phase lobes with the light steps, the sun's
      *        direction with the noise frame, the sun's light with the
      *        ambient strength, the ambient, the camera's world position with
@@ -192,7 +230,7 @@ namespace rendering_engine
      *
      * @param planet_radius The planet's radius in metres.
      * @param ground_height The world height of the ground.
-     * @param time Seconds the wind has blown for.
+     * @param offset Where the wind has carried the clouds (@ref cloud_drift).
      * @param frame The frame's noise offset.
      */
     ALPHA_API std::array<float, cloud_block_floats>
@@ -201,7 +239,7 @@ namespace rendering_engine
                      float planet_radius,
                      float ground_height,
                      const core::math::vec3& camera_position,
-                     float time,
+                     const core::math::vec2& offset,
                      float frame,
                      const core::math::mat4& inverse_view_projection) noexcept;
 } // namespace rendering_engine
