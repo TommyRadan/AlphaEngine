@@ -7,19 +7,12 @@
 #include <cmath>
 
 #include <core/math/sphere.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace rendering_engine
 {
     namespace
     {
-        // The view depth of the point NDC depth @p ndc_z unprojects to on
-        // the view axis.
-        float unprojected_depth(const core::math::mat4& inverse_projection, float ndc_z) noexcept
-        {
-            const core::math::vec4 view = inverse_projection * core::math::vec4{0.0f, 0.0f, ndc_z, 1.0f};
-            return -view.z / view.w;
-        }
-
         uint32_t tile_of(float ndc, uint32_t tiles) noexcept
         {
             const float tile = std::floor((ndc * 0.5f + 0.5f) * static_cast<float>(tiles));
@@ -31,8 +24,8 @@ namespace rendering_engine
     {
         const core::math::mat4 inverse_projection = core::math::inverse(projection);
         light_cluster_depth depth{};
-        depth.near_depth = unprojected_depth(inverse_projection, 0.0f);
-        depth.far_depth = unprojected_depth(inverse_projection, 1.0f);
+        depth.near_depth = unproject_view_depth(inverse_projection, view_depth_near);
+        depth.far_depth = unproject_view_depth(inverse_projection, view_depth_far);
         if (!(depth.far_depth > depth.near_depth))
         {
             depth.far_depth = depth.near_depth + 1.0f;
@@ -123,15 +116,13 @@ namespace rendering_engine
             return edge;
         };
         // The view-space point at view depth `view_depth` on the ray
-        // through NDC point (ndc_x, ndc_y), unprojected at NDC depth 0 and 1.
+        // through NDC point (ndc_x, ndc_y).
         const auto point_at_depth = [&params](float ndc_x, float ndc_y, float view_depth)
         {
-            const core::math::vec4 a = params.inverse_projection * core::math::vec4{ndc_x, ndc_y, 0.0f, 1.0f};
-            const core::math::vec4 b = params.inverse_projection * core::math::vec4{ndc_x, ndc_y, 1.0f, 1.0f};
-            const core::math::vec3 near_point{a.x / a.w, a.y / a.w, a.z / a.w};
-            const core::math::vec3 far_point{b.x / b.w, b.y / b.w, b.z / b.w};
-            const float t = (view_depth + near_point.z) / (near_point.z - far_point.z);
-            return core::math::lerp(near_point, far_point, t);
+            const core::math::vec2 ndc{ndc_x, ndc_y};
+            const core::math::vec3 near_point = unproject_point(params.inverse_projection, ndc, view_depth_near);
+            const core::math::vec3 ray = unproject_ray(params.inverse_projection, ndc);
+            return near_point - ray * ((view_depth + near_point.z) / ray.z);
         };
         // The view depth where slice `index` begins.
         const auto slice_depth = [&params](uint32_t index)

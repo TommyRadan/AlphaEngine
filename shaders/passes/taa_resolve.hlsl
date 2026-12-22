@@ -2,6 +2,7 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 #include "include/bindings.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/fullscreen.hlsli"
 
 // The temporal resolve, on the HDR scene colour ahead of motion blur, bloom
@@ -175,7 +176,7 @@ resolve_output ps_main(fullscreen_varyings input)
             box_min = min(box_min, c);
             box_max = max(box_max, c);
             float d = sceneDepth.Load(int3(tap, 0)).r;
-            if (d < closest_depth)
+            if (depth_is_nearer(d, closest_depth, 0.0))
             {
                 closest_depth = d;
                 closest_pixel = tap;

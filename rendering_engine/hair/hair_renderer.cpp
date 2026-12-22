@@ -33,6 +33,7 @@
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/view.hpp>
+#include <rendering_engine/view_depth.hpp>
 #include <rendering_engine/view_resources.hpp>
 
 namespace rendering_engine
@@ -339,7 +340,7 @@ namespace rendering_engine
             scene.vertex_shader = m_shaders[scene_vertex];
             scene.fragment_shader = m_shaders[scene_fragment];
             scene.rasterizer.cull = gpu::cull_mode::none;
-            scene.depth.compare = gpu::compare_function::less_equal;
+            scene.depth.compare = view_depth_compare_equal;
             scene.depth.write_enabled = false;
             scene.blend.enabled = true;
             scene.blend.src = gpu::blend_factor::src_alpha;
@@ -355,6 +356,7 @@ namespace rendering_engine
             scene_depth.vertex_shader = m_shaders[scene_depth_vertex];
             scene_depth.fragment_shader = m_shaders[scene_depth_fragment];
             scene_depth.rasterizer.cull = gpu::cull_mode::none;
+            scene_depth.depth.compare = view_depth_compare;
             scene_depth.blend.write_mask = 0;
             scene_depth.attachments = scene.attachments;
             scene_depth.bind_group_layouts = {m_frame_layout, m_data_layout};

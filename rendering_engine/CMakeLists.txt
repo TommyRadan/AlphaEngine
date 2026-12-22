@@ -54,6 +54,7 @@ target_sources(alpha_render PRIVATE
     view.cpp
     view.hpp
     view_resources.cpp
+    view_depth.hpp
     view_resources.hpp
     wireframe_edges.cpp
     wireframe_edges.hpp

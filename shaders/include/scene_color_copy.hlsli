@@ -12,6 +12,7 @@
 #define AE_SCENE_COLOR_COPY_HLSLI
 
 #include "include/bindings.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/per_frame.hlsli"
 #include "include/texture_size.hlsli"
 
@@ -30,10 +31,7 @@ float4 scene_behind_at(float2 pixel)
     {
         return float4(copy.rgb, 0.0);
     }
-    // The depth back into the view through the projection, whose jitter
-    // moves x and y alone.
-    float4 view = mul(u_frame.inverseProjectionMatrix, float4(0.0, 0.0, 1.0 - copy.a, 1.0));
-    return float4(copy.rgb, max(-view.z / view.w, 0.0));
+    return float4(copy.rgb, max(unproject_view_depth(u_frame.inverseProjectionMatrix, 1.0 - copy.a), 0.0));
 }
 
 // Whether behind, what scene_behind_at read, holds a surface.

@@ -59,7 +59,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     int2 pixel = min(texel * 2, fullSize - 1);
 
     float depth = load_depth(pixel, fullSize);
-    if (depth >= 1.0)
+    if (depth_is_background(depth))
     {
         occlusion[texel] = float4(1.0, GTAO_FAR, 0.0, 1.0);
         return;
@@ -128,7 +128,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
                     break;
                 }
                 float tapDepth = load_depth(tap, fullSize);
-                if (tapDepth >= 1.0)
+                if (depth_is_background(tapDepth))
                 {
                     continue;
                 }

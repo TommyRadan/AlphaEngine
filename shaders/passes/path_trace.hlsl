@@ -53,6 +53,7 @@
 // texel, so wrapped coordinates meet without a seam.
 
 #include "include/bindings.hlsli"
+#include "include/depth_utils.hlsli"
 #if defined(PATH_TRACE_MAPS) && !defined(PATH_TRACE_MAP_ARRAY)
 #include "include/bindless.hlsli"
 #endif
@@ -510,14 +511,12 @@ void frame_of(float3 n, out float3 t, out float3 b)
     {
         uint state = pcg(u_params.seed ^ pcg(pixel ^ pcg(u_params.sampleBase + s)));
         // A random point of the pixel, from its top-left corner; NDC is
-        // y-up with depth from 0 at the near plane to 1 at the far one.
+        // y-up.
         float2 uv = (float2(id.xy) + float2(next_random(state), next_random(state))) /
                     float2(u_params.width, u_params.height);
         float2 ndc = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-        float4 nearPoint = mul(u_params.inverseViewProjection, float4(ndc, 0.0, 1.0));
-        float4 farPoint = mul(u_params.inverseViewProjection, float4(ndc, 1.0, 1.0));
-        float3 origin = nearPoint.xyz / nearPoint.w;
-        float3 direction = normalize(farPoint.xyz / farPoint.w - origin);
+        float3 origin = unproject_point(u_params.inverseViewProjection, ndc, DEPTH_NEAR);
+        float3 direction = normalize(unproject_ray(u_params.inverseViewProjection, ndc));
 
         float3 throughput = float3(1.0, 1.0, 1.0);
         float3 radiance = float3(0.0, 0.0, 0.0);

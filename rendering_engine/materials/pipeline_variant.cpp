@@ -146,7 +146,7 @@ namespace rendering_engine
         prepass.blending = blend_mode::none;
         prepass.depth_test = true;
         prepass.depth_write = true;
-        prepass.depth_compare = gpu::compare_function::less;
+        prepass.depth_compare = view_depth_compare;
         prepass.depth_only = true;
         return prepass;
     }

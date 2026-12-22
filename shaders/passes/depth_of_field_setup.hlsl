@@ -3,6 +3,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/depth_of_field.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/fullscreen.hlsli"
 #include "include/texture_size.hlsli"
 
@@ -26,13 +27,13 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
     // render scale, the nearest ones below it.
     int2 depthSize = texture_size(sceneDepth, 0);
     int2 base = (int2)floor(input.texCoord * (float2)depthSize - 0.5);
-    float nearest = 1.0;
+    float nearest = DEPTH_FAR;
     for (int y = 0; y < 2; ++y)
     {
         for (int x = 0; x < 2; ++x)
         {
             int2 texel = clamp(base + int2(x, y), int2(0, 0), depthSize - 1);
-            nearest = min(nearest, sceneDepth.Load(int3(texel, 0)).r);
+            nearest = depth_nearest(nearest, sceneDepth.Load(int3(texel, 0)).r);
         }
     }
     return float4(color, dof_radius(nearest));

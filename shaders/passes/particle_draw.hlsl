@@ -17,6 +17,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/light_clusters.hlsli"
 #include "include/lights.hlsli"
 #include "include/particles.hlsli"
@@ -241,8 +242,7 @@ float scene_view_depth(float4 position)
 {
     float depth = sceneDepth.Load(int3(int2(position.xy), 0)).r;
     float2 uv = position.xy * u_frame.viewport.zw;
-    float4 view = mul(u_frame.inverseProjectionMatrix, float4(uv_to_ndc(uv), depth, 1.0));
-    return -view.z / view.w;
+    return -unproject_point(u_frame.inverseProjectionMatrix, uv_to_ndc(uv), depth).z;
 }
 
 float4 ps_main(varyings input) : SV_Target0

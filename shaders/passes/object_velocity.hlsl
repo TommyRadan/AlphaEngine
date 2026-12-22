@@ -24,6 +24,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/per_draw.hlsli"
 #include "include/reprojection.hlsli"
 
@@ -87,17 +88,11 @@ vertex_output vs_main(vertex_input input)
     return output;
 }
 
-float view_depth(float depth)
-{
-    float4 view = mul(u_reproj.inverseProjection, float4(0.0, 0.0, depth, 1.0));
-    return -view.z / view.w;
-}
-
 float2 ps_main(vertex_output input) : SV_Target0
 {
     float sceneDepthValue = sceneDepth.Load(int3(int2(input.position.xy), 0)).r;
-    float sceneDistance = view_depth(sceneDepthValue);
-    float fragmentDistance = view_depth(input.position.z);
+    float sceneDistance = unproject_view_depth(u_reproj.inverseProjection, sceneDepthValue);
+    float fragmentDistance = unproject_view_depth(u_reproj.inverseProjection, input.position.z);
     float slack = sceneDistance * u_reproj.depthTolerance.x + u_reproj.depthTolerance.y;
     if (fragmentDistance > sceneDistance + slack)
     {

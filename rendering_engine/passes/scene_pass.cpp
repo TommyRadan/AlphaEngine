@@ -33,6 +33,7 @@
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_state.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace rendering_engine
 {
@@ -1541,7 +1542,7 @@ namespace rendering_engine
         descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
         descriptor.use_depth = true;
         descriptor.depth.load = m_depth_prepassed ? gpu::load_op::load : gpu::load_op::clear;
-        descriptor.depth.clear_depth = 1.0f;
+        descriptor.depth.clear_depth = view_depth_far;
         // The previous frame's classification, which the opaque draws take
         // their rate from (apply_shading_rate).
         descriptor.shading_rate_image = m_rate_image;

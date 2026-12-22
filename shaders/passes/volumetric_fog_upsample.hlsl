@@ -2,6 +2,7 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 #include "include/bindings.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/texture_size.hlsli"
 #include "include/fullscreen.hlsli"
 
@@ -41,14 +42,10 @@ static const float DEPTH_TOLERANCE = 0.1;
 
 // Positive view-space depth of the scene at a full-resolution pixel,
 // through the unjittered inverse projection; the sampled depth is the
-// pixel's NDC z. Only its z and w rows are involved, which the
-// temporal-AA jitter does not touch, and it holds for perspective and
-// orthographic cameras alike.
+// pixel's NDC z.
 float view_depth(int2 pixel)
 {
-    float depth = sceneDepth.Load(int3(pixel, 0)).r;
-    float4 view = mul(u_fog.inverseProjection, float4(0.0, 0.0, depth, 1.0));
-    return -view.z / view.w;
+    return unproject_view_depth(u_fog.inverseProjection, sceneDepth.Load(int3(pixel, 0)).r);
 }
 
 float4 ps_main(fullscreen_varyings input) : SV_Target0

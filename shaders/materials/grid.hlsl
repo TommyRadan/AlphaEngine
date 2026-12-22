@@ -13,6 +13,7 @@
 // which the grid pass after the temporal-AA resolve shares; this is the
 // grid as the scene pass draws it while temporal AA is off.
 
+#include "include/depth_utils.hlsli"
 #include "include/per_frame.hlsli"
 #include "include/per_draw.hlsli"
 #include "include/grid.hlsli"
@@ -26,7 +27,7 @@ struct vertex_output
 {
     float4 position : SV_Position;
     [[vk::location(0)]] float3 nearPoint : NEAR_POINT;
-    [[vk::location(1)]] float3 farPoint : FAR_POINT;
+    [[vk::location(1)]] float3 ray : VIEW_RAY;
     [[vk::location(2)]] float3 cameraPoint : CAMERA_POINT;
 };
 
@@ -40,26 +41,18 @@ vertex_output vs_main(vertex_input input)
 {
     vertex_output output;
     float2 ndc = input.position.xy;
-    // NDC depth: near plane at z = 0, far at z = 1.
-    output.nearPoint = grid_unproject(ndc, 0.0, u_frame.inverseViewProjectionMatrix);
-    output.farPoint = grid_unproject(ndc, 1.0, u_frame.inverseViewProjectionMatrix);
+    output.nearPoint = unproject_point(u_frame.inverseViewProjectionMatrix, ndc, DEPTH_NEAR);
+    output.ray = unproject_ray(u_frame.inverseViewProjectionMatrix, ndc);
     output.cameraPoint = u_frame.cameraPosition.xyz;
 
-    output.position = float4(ndc, 0.0, 1.0);
+    output.position = float4(ndc, DEPTH_NEAR, 1.0);
     return output;
 }
 
 fragment_output ps_main(vertex_output input)
 {
-    // t outside (0, 1) means the plane is behind the camera or past the
-    // far plane, so there is nothing to draw.
-    float t = grid_ground_t(input.nearPoint, input.farPoint);
-    if (t <= 0.0 || t >= 1.0)
-    {
-        discard;
-    }
-
-    float3 world = input.nearPoint + t * (input.farPoint - input.nearPoint);
+    float t = grid_ground_t(input.nearPoint, input.ray);
+    float3 world = input.nearPoint + t * input.ray;
 
     // Reconstructed depth, through the per-draw model matrix
     // (identity for the origin grid). The NDC z is already the [0, 1]
@@ -69,6 +62,11 @@ fragment_output ps_main(vertex_output input)
     float4 clip = mul(mul(u_frame.viewProjectionMatrix, draw.modelMatrix), float4(world, 1.0));
     fragment_output output;
     output.depth = clip.z / clip.w;
+    // Behind the camera or past the far plane there is nothing to draw.
+    if (!(t > 0.0 && depth_is_nearer(output.depth, DEPTH_FAR, 0.0)))
+    {
+        discard;
+    }
 
     float4 shaded = grid_shade(world, input.cameraPoint);
     if (shaded.a <= 0.001)

@@ -12,6 +12,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/per_frame.hlsli"
 #include "include/light_clusters.hlsli"
 #include "include/texture_size.hlsli"
@@ -40,13 +41,13 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
     int2 size = texture_size(sceneDepth, 0);
     int2 texel = clamp(((int2)(input.texCoord * ((float2)(size)))), ((int2)(0)), size - 1);
     float depth = sceneDepth.Load(int3(texel, 0)).r;
-    if (depth >= 1.0)
+    if (depth_is_background(depth))
     {
         discard;
     }
 
-    float4 view = mul(u_frame.inverseProjectionMatrix, float4(uv_to_ndc(input.texCoord), depth, 1.0));
-    uint cluster = light_cluster_index(view.xyz / view.w);
+    uint cluster =
+        light_cluster_index(unproject_point(u_frame.inverseProjectionMatrix, uv_to_ndc(input.texCoord), depth));
     uint count = light_clusters[cluster].y;
     float3 colour = count >= u_light_clusters.grid.w ? ((float3)(1.0)) : heat(float(count) / HEATMAP_FULL_SCALE);
     return float4(colour, HEATMAP_OPACITY);

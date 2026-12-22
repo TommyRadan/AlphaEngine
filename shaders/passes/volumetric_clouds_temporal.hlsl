@@ -14,6 +14,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/fullscreen.hlsli"
 
 struct cloud_temporal_params
@@ -37,7 +38,7 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
         return now;
     }
 
-    float4 previous = mul(u_temporal.reprojection, float4(uv_to_ndc(uv), 1.0, 1.0));
+    float4 previous = mul(u_temporal.reprojection, float4(uv_to_ndc(uv), DEPTH_FAR, 1.0));
     if (previous.w <= 0.0)
     {
         return now;

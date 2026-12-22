@@ -21,6 +21,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/per_frame.hlsli"
 #include "include/texture_size.hlsli"
 #include "include/fullscreen.hlsli"
@@ -32,15 +33,15 @@
 float4 ps_main(fullscreen_varyings input) : SV_Target0
 {
     // The pixel's view ray through the unjittered view, as the grid
-    // material casts it (NDC depth: near plane at z = 0, far at z = 1).
+    // material casts it.
     float2 ndc = uv_to_ndc(input.texCoord);
-    float3 nearPoint = grid_unproject(ndc, 0.0, u_frame.inverseViewProjectionMatrix);
-    float3 farPoint = grid_unproject(ndc, 1.0, u_frame.inverseViewProjectionMatrix);
-    // Off the plane (t outside (0, 1): behind the camera or past the far
-    // plane) the pixel is discarded at the end, after every derivative is
-    // taken, so its neighbours' derivatives stay defined.
-    float t = grid_ground_t(nearPoint, farPoint);
-    float3 world = nearPoint + t * (farPoint - nearPoint);
+    float3 nearPoint = unproject_point(u_frame.inverseViewProjectionMatrix, ndc, DEPTH_NEAR);
+    float3 ray = unproject_ray(u_frame.inverseViewProjectionMatrix, ndc);
+    // Off the plane (behind the camera or past the far plane) the pixel is
+    // discarded at the end, after every derivative is taken, so its
+    // neighbours' derivatives stay defined.
+    float t = grid_ground_t(nearPoint, ray);
+    float3 world = nearPoint + t * ray;
     float4 clip = mul(u_frame.viewProjectionMatrix, float4(world, 1.0));
     float gridDepth = clip.z / clip.w;
 
@@ -56,7 +57,8 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
     float tolerance = fwidth(gridDepth) * max(texelSpan.x, texelSpan.y);
 
     float4 shaded = grid_shade(world, u_frame.cameraPosition.xyz);
-    if (t <= 0.0 || t >= 1.0 || sceneZ < gridDepth - tolerance || shaded.a <= 0.001)
+    bool ahead = t > 0.0 && depth_is_nearer(gridDepth, DEPTH_FAR, 0.0);
+    if (!ahead || depth_is_nearer(sceneZ, gridDepth, tolerance) || shaded.a <= 0.001)
     {
         discard;
     }

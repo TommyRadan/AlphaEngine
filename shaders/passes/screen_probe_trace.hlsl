@@ -23,6 +23,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/global_distance_field_layout.hlsli"
 #include "include/surface_cache_records.hlsli"
 #include "include/surface_target.hlsli"
@@ -209,7 +210,7 @@ void cs_main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     uint2 pixel = min(cell * PROBE_SPACING + PROBE_SPACING / 2u, size - 1u);
     float depth = sceneDepth.Load(int3(pixel, 0)).r;
     float4 surface = surfaceTarget.Load(int3(pixel, 0));
-    if (depth >= 1.0 || surface.w < 0.5)
+    if (depth_is_background(depth) || surface.w < 0.5)
     {
         if (thread == 0u)
         {
@@ -223,8 +224,7 @@ void cs_main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
         return;
     }
     float2 uv = (float2(pixel) + 0.5) / float2(size);
-    float4 world = mul(u_params.inverseViewProjection, float4(uv_to_ndc(uv), depth, 1.0));
-    float3 p = world.xyz / world.w;
+    float3 p = unproject_point(u_params.inverseViewProjection, uv_to_ndc(uv), depth);
     float3 n = surface_normal_decode(surface.xy);
     float probeDepth = view_depth(p);
     float3 origin = p + n * (0.02 + 0.005 * probeDepth);

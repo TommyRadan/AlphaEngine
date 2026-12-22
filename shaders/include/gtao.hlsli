@@ -11,6 +11,7 @@
 #define AE_GTAO_HLSLI
 
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 
 // The pass's std140 parameters block, 160 bytes, written by
 // ambient_occlusion_pass::upload_params:
@@ -33,7 +34,7 @@ struct AmbientOcclusion
     float4 frame;
 };
 
-// The view depth a background pixel (depth 1) is stored at: no surface
+// The view depth a background pixel is stored at: no surface
 // compares equal to it, so nothing reads the occlusion stored there.
 static const float GTAO_FAR = 65504.0;
 
@@ -41,8 +42,7 @@ static const float GTAO_FAR = 65504.0;
 // @p uv was rasterised from.
 float3 gtao_view_position(AmbientOcclusion params, float2 uv, float depth)
 {
-    float4 view = mul(params.inverseProjection, float4(uv_to_ndc(uv), depth, 1.0));
-    return view.xyz / view.w;
+    return unproject_point(params.inverseProjection, uv_to_ndc(uv), depth);
 }
 
 // Interleaved gradient noise (Jimenez 2014) at @p pixel: a value in [0, 1)

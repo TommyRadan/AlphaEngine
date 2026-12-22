@@ -36,6 +36,7 @@
 #ifndef AE_ORDER_INDEPENDENT_HLSLI
 #define AE_ORDER_INDEPENDENT_HLSLI
 
+#include "include/depth_utils.hlsli"
 #include "include/per_frame.hlsli"
 
 #ifdef ORDER_INDEPENDENT
@@ -78,8 +79,7 @@ float order_independent_weight(float alpha, float view_depth)
 // material needs no varying of its own for it.
 float order_independent_view_depth(float4 position)
 {
-    float4 view = mul(u_frame.inverseProjectionMatrix, float4(0.0, 0.0, position.z, 1.0));
-    return abs(view.z / view.w);
+    return abs(unproject_view_depth(u_frame.inverseProjectionMatrix, position.z));
 }
 
 ae_fragment_output ae_fragment_result(float4 color, float4 position)

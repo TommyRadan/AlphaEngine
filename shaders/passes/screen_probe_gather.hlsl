@@ -11,6 +11,7 @@
 // alpha and keeps the baked light.
 
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/global_distance_field_layout.hlsli"
 #include "include/surface_target.hlsli"
 
@@ -67,14 +68,13 @@ void cs_main(uint3 id : SV_DispatchThreadID)
     }
     float depth = sceneDepth.Load(int3(id.xy, 0)).r;
     float4 surface = surfaceTarget.Load(int3(id.xy, 0));
-    if (depth >= 1.0 || surface.w < 0.5)
+    if (depth_is_background(depth) || surface.w < 0.5)
     {
         irradiance[id.xy] = float4(0.0, 0.0, 0.0, 0.0);
         return;
     }
     float2 uv = (float2(id.xy) + 0.5) / float2(size);
-    float4 world = mul(u_params.inverseViewProjection, float4(uv_to_ndc(uv), depth, 1.0));
-    float3 p = world.xyz / world.w;
+    float3 p = unproject_point(u_params.inverseViewProjection, uv_to_ndc(uv), depth);
     float pixelDepth = abs(mul(u_params.view, float4(p, 1.0)).z);
     float3 n = surface_normal_decode(surface.xy);
 

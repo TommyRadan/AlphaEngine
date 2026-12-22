@@ -2,6 +2,7 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 #include "include/bindings.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/texture_size.hlsli"
 #include "include/fullscreen.hlsli"
 
@@ -60,9 +61,7 @@ static const float SSS_MAX_PIXELS = 64.0;
 
 float view_depth(int2 pixel)
 {
-    float depth = sceneDepth.Load(int3(pixel, 0)).r;
-    float4 view = mul(u_blur.inverseProjection, float4(0.0, 0.0, depth, 1.0));
-    return -view.z / view.w;
+    return unproject_view_depth(u_blur.inverseProjection, sceneDepth.Load(int3(pixel, 0)).r);
 }
 
 bool diffuse_pixel(int2 pixel)

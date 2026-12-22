@@ -37,12 +37,6 @@ namespace rendering_engine
         return clip_motion({ndc.x, ndc.y, depth, 1.0f}, previous_clip);
     }
 
-    float view_depth(const core::math::mat4& inverse_projection, float depth)
-    {
-        const core::math::vec4 view = inverse_projection * core::math::vec4{0.0f, 0.0f, depth, 1.0f};
-        return -view.z / view.w;
-    }
-
     bool object_fragment_visible(float fragment_depth, float scene_depth)
     {
         return fragment_depth <= scene_depth * (1.0f + object_velocity_depth_tolerance) + object_velocity_depth_bias;

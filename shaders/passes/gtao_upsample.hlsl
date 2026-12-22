@@ -37,7 +37,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
         return;
     }
     float depth = sceneDepth.Load(int3(pixel, 0)).r;
-    if (depth >= 1.0)
+    if (depth_is_background(depth))
     {
         occlusion[pixel] = float4(1.0, GTAO_FAR, 0.0, 1.0);
         return;

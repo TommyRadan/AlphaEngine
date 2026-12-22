@@ -4,10 +4,10 @@
 // The editor's analytic ground grid, shared by the two ways it is drawn:
 // the grid material in the scene pass (materials/grid.hlsl), and the grid
 // pass after the temporal-AA resolve (passes/editor_grid.hlsl). Both cast
-// a view ray per pixel from the near and far plane points, intersect it
-// with the Z-up ground plane (z = 0) and shade the point the same way:
-// two grid scales plus the X / Y world axes with derivative-based
-// anti-aliasing, faded with distance.
+// a view ray per pixel from the near plane (include/depth_utils.hlsli),
+// intersect it with the Z-up ground plane (z = 0) and shade the point the
+// same way: two grid scales plus the X / Y world axes with
+// derivative-based anti-aliasing, faded with distance.
 //
 // GRID_FADE_DISTANCE is the world-space radius from the camera past which
 // the grid has fully faded to nothing; the drawing code injects it as a
@@ -20,20 +20,12 @@
 #define GRID_FADE_DISTANCE 100.0
 #endif
 
-// The world point `ndc` (z the NDC depth: 0 the near plane, 1 the far)
-// unprojects to through `inverseViewProj`.
-float3 grid_unproject(float2 ndc, float z, float4x4 inverseViewProj)
+// Where the view ray from `nearPoint` along `ray` crosses the ground
+// plane, in lengths of `ray`; not positive when the plane is behind the
+// camera.
+float grid_ground_t(float3 nearPoint, float3 ray)
 {
-    float4 world = mul(inverseViewProj, float4(ndc, z, 1.0));
-    return world.xyz / world.w;
-}
-
-// Where the view ray from `nearPoint` to `farPoint` crosses the ground
-// plane, as the fraction `t` of the way along it; outside (0, 1) the plane
-// is behind the camera or past the far plane.
-float grid_ground_t(float3 nearPoint, float3 farPoint)
-{
-    return -nearPoint.z / (farPoint.z - nearPoint.z);
+    return -nearPoint.z / ray.z;
 }
 
 // Coverage of the nearest grid line at the given spacing, with

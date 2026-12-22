@@ -23,6 +23,7 @@
 #include <rendering_engine/passes/transient_pool.hpp>
 #include <rendering_engine/passes/view_history.hpp>
 #include <rendering_engine/view.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace rendering_engine
 {
@@ -33,9 +34,6 @@ namespace rendering_engine
 
     /// The format of a view's HDR scene colour: what the scene, skybox and depth pre-passes render into.
     inline constexpr gpu::texture_format view_scene_color_format = gpu::texture_format::rgba16_float;
-
-    /// The format of the depth attachment of a view's HDR scene colour.
-    inline constexpr gpu::texture_format view_scene_depth_format = gpu::texture_format::depth24;
 
     /// The format of a view's LDR colour, the tonemap pass's output: display-referred colour in [0, 1].
     inline constexpr gpu::texture_format view_ldr_color_format = gpu::texture_format::rgba8_unorm;

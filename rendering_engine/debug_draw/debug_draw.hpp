@@ -188,9 +188,10 @@ namespace rendering_engine::debug_draw
 
     /**
      * @brief The twelve edges of the view volume @p view_projection maps to
-     *        clip space (a camera's projection times its view): its eight
-     *        corners unprojected into the world, with the near plane at clip
-     *        depth 0 and the far plane at 1.
+     *        clip space (a camera's projection times its view, or a
+     *        light's): its eight corners unprojected into the world from
+     *        clip depth 0 and 1. A far plane at infinity is drawn
+     *        1 / @ref view_depth_min_w away.
      */
     inline void frustum(render_world& world,
                         const core::math::mat4& view_projection,

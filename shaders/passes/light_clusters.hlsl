@@ -19,6 +19,7 @@
 
 #define LIGHT_CLUSTERS_WRITE
 #include "include/bindings.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/light_clusters.hlsli"
 #include "include/reflection_probes.hlsli"
 #include "include/decals.hlsli"
@@ -48,16 +49,13 @@ bool sphere_meets_box(float4 bounds, float3 boxMin, float3 boxMax)
 }
 
 // The view-space point at view depth viewDepth on the ray through NDC
-// point ndc: the ray is unprojected at NDC depth 0 and 1, which works for
-// a perspective and an orthographic projection alike.
+// point ndc: along the ray from the near plane, which works for a
+// perspective and an orthographic projection alike.
 float3 point_at_depth(float2 ndc, float viewDepth)
 {
-    float4 a = mul(u_light_clusters.inverseProjection, float4(ndc, 0.0, 1.0));
-    float4 b = mul(u_light_clusters.inverseProjection, float4(ndc, 1.0, 1.0));
-    float3 nearPoint = a.xyz / a.w;
-    float3 farPoint = b.xyz / b.w;
-    float t = (viewDepth + nearPoint.z) / (nearPoint.z - farPoint.z);
-    return lerp(nearPoint, farPoint, t);
+    float3 nearPoint = unproject_point(u_light_clusters.inverseProjection, ndc, DEPTH_NEAR);
+    float3 ray = unproject_ray(u_light_clusters.inverseProjection, ndc);
+    return nearPoint - ray * ((viewDepth + nearPoint.z) / ray.z);
 }
 
 // The NDC coordinate where tile `tile` of `tiles` begins, the outer edges

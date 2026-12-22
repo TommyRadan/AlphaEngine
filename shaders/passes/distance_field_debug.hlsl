@@ -8,6 +8,7 @@
 // image; a ray that leaves the clipmap or finds no surface draws nothing.
 
 #include "include/coordinates.hlsli"
+#include "include/depth_utils.hlsli"
 #include "include/fullscreen.hlsli"
 #include "include/global_distance_field_layout.hlsli"
 
@@ -32,10 +33,8 @@ static const float DEBUG_FAR = 1000.0;
 
 float4 ps_main(fullscreen_varyings input) : SV_Target0
 {
-    float2 ndc = uv_to_ndc(input.texCoord);
-    float4 farPoint = mul(u_debug.inverseViewProjection, float4(ndc, 1.0, 1.0));
     float3 origin = u_debug.eye.xyz;
-    float3 direction = normalize(farPoint.xyz / farPoint.w - origin);
+    float3 direction = normalize(unproject_ray(u_debug.inverseViewProjection, uv_to_ndc(input.texCoord)));
     float t = 0.0;
     // The hit leaves the march through a break, not a return from inside the loop, which Tint's SPIR-V reader
     // cannot translate to WGSL (the WebGPU backend's table of variants).
