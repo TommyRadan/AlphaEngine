@@ -49,7 +49,7 @@ EM_JS(void, alpha_screen_keyboard, (int show), {
         field.setAttribute('aria-hidden', 'true');
         field.style.cssText =
             'position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px';
-        Module['alphaKeyboardText'] = '';
+        Module['alphaKeyboardText'] = "";
         let key_pushed = false;
         function reset()
         {
@@ -111,13 +111,13 @@ EM_JS(void, alpha_screen_keyboard, (int show), {
 // Copies what the on-screen keyboard gathered into @p out, as UTF-8 of fewer than @p capacity bytes, keeping
 // what does not fit for the next call; returns the bytes written.
 EM_JS(int, alpha_take_screen_keyboard_text, (char* out, int capacity), {
-    const text = Module['alphaKeyboardText'] || '';
+    const text = Module['alphaKeyboardText'] || "";
     if (!text)
     {
         return 0;
     }
     const encoder = new TextEncoder();
-    let taken = '';
+    let taken = "";
     let size = 0;
     for (const character of text)
     {
