@@ -36,6 +36,7 @@ namespace assets
 namespace runtime
 {
     struct node;
+    class wind_system;
 
     /** @brief The gain and low-pass cutoff an occlusion gives a voice (@c core::audio::set_occlusion). */
     struct occlusion_shaping
@@ -128,6 +129,12 @@ namespace runtime
             float spread{0.0f};
             float air_absorption_cutoff{20000.0f};
             float air_absorption_distance{100.0f};
+            // How the source follows the scenes' wind (runtime/wind.hpp) where its node stands: how much of its gain
+            // comes and goes with the wind's level (0, the default: none of it; 1: silent in the calm, its gain at 20
+            // metres a second), and the parameter of its sound's blends or audio graph the level drives, by name
+            // (empty for none).
+            float wind_gain{0.0f};
+            std::string wind_parameter;
         };
 
         /** @brief Empty component — plays nothing until @ref set_clip / a new @ref config is applied. */
@@ -185,6 +192,28 @@ namespace runtime
         float gain() const noexcept
         {
             return m_config.gain;
+        }
+
+        /**
+         * @brief Sets how much of the gain comes and goes with the wind's
+         *        level where the node stands, 0 to 1 (@ref config::wind_gain),
+         *        live if a voice is currently playing; @ref gain stays what
+         *        it was set to.
+         */
+        void set_wind_gain(float share);
+
+        /**
+         * @brief Names the parameter of the source's sound's blends, or of its
+         *        audio graph, that the wind's level drives from the next
+         *        @ref sync on; empty for none.
+         */
+        void set_wind_parameter(std::string name);
+
+        /** @brief The wind's level where the node stood at the last @ref sync, 0 to 1; 0 while the source follows none
+         *         of it. */
+        float wind_level() const noexcept
+        {
+            return m_wind_level;
         }
 
         /** @brief Changes the playback-rate multiplier, live if a voice is currently playing. */
@@ -444,6 +473,13 @@ namespace runtime
         // The play parameters of a voice or sound of this source, from its settings.
         core::audio_play_params play_params(const core::audio& audio) const;
 
+        // Takes the wind's level at the node and hands it to what follows it.
+        void follow_wind();
+        // The gain a voice plays at: the source's, by the wind's level as wind_gain says.
+        float played_gain() const noexcept;
+        // Hands a playing voice or sound that gain.
+        void post_gain();
+
         config m_config;
         // The mixer of the engine whose scene the owner belongs to, taken in
         // on_attach; null before that, or without one.
@@ -452,6 +488,10 @@ namespace runtime
         // The engine's sound player, taken in on_attach, the instance of a
         // sound playing, and the parameters and switches it plays with.
         sound_player* m_sounds{nullptr};
+        // The engine's wind, taken in on_attach, its level at the last sync and whether what follows it has it.
+        const wind_system* m_wind{nullptr};
+        float m_wind_level{0.0f};
+        bool m_wind_posted{false};
         sound_instance_id m_instance;
         sound_controls m_controls;
         core::math::dvec3 m_position;

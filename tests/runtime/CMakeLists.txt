@@ -87,6 +87,7 @@ if(ALPHAENGINE_WITH_AUDIO)
         audio_middleware_tests.cpp
         audio_propagation_tests.cpp
         audio_reverb_zone_tests.cpp
+        audio_wind_tests.cpp
         dialogue_tests.cpp
         large_world_audio_tests.cpp
         lip_sync_tests.cpp

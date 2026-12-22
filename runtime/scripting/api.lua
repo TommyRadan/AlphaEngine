@@ -1195,6 +1195,8 @@ function graph_voice:set_gain(gain) end
 ---@field spread number its radius, in metres, within which it sounds all around the listener (0: a point)
 ---@field air_absorption_cutoff number the air's low-pass cutoff at air_absorption_distance, in Hz (20000: none)
 ---@field air_absorption_distance number the distance, in metres, the air's cutoff is reached at
+---@field wind_gain number how much of its gain comes and goes with the wind's level at its node, 0 (the default) to 1
+---@field wind_parameter string the parameter of its sound or graph the wind's level drives, by name; empty for none
 ---@field doppler_rate number read only: the playback-rate ratio Doppler gives its voice now
 ---@field velocity vec3 read only: the velocity its last pose gave, in metres a second
 ---@field apparent_position vec3 read only: where it seems to come from: its path's point on the portal on the listener's side while it plays in another room, else its node

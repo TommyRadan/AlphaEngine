@@ -383,6 +383,14 @@ namespace
                 [](audio_source_component& source, float value)
                 { source.set_air_absorption(source.configuration().air_absorption_cutoff, value); })
             .when(is_spatial)
+            .field(
+                "wind_gain",
+                [](const audio_source_component& source) { return source.configuration().wind_gain; },
+                [](audio_source_component& source, float value) { source.set_wind_gain(value); })
+            .field(
+                "wind_parameter",
+                [](const audio_source_component& source) { return source.configuration().wind_parameter; },
+                [](audio_source_component& source, const std::string& value) { source.set_wind_parameter(value); })
             .placeholder_reason(
                 [](const audio_source_component& source) -> std::string
                 {

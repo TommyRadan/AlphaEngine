@@ -20,6 +20,7 @@
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/sound_player.hpp>
+#include <runtime/wind.hpp>
 
 namespace
 {
@@ -56,6 +57,8 @@ void runtime::audio_source_component::on_attach(node& owner)
     m_position = owner.world_position();
     m_direction = forward_of(owner);
     m_velocity.measure(m_position, 0.0);
+    m_wind = services != nullptr ? services->wind : nullptr;
+    follow_wind();
     if (m_config.play_on_attach)
     {
         play();
@@ -82,6 +85,54 @@ void runtime::audio_source_component::sync(node& owner, double delta_seconds)
         m_sounds->set_position(m_instance, heard);
         m_sounds->set_motion(m_instance, velocity, m_direction);
     }
+    follow_wind();
+}
+
+void runtime::audio_source_component::follow_wind()
+{
+    if (!(m_config.wind_gain > 0.0f) && m_config.wind_parameter.empty())
+    {
+        m_wind_level = 0.0f;
+        return;
+    }
+    const float level = m_wind != nullptr ? m_wind->level(m_position) : 0.0f;
+    if (m_wind_posted && level == m_wind_level)
+    {
+        return;
+    }
+    m_wind_level = level;
+    m_wind_posted = true;
+    if (m_config.wind_gain > 0.0f)
+    {
+        post_gain();
+    }
+    if (!m_config.wind_parameter.empty())
+    {
+        set_parameter(m_config.wind_parameter, level);
+    }
+}
+
+float runtime::audio_source_component::played_gain() const noexcept
+{
+    if (!(m_config.wind_gain > 0.0f))
+    {
+        return m_config.gain;
+    }
+    const float share = std::min(m_config.wind_gain, 1.0f);
+    return m_config.gain * (1.0f - share + share * m_wind_level);
+}
+
+void runtime::audio_source_component::set_wind_gain(float share)
+{
+    m_config.wind_gain = share;
+    m_wind_posted = false;
+    post_gain();
+}
+
+void runtime::audio_source_component::set_wind_parameter(std::string name)
+{
+    m_config.wind_parameter = std::move(name);
+    m_wind_posted = false;
 }
 
 core::audio_spatial_shape runtime::audio_source_component::spatial_shape() const
@@ -284,7 +335,7 @@ core::audio_play_params runtime::audio_source_component::play_params(const core:
 {
     core::audio_play_params params;
     params.clip = m_config.clip;
-    params.gain = m_config.gain;
+    params.gain = played_gain();
     params.pitch = m_config.pitch;
     params.loop = m_config.loop;
     params.pan = m_config.pan;
@@ -381,6 +432,12 @@ bool runtime::audio_source_component::is_playing() const
 void runtime::audio_source_component::set_gain(float gain)
 {
     m_config.gain = gain;
+    post_gain();
+}
+
+void runtime::audio_source_component::post_gain()
+{
+    const float gain = played_gain();
     if (m_instance.valid() && m_sounds != nullptr)
     {
         m_sounds->set_gain(m_instance, gain);

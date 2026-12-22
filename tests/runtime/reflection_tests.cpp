@@ -566,6 +566,14 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
              settings.bus = "music";
              n.add_component(runtime::audio_source_component{settings});
          }},
+        {"audio source that follows the wind",
+         [](runtime::node& n)
+         {
+             runtime::audio_source_component::config settings;
+             settings.wind_gain = 0.75f;
+             settings.wind_parameter = "gale";
+             n.add_component(runtime::audio_source_component{settings});
+         }},
         {"spatial audio source",
          [](runtime::node& n)
          {
