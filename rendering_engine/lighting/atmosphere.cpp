@@ -10,6 +10,7 @@
 #include <core/job_pool.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
+#include <rendering_engine/view_depth.hpp>
 
 namespace math = core::math;
 
@@ -41,6 +42,22 @@ namespace
     math::vec3 exp3(const math::vec3& v) noexcept
     {
         return {std::exp(v.x), std::exp(v.y), std::exp(v.z)};
+    }
+
+    // The mean of exp(-t) over t from 0 to @p x, for @p x of zero or more.
+    float mean_exponential(float x) noexcept
+    {
+        constexpr float threshold = 1e-3f;
+        return x < threshold ? 1.0f - 0.5f * x : (1.0f - std::exp(-x)) / x;
+    }
+
+    // The mean density, as a share of the ground's, of air that falls to 1/e
+    // over a height of 1 / @p inverse_scale_height, between two heights.
+    float mean_density(float from, float to, float inverse_scale_height) noexcept
+    {
+        const float a = std::max(from, 0.0f) * inverse_scale_height;
+        const float b = std::max(to, 0.0f) * inverse_scale_height;
+        return std::exp(-std::min(a, b)) * mean_exponential(std::abs(b - a));
     }
 
     // The light a step of length @p dt adds over a medium of extinction
@@ -123,14 +140,16 @@ namespace
 
 bool rendering_engine::operator==(const atmosphere_settings& a, const atmosphere_settings& b) noexcept
 {
-    return a.enabled == b.enabled && a.planet_radius == b.planet_radius && a.atmosphere_height == b.atmosphere_height &&
-           a.rayleigh_scattering == b.rayleigh_scattering && a.rayleigh_scale_height == b.rayleigh_scale_height &&
-           a.mie_scattering == b.mie_scattering && a.mie_absorption == b.mie_absorption &&
-           a.mie_scale_height == b.mie_scale_height && a.mie_anisotropy == b.mie_anisotropy &&
-           a.ozone_absorption == b.ozone_absorption && a.ozone_center == b.ozone_center &&
-           a.ozone_width == b.ozone_width && a.ground_albedo == b.ground_albedo && a.ground_height == b.ground_height &&
-           a.sun_angular_radius == b.sun_angular_radius && a.sun_disk_intensity == b.sun_disk_intensity &&
-           a.environment_size == b.environment_size && a.environment_update_angle == b.environment_update_angle;
+    return a.enabled == b.enabled && a.aerial_perspective == b.aerial_perspective &&
+           a.aerial_perspective_distance == b.aerial_perspective_distance && a.planet_radius == b.planet_radius &&
+           a.atmosphere_height == b.atmosphere_height && a.rayleigh_scattering == b.rayleigh_scattering &&
+           a.rayleigh_scale_height == b.rayleigh_scale_height && a.mie_scattering == b.mie_scattering &&
+           a.mie_absorption == b.mie_absorption && a.mie_scale_height == b.mie_scale_height &&
+           a.mie_anisotropy == b.mie_anisotropy && a.ozone_absorption == b.ozone_absorption &&
+           a.ozone_center == b.ozone_center && a.ozone_width == b.ozone_width && a.ground_albedo == b.ground_albedo &&
+           a.ground_height == b.ground_height && a.sun_angular_radius == b.sun_angular_radius &&
+           a.sun_disk_intensity == b.sun_disk_intensity && a.environment_size == b.environment_size &&
+           a.environment_update_angle == b.environment_update_angle;
 }
 
 rendering_engine::atmosphere_medium rendering_engine::sample_atmosphere_medium(const atmosphere_settings& settings,
@@ -264,6 +283,91 @@ float rendering_engine::atmosphere_view_radius(const atmosphere_settings& settin
 {
     const float height = std::clamp((world_z - settings.ground_height) * 0.001f, 0.001f, settings.atmosphere_height);
     return settings.planet_radius + height;
+}
+
+rendering_engine::aerial_perspective_range
+rendering_engine::aerial_perspective_range_of(const atmosphere_settings& settings, float r) noexcept
+{
+    const float bottom = settings.planet_radius;
+    const float top = bottom + settings.atmosphere_height;
+    aerial_perspective_range range{};
+    range.reach = std::max(settings.aerial_perspective_distance, 0.1f);
+    // The longest way out grazes the ground: down to it, then up to the top.
+    const float longest = safe_sqrt(r * r - bottom * bottom) + safe_sqrt(top * top - bottom * bottom);
+    range.end = std::max(longest, range.reach * 2.0f);
+    return range;
+}
+
+float rendering_engine::aerial_perspective_slice_distance(uint32_t slice,
+                                                          const aerial_perspective_range& range) noexcept
+{
+    constexpr uint32_t last_near = aerial_perspective_near_slices - 1;
+    if (slice <= last_near)
+    {
+        const float x = static_cast<float>(slice) / static_cast<float>(last_near);
+        return range.reach * x * x;
+    }
+    const float x = static_cast<float>(slice - last_near) / static_cast<float>(aerial_perspective_far_slices);
+    return range.reach * std::pow(range.end / range.reach, x);
+}
+
+float rendering_engine::aerial_perspective_slice_coordinate(float distance,
+                                                            const aerial_perspective_range& range) noexcept
+{
+    constexpr auto last_near = static_cast<float>(aerial_perspective_near_slices - 1);
+    const float x = distance <= range.reach
+                        ? std::sqrt(std::max(distance, 0.0f) / range.reach) * last_near
+                        : last_near + std::log(distance / range.reach) / std::log(range.end / range.reach) *
+                                          static_cast<float>(aerial_perspective_far_slices);
+    const auto slice = static_cast<uint32_t>(std::clamp(x, 0.0f, static_cast<float>(aerial_perspective_slices - 2)));
+    const float before = aerial_perspective_slice_distance(slice, range);
+    const float after = aerial_perspective_slice_distance(slice + 1, range);
+    return static_cast<float>(slice) + std::clamp((distance - before) / (after - before), 0.0f, 1.0f);
+}
+
+rendering_engine::aerial_perspective_sample rendering_engine::sample_aerial_perspective(
+    const aerial_perspective_column& column, float distance, const aerial_perspective_range& range) noexcept
+{
+    const float coordinate = aerial_perspective_slice_coordinate(distance, range);
+    const std::size_t slice = std::min(static_cast<std::size_t>(coordinate), column.size() - 2);
+    const float share = coordinate - static_cast<float>(slice);
+    const aerial_perspective_sample& before = column[slice];
+    const aerial_perspective_sample& after = column[slice + 1];
+    return {math::lerp(before.in_scattering, after.in_scattering, share),
+            math::lerp(before.transmittance, after.transmittance, share)};
+}
+
+rendering_engine::aerial_perspective_rays
+rendering_engine::make_aerial_perspective_rays(const math::mat4& view, const math::mat4& projection) noexcept
+{
+    // The camera's turn alone: its position would only cost precision.
+    math::mat4 turn = view;
+    turn.data()[12] = 0.0f;
+    turn.data()[13] = 0.0f;
+    turn.data()[14] = 0.0f;
+    const math::mat4 inverse = math::inverse(projection * turn);
+    const math::vec2 middle{0.0f, 0.0f};
+    const math::vec2 right{1.0f, 0.0f};
+    const math::vec2 up{0.0f, 1.0f};
+
+    const math::vec3 center = unproject_ray(inverse, middle);
+    const float scale = 1.0f / std::max(math::length(center), 1e-20f);
+    aerial_perspective_rays rays{};
+    rays.center = math::vec4{center * scale, 0.0f};
+    rays.right = math::vec4{(unproject_ray(inverse, right) - center) * scale, 0.0f};
+    rays.up = math::vec4{(unproject_ray(inverse, up) - center) * scale, 0.0f};
+
+    // An orthographic projection, whose w row is constant: every ray runs
+    // forward, from the point of the view plane it passes through.
+    if (projection.data()[11] == 0.0f)
+    {
+        constexpr float kilometres = 0.001f;
+        const math::vec3 origin = unproject_point(inverse, middle, view_depth_near);
+        rays.center.w = 0.0f;
+        rays.right.w = (unproject_point(inverse, right, view_depth_near) - origin).z * kilometres;
+        rays.up.w = (unproject_point(inverse, up, view_depth_near) - origin).z * kilometres;
+    }
+    return rays;
 }
 
 rendering_engine::atmosphere_model::atmosphere_model(const atmosphere_settings& settings, core::job_pool* jobs)
@@ -425,6 +529,40 @@ void rendering_engine::atmosphere_model::build_multiple_scattering(core::job_poo
         });
 }
 
+rendering_engine::atmosphere_model::view_ray rendering_engine::atmosphere_model::make_view_ray(
+    float r, const math::vec3& view_dir, const math::vec3& sun_dir, const math::vec3& sun_illuminance) const noexcept
+{
+    const float cos_theta = math::dot(view_dir, sun_dir);
+    view_ray ray{};
+    ray.r = r;
+    ray.direction = view_dir;
+    ray.sun_direction = sun_dir;
+    ray.sun_illuminance = sun_illuminance;
+    ray.rayleigh = rayleigh_phase(cos_theta);
+    ray.mie = mie_phase(cos_theta, m_settings.mie_anisotropy);
+    return ray;
+}
+
+void rendering_engine::atmosphere_model::march_air(const view_ray& ray,
+                                                   float t,
+                                                   float dt,
+                                                   aerial_perspective_sample& air) const noexcept
+{
+    const math::vec3 position = math::vec3{0.0f, 0.0f, ray.r} + ray.direction * t;
+    const float distance = math::length(position);
+    const float mu_sun = math::dot(position / distance, ray.sun_direction);
+    // Below the surface the air stays the ground's.
+    const float radius = std::max(distance, bottom());
+    const atmosphere_medium medium = sample_atmosphere_medium(m_settings, radius - bottom());
+    const math::vec3 sun_light = sun_transmittance(radius, mu_sun);
+    const math::vec3 single =
+        sun_light * (medium.rayleigh_scattering * ray.rayleigh + math::vec3{medium.mie_scattering * ray.mie});
+    const math::vec3 multiple = multiple_scattering(radius, mu_sun) * medium.scattering;
+    air.in_scattering +=
+        air.transmittance * integrate_step((single + multiple) * ray.sun_illuminance, medium.extinction, dt);
+    air.transmittance = air.transmittance * exp3(-medium.extinction * dt);
+}
+
 math::vec3 rendering_engine::atmosphere_model::sky_radiance(float r,
                                                             const math::vec3& view_dir,
                                                             const math::vec3& sun_dir,
@@ -433,37 +571,62 @@ math::vec3 rendering_engine::atmosphere_model::sky_radiance(float r,
     const bool ground = ray_meets_ground(r, view_dir.z, bottom());
     const float t_max =
         std::max(ground ? distance_to_sphere(r, view_dir.z, bottom()) : distance_to_sphere(r, view_dir.z, top()), 0.0f);
-    const float cos_theta = math::dot(view_dir, sun_dir);
-    const float phase_r = rayleigh_phase(cos_theta);
-    const float phase_m = mie_phase(cos_theta, m_settings.mie_anisotropy);
+    const aerial_perspective_sample air = aerial_perspective(r, view_dir, sun_dir, sun_illuminance, t_max);
+    math::vec3 radiance = air.in_scattering;
+    if (ground)
+    {
+        const math::vec3 position = math::vec3{0.0f, 0.0f, r} + view_dir * t_max;
+        const float mu_ground = math::dot(math::normalize(position), sun_dir);
+        radiance += air.transmittance * sun_illuminance * transmittance(bottom(), mu_ground) *
+                    std::max(mu_ground, 0.0f) * m_settings.ground_albedo / math::pi;
+    }
+    return radiance;
+}
 
-    const math::vec3 origin{0.0f, 0.0f, r};
-    math::vec3 throughput{1.0f, 1.0f, 1.0f};
-    math::vec3 radiance{};
+rendering_engine::aerial_perspective_sample
+rendering_engine::atmosphere_model::aerial_perspective(float r,
+                                                       const math::vec3& view_dir,
+                                                       const math::vec3& sun_dir,
+                                                       const math::vec3& sun_illuminance,
+                                                       float distance) const noexcept
+{
+    const float t_max = std::clamp(distance, 0.0f, std::max(distance_to_sphere(r, view_dir.z, top()), 0.0f));
+    const view_ray ray = make_view_ray(r, view_dir, sun_dir, sun_illuminance);
+    aerial_perspective_sample air{};
     for (uint32_t step = 0; step < sky_steps; ++step)
     {
         float t = 0.0f;
         float dt = 0.0f;
         march_step(step, sky_steps, t_max, t, dt);
-        const math::vec3 position = origin + view_dir * t;
-        const float radius = math::length(position);
-        const float mu_sun = math::dot(position / radius, sun_dir);
-        const atmosphere_medium medium = sample_atmosphere_medium(m_settings, radius - bottom());
-        const math::vec3 sun_light = sun_transmittance(radius, mu_sun);
-        const math::vec3 single =
-            sun_light * (medium.rayleigh_scattering * phase_r + math::vec3{medium.mie_scattering * phase_m});
-        const math::vec3 multiple = multiple_scattering(radius, mu_sun) * medium.scattering;
-        radiance += throughput * integrate_step((single + multiple) * sun_illuminance, medium.extinction, dt);
-        throughput = throughput * exp3(-medium.extinction * dt);
+        march_air(ray, t, dt, air);
     }
-    if (ground)
+    return air;
+}
+
+rendering_engine::aerial_perspective_column
+rendering_engine::atmosphere_model::march_aerial_perspective(float r,
+                                                             const math::vec3& view_dir,
+                                                             const math::vec3& sun_dir,
+                                                             const math::vec3& sun_illuminance,
+                                                             const aerial_perspective_range& range) const noexcept
+{
+    const float exit = std::max(distance_to_sphere(r, view_dir.z, top()), 0.0f);
+    const view_ray ray = make_view_ray(r, view_dir, sun_dir, sun_illuminance);
+    aerial_perspective_column column{};
+    float before = 0.0f;
+    for (uint32_t slice = 1; slice < aerial_perspective_slices; ++slice)
     {
-        const math::vec3 position = origin + view_dir * t_max;
-        const float mu_ground = math::dot(math::normalize(position), sun_dir);
-        radiance += throughput * sun_illuminance * transmittance(bottom(), mu_ground) * std::max(mu_ground, 0.0f) *
-                    m_settings.ground_albedo / math::pi;
+        aerial_perspective_sample air = column[slice - 1];
+        const float after = std::min(aerial_perspective_slice_distance(slice, range), exit);
+        const float dt = (after - before) / static_cast<float>(aerial_perspective_slice_steps);
+        for (uint32_t step = 0; step < aerial_perspective_slice_steps; ++step)
+        {
+            march_air(ray, before + (static_cast<float>(step) + 0.5f) * dt, dt, air);
+        }
+        column[slice] = air;
+        before = after;
     }
-    return radiance;
+    return column;
 }
 
 std::array<std::vector<float>, 6>
@@ -497,6 +660,55 @@ rendering_engine::atmosphere_model::environment_faces(float r,
                      }
                  });
     return faces;
+}
+
+rendering_engine::aerial_perspective_estimate rendering_engine::make_aerial_perspective_estimate(
+    const atmosphere_model& model, float r, const atmosphere_sun& sun) noexcept
+{
+    const atmosphere_settings& s = model.settings();
+    const math::vec3 illuminance = sun.present ? sun.illuminance : math::vec3{0.0f};
+    const float mu_sun = sun.direction.z;
+    aerial_perspective_estimate estimate{};
+    estimate.rayleigh = math::vec4{s.rayleigh_scattering, 1.0f / s.rayleigh_scale_height};
+    estimate.mie =
+        math::vec4{s.mie_scattering, s.mie_scattering + s.mie_absorption, 1.0f / s.mie_scale_height, s.mie_anisotropy};
+    estimate.sun = math::vec4{sun.direction, r - model.bottom()};
+    estimate.sun_light = math::vec4{illuminance * model.sun_transmittance(r, mu_sun), model.bottom()};
+    estimate.multiple_scattering = math::vec4{illuminance * model.multiple_scattering(r, mu_sun), 0.0f};
+    return estimate;
+}
+
+rendering_engine::aerial_perspective_sample rendering_engine::estimate_aerial_perspective(
+    const aerial_perspective_estimate& estimate, float height, const math::vec3& view_dir, float distance) noexcept
+{
+    const float reach = std::clamp(distance, 0.0f, aerial_perspective_estimate_reach);
+    // The planet falls away under a level ray by reach^2 / 2r at its far
+    // end, and by a third of that on average: two thirds at the end give
+    // the straight line between the two heights the same mean.
+    const float curve = reach * reach * (1.0f - view_dir.z * view_dir.z) / (3.0f * estimate.sun_light.w);
+    const float end = height + view_dir.z * reach + curve;
+    const float rayleigh_length = reach * mean_density(height, end, estimate.rayleigh.w);
+    const float mie_length = reach * mean_density(height, end, estimate.mie.z);
+
+    const math::vec3 rayleigh =
+        math::vec3{estimate.rayleigh.x, estimate.rayleigh.y, estimate.rayleigh.z} * rayleigh_length;
+    const float mie = estimate.mie.x * mie_length;
+    const math::vec3 depth = rayleigh + math::vec3{estimate.mie.y * mie_length};
+    const float cos_theta = math::dot(view_dir, math::vec3{estimate.sun.x, estimate.sun.y, estimate.sun.z});
+    const math::vec3 sun_light{estimate.sun_light.x, estimate.sun_light.y, estimate.sun_light.z};
+    const math::vec3 multiple{
+        estimate.multiple_scattering.x, estimate.multiple_scattering.y, estimate.multiple_scattering.z};
+    const math::vec3 scattered =
+        sun_light * (rayleigh * rayleigh_phase(cos_theta) + math::vec3{mie * mie_phase(cos_theta, estimate.mie.w)}) +
+        multiple * (rayleigh + math::vec3{mie});
+
+    // The light scattered at each point crosses the air before it, evenly
+    // spread over the whole depth.
+    aerial_perspective_sample air{};
+    air.in_scattering =
+        scattered * math::vec3{mean_exponential(depth.x), mean_exponential(depth.y), mean_exponential(depth.z)};
+    air.transmittance = exp3(-depth);
+    return air;
 }
 
 std::array<float, rendering_engine::atmosphere_block_floats> rendering_engine::pack_atmosphere_block(
