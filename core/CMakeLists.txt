@@ -6,6 +6,8 @@ target_sources(alpha_core PRIVATE
     clipboard.hpp
     dense_pool.hpp
     deprecated.hpp
+    ephemeris.cpp
+    ephemeris.hpp
     event.hpp
     guid.cpp
     guid.hpp
