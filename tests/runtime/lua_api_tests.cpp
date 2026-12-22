@@ -30,6 +30,7 @@
 #include <core/event_engine.hpp>
 #include <core/os/os.hpp>
 #include <core/settings_registry.hpp>
+#include <core/vfs/async_io.hpp>
 #include <rendering_engine/camera/lens_settings.hpp>
 #include <rendering_engine/lighting/disc_light.hpp>
 #include <rendering_engine/lighting/rect_light.hpp>
@@ -2048,6 +2049,8 @@ return loader
 
     for (int attempt = 0; attempt < 5000 && fixture.engine.scenes->loads_pending() > 0; ++attempt)
     {
+        // Without an I/O thread the reads are served here, as the engine does between two frames.
+        fixture.engine.io->serve_pending();
         fixture.engine.scenes->pump_loads();
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }

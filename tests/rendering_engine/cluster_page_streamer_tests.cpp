@@ -74,10 +74,13 @@ namespace
     };
 
     // Runs updates, asking for every page, until every page is resident or
-    // the patience is spent.
+    // the patience is spent. @p io, null for pages in memory, is served
+    // between two updates as the engine does between two frames, which a
+    // build without an I/O thread needs.
     bool stream_everything(rendering_engine::cluster_page_streamer& streamer,
                            rendering_engine::cluster_mesh_id mesh,
-                           std::size_t pages)
+                           std::size_t pages,
+                           core::async_io* io)
     {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{20};
         while (std::chrono::steady_clock::now() < deadline)
@@ -90,6 +93,10 @@ namespace
             if (streamer.stats().residency.resident_pages == pages)
             {
                 return true;
+            }
+            if (io != nullptr)
+            {
+                io->serve_pending();
             }
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
         }
@@ -126,7 +133,7 @@ TEST_CASE("cluster page streamer: pages read as ranges of the cooked model arriv
     rendering_engine::cluster_page_streamer streamer;
     streamer.init(&io, 1u << 30u, 4, gpu.upload(), gpu.release());
     const auto mesh = streamer.add_mesh(paging, {.file = "sphere.amodel", .section = *section});
-    REQUIRE(stream_everything(streamer, mesh, paging->pages.size()));
+    REQUIRE(stream_everything(streamer, mesh, paging->pages.size(), &io));
     CHECK(streamer.stats().read_bytes_total > 0);
 
     const std::span<const std::uint32_t> bases = streamer.page_bases(mesh);
@@ -183,7 +190,7 @@ TEST_CASE("cluster page streamer: in-memory pages stream within the budget, and 
         },
         gpu.release());
     const auto mesh = streamer.add_mesh(paging, {});
-    REQUIRE(stream_everything(streamer, mesh, paging->pages.size()));
+    REQUIRE(stream_everything(streamer, mesh, paging->pages.size(), nullptr));
     CHECK_FALSE(refuse);
 
     // Half the budget: the next update evicts down to it, the roots kept.

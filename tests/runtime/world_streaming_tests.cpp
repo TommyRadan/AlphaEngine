@@ -31,6 +31,7 @@
 #include <core/math/ray.hpp>
 #include <core/math/vec3.hpp>
 #include <core/vfs/archive.hpp>
+#include <core/vfs/async_io.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <runtime/components/camera_component.hpp>
@@ -160,9 +161,11 @@ namespace
             engine.scenes->propagate_transforms();
         }
 
-        // One frame of the scenes' update and streaming, as the scheduler runs them.
+        // One frame of the scenes' update and streaming, as the scheduler runs them, after the reads a build without
+        // an I/O thread serves between two frames.
         void frame()
         {
+            engine.io->serve_pending();
             engine.scenes->update();
             engine.scenes->apply_deferred();
             engine.world->update();
@@ -1308,6 +1311,7 @@ TEST_CASE("world streaming: a save taken before a cell's scripts start holds the
     fixture.engine.world->update();
     for (int frame = 0; frame < 2000 && fixture.state(0) != cell_state::activated; ++frame)
     {
+        fixture.engine.io->serve_pending();
         fixture.engine.world->update();
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
