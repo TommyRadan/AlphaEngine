@@ -77,6 +77,7 @@ target_sources(alpha_tests PRIVATE
     utility_tests.cpp
     volume_component_tests.cpp
     water_component_tests.cpp
+    wind_tests.cpp
     world_streaming_tests.cpp
 )
 

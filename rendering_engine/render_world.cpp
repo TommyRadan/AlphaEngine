@@ -925,3 +925,9 @@ void rendering_engine::render_world::set_clouds(const cloud_settings& clouds)
 {
     m_clouds = clouds;
 }
+
+void rendering_engine::render_world::set_wind(wind_field wind, double time)
+{
+    m_wind = std::move(wind);
+    m_wind_time = time;
+}

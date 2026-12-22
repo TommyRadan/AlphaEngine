@@ -104,6 +104,7 @@ namespace runtime
     struct ui_pointer;
     class ui_screens;
     class accessibility_service;
+    class wind_system;
     class world_streamer;
 } // namespace runtime
 namespace runtime::physics
@@ -427,6 +428,9 @@ namespace runtime
         std::unique_ptr<runtime::ui_screens> ui_screens;
         // What a screen reader is told and the actions it takes (runtime/accessibility_bridge.hpp).
         std::unique_ptr<runtime::accessibility_service> accessibility;
+        // The wind of the scenes above, or the one the game sets in its
+        // place (runtime/wind.hpp).
+        std::unique_ptr<runtime::wind_system> wind;
         // The streamed world: its cells load and unload as additive scenes
         // above around the streaming sources (runtime/world_streaming.hpp).
         std::unique_ptr<runtime::world_streamer> world;

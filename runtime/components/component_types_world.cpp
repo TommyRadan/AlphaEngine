@@ -3,7 +3,7 @@
 
 /**
  * @file component_types_world.cpp
- * @brief Registers the save game and world streaming components.
+ * @brief Registers the save game, world streaming and wind components.
  *
  * - @c "save": marks its node as part of save games, with its save key and
  *   whether the pose and the active flag are saved
@@ -15,14 +15,71 @@
  * - @c "world_object": the grid an object of a world edited as one streams
  *   on, or that it is always loaded, and the data layers it belongs to
  *   (runtime/components/world_object_component.hpp).
+ * - @c "wind": the scene's wind: its direction in the ground's plane, its
+ *   speed in metres per second 10 metres up, its gusts' strength (0 to 1),
+ *   size in metres and turn in degrees, the exponent of its profile over
+ *   height, the ground's height and the gusts' seed
+ *   (runtime/components/wind_component.hpp).
+ * - @c "wind_zone": the volume the wind is changed in (@c "box" or
+ *   @c "sphere", its half extents or radius), the distance it eases out
+ *   over, the scale of the wind's speed and its turn in degrees
+ *   (runtime/components/wind_zone_component.hpp).
  */
 
 #include <runtime/components/component_types_areas.hpp>
 
 #include <runtime/components/save_component.hpp>
 #include <runtime/components/streaming_source_component.hpp>
+#include <runtime/components/wind_component.hpp>
+#include <runtime/components/wind_zone_component.hpp>
 #include <runtime/components/world_object_component.hpp>
 #include <runtime/reflection.hpp>
+
+namespace
+{
+    // A setting of a scene's wind, by member.
+    template<typename V>
+    void add_wind_field(runtime::type_builder<runtime::wind_component>& type,
+                        const char* name,
+                        V rendering_engine::wind_settings::*member)
+    {
+        type.field(
+            name,
+            [member](const runtime::wind_component& c) { return c.settings.*member; },
+            [member](runtime::wind_component& c, const V& value) { c.settings.*member = value; });
+    }
+
+    void register_wind(runtime::type_registry& registry)
+    {
+        using rendering_engine::wind_settings;
+        auto wind = registry.register_component<runtime::wind_component>("wind");
+        add_wind_field(wind, "direction", &wind_settings::direction);
+        add_wind_field(wind, "speed", &wind_settings::speed);
+        add_wind_field(wind, "gust_strength", &wind_settings::gust_strength);
+        add_wind_field(wind, "gust_size", &wind_settings::gust_size);
+        add_wind_field(wind, "gust_turn", &wind_settings::gust_turn);
+        add_wind_field(wind, "height_exponent", &wind_settings::height_exponent);
+        add_wind_field(wind, "ground_height", &wind_settings::ground_height);
+        add_wind_field(wind, "seed", &wind_settings::seed);
+    }
+
+    void register_wind_zone(runtime::type_registry& registry)
+    {
+        using zone = runtime::wind_zone_component;
+        using runtime::wind_zone_shape;
+        registry.register_component<zone>("wind_zone")
+            .field("shape", &zone::shape)
+            .enumerators({{"box", static_cast<int64_t>(wind_zone_shape::box)},
+                          {"sphere", static_cast<int64_t>(wind_zone_shape::sphere)}})
+            .field("half_extents", &zone::half_extents)
+            .when([](const zone& z) { return z.shape == wind_zone_shape::box; })
+            .field("radius", &zone::radius)
+            .when([](const zone& z) { return z.shape == wind_zone_shape::sphere; })
+            .field("falloff", &zone::falloff)
+            .field("scale", &zone::scale)
+            .field("turn", &zone::turn);
+    }
+} // namespace
 
 void runtime::register_world_component_types(type_registry& registry)
 {
@@ -40,4 +97,7 @@ void runtime::register_world_component_types(type_registry& registry)
         .field("grid", &runtime::world_object_component::grid)
         .field("always_loaded", &runtime::world_object_component::always_loaded)
         .field("data_layers", &runtime::world_object_component::data_layers);
+
+    register_wind(registry);
+    register_wind_zone(registry);
 }

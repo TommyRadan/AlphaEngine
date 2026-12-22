@@ -24,6 +24,7 @@
 #include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/pass_view_state.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
+#include <rendering_engine/wind/wind_field.hpp>
 
 namespace rendering_engine::gpu
 {
@@ -57,8 +58,8 @@ namespace rendering_engine
      * offset. Beside the light's view-projection it carries what a
      * template's own shadow caster may read of the frame
      * (@ref material_template_descriptor::shadow_caster): the position of
-     * the camera the view renders with and the clock, as the scene pass's
-     * per-frame block does.
+     * the camera the view renders with, the clock and the wind, as the scene
+     * pass's per-frame block does.
      */
     struct shadow_light_block
     {
@@ -67,8 +68,10 @@ namespace rendering_engine
         core::math::vec4 camera_position{};
         /** @brief x seconds since the start, y this frame's delta. */
         core::math::vec4 time{};
+        /** @brief The scene's wind, all zero without one. */
+        wind_block wind{};
     };
-    static_assert(sizeof(shadow_light_block) == 96, "shadow_light_block must match shadow_light.hlsli's LightFrame");
+    static_assert(sizeof(shadow_light_block) == 672, "shadow_light_block must match shadow_light.hlsli's LightFrame");
 
     /**
      * @brief The light block of the cascade or tile whose view-projection is

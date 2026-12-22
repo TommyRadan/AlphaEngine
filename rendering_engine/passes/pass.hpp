@@ -26,6 +26,7 @@
 #include <rendering_engine/post_settings.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/ui_draws.hpp>
+#include <rendering_engine/wind/wind_field.hpp>
 
 namespace core
 {
@@ -289,6 +290,12 @@ namespace rendering_engine
         // block so the lit materials can blend toward it by camera
         // distance. Defaults to @ref fog_mode::none (no fog).
         fog_settings fog{};
+
+        // The scene's wind (@ref render_world::set_wind) in the view's
+        // render space, with the zones nearest to its camera; all zero
+        // without one. The scene pass and the shadow passes hand it to the
+        // shaders in their per-frame blocks.
+        wind_block wind{};
 
         // The view's atmosphere (@ref renderer::set_atmosphere): its model,
         // the sun outside it and the camera's radius in it, set by the

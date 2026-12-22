@@ -3200,6 +3200,43 @@ time = {}
 ---@field steps? integer the steps of a view ray's march, from 8 to 128
 ---@field light_steps? integer the steps toward the sun from each, from 1 to 16
 
+--- The scenes' wind.
+---@class wind_settings
+---@field direction? vec2 the way it blows towards, along world X and Y, of any length but 0
+---@field speed? number metres per second 10 metres above the ground
+---@field gust_strength? number the share of the speed the gusts add and take, from 0 (steady) to 1
+---@field gust_size? number metres from one gust to the next, at least 1
+---@field gust_turn? number degrees the gusts turn it to either side at most
+---@field height_exponent? number how fast the speed grows with height: 0 not at all, 0.14 over open land
+---@field ground_height? number the world height of the ground, metres
+---@field seed? integer which gusts blow
+
+wind = {}
+--- The wind's velocity at the world point, in metres per second; vec3(0, 0, 0) without a wind.
+---@param position vec3
+---@param time? number seconds of the simulation's clock (wind.time()); now by default
+---@return vec3
+function wind.at(position, time) end
+--- How strongly the wind blows at the world point, from 0 (calm) to 1 (20 metres per second or faster).
+---@param position vec3
+---@return number
+function wind.level(position) end
+--- Blows by the settings from now on, in place of the scenes' "wind" component; one left out keeps what the wind has
+--- now. The gusts go on from where they are, so it may be called every frame to turn or freshen the wind smoothly.
+---@param settings wind_settings
+function wind.set(settings) end
+--- Gives the wind back to the scenes' "wind" component; none without one.
+function wind.clear() end
+--- Whether there is a wind.
+---@return boolean
+function wind.active() end
+--- The simulation's clock the wind is read at, in seconds.
+---@return number
+function wind.time() end
+--- The settings the wind blows by, or nil without one.
+---@return wind_settings?
+function wind.settings() end
+
 --- An image-based-lighting environment and sky background.
 ---@class environment
 

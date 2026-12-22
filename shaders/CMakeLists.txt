@@ -78,6 +78,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/translucent_shadow.hlsli
     include/transmission.hlsli
     include/virtual_texture.hlsli
+    include/wind.hlsli
+    include/wind_field.hlsli
     materials/animated_instance.hlsl
     materials/basic.hlsl
     materials/eye.hlsl

@@ -1838,6 +1838,12 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     ctx.view_states = &resources.pass_states();
     ctx.active_camera_handle = v.camera;
     ctx.active_camera = v.proxy;
+    // The scene's wind in the view's render space, with the zones around its
+    // camera.
+    const core::math::vec3 eye_position =
+        v.proxy != nullptr ? core::math::vec3{v.proxy->world.m[12], v.proxy->world.m[13], v.proxy->world.m[14]}
+                           : core::math::vec3{};
+    ctx.wind = pack_wind_block(m_world.wind(), m_world.wind_time(), ctx.render_origin, eye_position);
 
     // A capture view renders the scene's radiance as it is: no temporal
     // jitter for a resolve that does not run, and no ambient occlusion or

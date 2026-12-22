@@ -9,7 +9,8 @@
  * One buffer carries everything a scene shader knows about the view it
  * renders: the camera matrices and their inverses, the camera position,
  * the viewport, the frame clock, the temporal-AA jitter with the previous
- * frame's view-projection, and the scene-wide fog. The variable-size and
+ * frame's view-projection, the scene-wide fog and the scene's wind. The
+ * variable-size and
  * per-producer data (the lights, each shadow pass's matrices and maps)
  * stay in their own blocks of the same per-frame group.
  */
@@ -20,6 +21,7 @@
 
 #include <core/math/mat4.hpp>
 #include <core/math/vec4.hpp>
+#include <rendering_engine/wind/wind_field.hpp>
 
 namespace rendering_engine
 {
@@ -80,9 +82,12 @@ namespace rendering_engine
         // scattering profile hand it their diffuse and specular light
         // apart, else 0; yzw unused.
         core::math::vec4 subsurface;
+        // The scene's wind, all zero without one (wind/wind_field.hpp,
+        // shaders/include/wind.hlsli).
+        wind_block wind;
     };
 
-    static_assert(sizeof(view_globals) == 624, "ViewGlobals is seven std140 mat4s and eleven vec4s");
+    static_assert(sizeof(view_globals) == 1200, "ViewGlobals is seven std140 mat4s, eleven vec4s and the wind's block");
     static_assert(offsetof(view_globals, view) == 0);
     static_assert(offsetof(view_globals, projection) == 64);
     static_assert(offsetof(view_globals, view_projection) == 128);
@@ -101,6 +106,7 @@ namespace rendering_engine
     static_assert(offsetof(view_globals, reflection_history) == 576);
     static_assert(offsetof(view_globals, reflection_lens) == 592);
     static_assert(offsetof(view_globals, subsurface) == 608);
+    static_assert(offsetof(view_globals, wind) == 624);
 
     // The block for @p ctx's active camera, which must be non-null. With
     // @p apply_jitter the projection (and everything derived from it)

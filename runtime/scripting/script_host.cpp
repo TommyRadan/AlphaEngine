@@ -1116,6 +1116,7 @@ void runtime::script_host::init(const engine_services& services)
     scripting::bind_content(*m_state);
     scripting::bind_crowd(*m_state);
     scripting::bind_world_streaming(*m_state);
+    scripting::bind_wind(*m_state);
     scripting::bind_assets(*m_state);
     scripting::bind_materials(*m_state);
     scripting::bind_render(*m_state);

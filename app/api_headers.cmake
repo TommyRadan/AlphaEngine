@@ -254,6 +254,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/volumes/fluid.hpp
     rendering_engine/volumes/fluid_simulation.hpp
     rendering_engine/volumes/volume.hpp
+    rendering_engine/wind/wind_field.hpp
     rendering_engine/wireframe_edges.hpp
     runtime/accessibility_bridge.hpp
     runtime/ai/ai_recorder.hpp
@@ -325,6 +326,8 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/ui_document_component.hpp
     runtime/components/ui_element_component.hpp
     runtime/components/vehicle_component.hpp
+    runtime/components/wind_component.hpp
+    runtime/components/wind_zone_component.hpp
     runtime/content_chunks.hpp
     runtime/crowd/crowd_navigation.hpp
     runtime/crowd/crowd_world.hpp
@@ -378,4 +381,5 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/ui_binding.hpp
     runtime/ui_events.hpp
     runtime/ui_instance.hpp
+    runtime/wind.hpp
 )
