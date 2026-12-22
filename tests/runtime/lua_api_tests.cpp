@@ -3912,8 +3912,9 @@ return zone
     fixture.frame();
     CHECK_FALSE(user->has_failed());
     CHECK(text(*user, "read_back") == "sphere 6.0 cave 3.0 effects");
-    INFO(text(*user, "bad_preset"));
-    CHECK(text(*user, "bad_preset").find("preset") != std::string::npos);
+    const std::string message = text(*user, "bad_preset");
+    CAPTURE(message);
+    CHECK(message.find("preset") != std::string::npos);
 }
 
 #if ALPHA_WITH_NETWORKING
