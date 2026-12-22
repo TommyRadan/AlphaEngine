@@ -36,6 +36,9 @@ This example checks a recording from the native consumer game saved at `build/va
 python3 scripts/record_shader_variants.py --check --game tests/consumer/native_game build/variants.jsonl
 ```
 
+A game that supports the reduced lit path (`graphics.reduced_lit_path`) compiles its lit fragment stages with `AE_REDUCED_LIT` on a device below the full path's limits.
+Record those variants as well, with a WebGPU run under `--webgpu-limits core`.
+
 Omit `--check` to merge missing variants into the game's manifest.
 Add `--engine` when missing built-in variants belong in the engine manifest.
 Review the diff, repeat the check and exercise a precompiled build.

@@ -164,6 +164,21 @@ TEST_CASE("graphics settings: the webgpu device asks for the adapter's limits, t
     CHECK(s.registry.help_lines_for("graphics").find("--webgpu-limits <l>") != std::string::npos);
 }
 
+TEST_CASE("graphics settings: a game supports the reduced lit path only once a setting says so")
+{
+    registered_graphics s;
+    CHECK_FALSE(s.graphics.reduced_lit_path);
+    SUBCASE("a project's settings")
+    {
+        CHECK(s.registry.apply_json(R"({"graphics": {"reduced_lit_path": true}})", core::settings_layer::project));
+    }
+    SUBCASE("the command line")
+    {
+        s.apply_command_line({"--reduced-lit-path", "on"});
+    }
+    CHECK(s.graphics.reduced_lit_path);
+}
+
 TEST_CASE("graphics settings: the backend names metal, by any case, the default on apple platforms")
 {
     registered_graphics s;

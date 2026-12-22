@@ -149,7 +149,8 @@ namespace rendering_engine
          *        needs the per-stage limits of WebGPU's desktop tier (@c gpu::webgpu_desktop_stage_limits). A device
          *        below them takes the reduced lit path, whose fragment stage is compiled without the features below
          *        that name the full lit path among their needs, and without the ray-traced and the dynamic global
-         *        illumination's inputs, so it fits WebGPU's default limits.
+         *        illumination's inputs, so it fits WebGPU's default limits. A game says whether it supports such a
+         *        device (@c graphics_settings::reduced_lit_path).
          */
         full_lit_path,
         /** @brief The screen-space reflections the lit surfaces trace. */
@@ -245,6 +246,15 @@ namespace rendering_engine
         std::array<render_feature_entry, render_feature_count> m_entries{};
         uint32_t m_max_texture_size_2d{0};
     };
+
+    /**
+     * @brief What to tell the player of a game on a device whose plan is @p plan: empty where the game runs there.
+     *
+     * A device without @ref render_feature::full_lit_path runs a game that supports the reduced lit path
+     * (@p supports_reduced_lit_path, @c graphics_settings::reduced_lit_path) and no other.
+     */
+    [[nodiscard]] ALPHA_API std::string unsupported_device_problem(const render_feature_plan& plan,
+                                                                   bool supports_reduced_lit_path);
 
     /** @brief The caps @p device reports, its formats asked for FSR 2's needs. */
     [[nodiscard]] ALPHA_API render_device_caps render_device_caps_of(const gpu::device& device);
