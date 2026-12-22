@@ -123,7 +123,8 @@ namespace
                                       bindings::aerial_perspective};
 } // namespace
 
-TEST_CASE("reduced lit path: a lit fragment stage keeps to the bindings WebGPU gives by default")
+TEST_CASE("reduced lit path: a lit fragment stage keeps to the bindings WebGPU gives by default" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     for (const lit_fragment& fragment : lit_fragments())
     {
@@ -139,7 +140,8 @@ TEST_CASE("reduced lit path: a lit fragment stage keeps to the bindings WebGPU g
     }
 }
 
-TEST_CASE("reduced lit path: a lit fragment stage reads no input of the features the path leaves out")
+TEST_CASE("reduced lit path: a lit fragment stage reads no input of the features the path leaves out" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     for (const lit_fragment& fragment : lit_fragments())
     {
@@ -167,7 +169,8 @@ TEST_CASE("reduced lit path: a lit fragment stage reads no input of the features
     }
 }
 
-TEST_CASE("reduced lit path: a standard material leaves out its extensions' maps only when they do not fit")
+TEST_CASE("reduced lit path: a standard material leaves out its extensions' maps only when they do not fit" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const auto reads_specular_map = [](const lit_fragment& fragment, bool reduced)
     {
@@ -190,7 +193,8 @@ TEST_CASE("reduced lit path: a standard material leaves out its extensions' maps
     CHECK(counts.sampled_textures == gpu::webgpu_default_stage_limits.sampled_textures);
 }
 
-TEST_CASE("render feature plan: the hair's simulation runs where its kernels' storage buffers fit a stage")
+TEST_CASE("render feature plan: the hair's simulation runs where its kernels' storage buffers fit a stage" *
+          doctest::skip(!gpu::has_shader_compiler))
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     uint32_t most = 0;
