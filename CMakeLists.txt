@@ -1158,6 +1158,11 @@ FetchContent_MakeAvailable(xatlas)
 add_library(xatlas STATIC ${xatlas_SOURCE_DIR}/source/xatlas/xatlas.cpp)
 target_include_directories(xatlas SYSTEM PUBLIC $<BUILD_INTERFACE:${xatlas_SOURCE_DIR}/source/xatlas>)
 target_compile_definitions(xatlas PRIVATE XA_MULTITHREADED=0)
+# It calls realloc and qsort without including <stdlib.h>, which Emscripten's
+# libc++ does not bring in with the headers it does include.
+if(EMSCRIPTEN)
+    target_compile_options(xatlas PRIVATE "SHELL:-include stdlib.h")
+endif()
 target_link_libraries(alpha_assets PRIVATE xatlas)
 if(ALPHAENGINE_BUILD_TESTS)
     target_link_libraries(alpha_tests PRIVATE xatlas)
