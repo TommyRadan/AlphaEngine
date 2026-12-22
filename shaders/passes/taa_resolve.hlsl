@@ -81,6 +81,9 @@ struct Taa
 // away the way it may fold isnan().
 static const float max_half = 65504.0;
 
+// The relative step between neighbouring half floats.
+static const float half_float_step = 1.0 / 1024.0;
+
 float3 sanitize(float3 c)
 {
     float3 nan_mask = (float3)((asuint(c) & 0x7fffffffu) > 0x7f800000u);
@@ -126,11 +129,16 @@ float3 sample_history_catmull_rom(float2 uv, float2 size, float2 inv)
     return sanitize(sum / weight);
 }
 
-// history moved toward the box's centre until it lies inside the box.
+// history moved toward the box's centre until it lies inside the box. The
+// chroma keeps the slack the history's rounding to rgba16f takes, a step of
+// the box's luma: around a grey surface the box is flat along both chroma
+// axes, and that rounding, over an extent of nearly nothing, would decide
+// how far the luma is clipped.
 float3 clip_to_box(float3 history, float3 box_min, float3 box_max)
 {
     float3 centre = 0.5 * (box_max + box_min);
-    float3 extent = 0.5 * (box_max - box_min) + 1e-6;
+    float chroma_slack = max(box_max.x * half_float_step, 1e-6);
+    float3 extent = 0.5 * (box_max - box_min) + float3(1e-6, chroma_slack, chroma_slack);
     float3 offset = history - centre;
     float3 ratio = abs(offset) / extent;
     float outside = max(ratio.x, max(ratio.y, ratio.z));
