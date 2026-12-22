@@ -38,6 +38,13 @@ namespace
 
         ~large_world_fixture()
         {
+            for (physics::joint_state& state : joints)
+            {
+                if (state.attached != nullptr)
+                {
+                    world.detach(state);
+                }
+            }
             for (physics::vehicle_state& state : vehicles)
             {
                 if (state.attached != nullptr)
