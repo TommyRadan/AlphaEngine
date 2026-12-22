@@ -14,6 +14,8 @@ namespace core
         {
         case settings_layer::compiled_default:
             return "compiled default";
+        case settings_layer::preset:
+            return "preset";
         case settings_layer::project:
             return "project";
         case settings_layer::settings_file:
@@ -59,16 +61,22 @@ namespace core
         {
             return;
         }
-        source->layer = layer;
-        source->value = value;
-        // Layers apply in order, so a layer seen already is the last one recorded.
-        if (!source->layers.empty() && source->layers.back().layer == layer)
+        if (layer >= source->layer)
         {
-            source->layers.back().value = std::move(value);
+            source->layer = layer;
+            source->value = value;
+        }
+        // Kept in the layers' order, each once: every layer but the preset is recorded after the ones under it.
+        const auto it = std::find_if(source->layers.begin(),
+                                     source->layers.end(),
+                                     [&](const settings_layer_value& entry) { return entry.layer >= layer; });
+        if (it != source->layers.end() && it->layer == layer)
+        {
+            it->value = std::move(value);
         }
         else
         {
-            source->layers.push_back({layer, std::move(value)});
+            source->layers.insert(it, {layer, std::move(value)});
         }
     }
 } // namespace core
