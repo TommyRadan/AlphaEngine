@@ -13,7 +13,6 @@
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
-#include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
@@ -364,13 +363,9 @@ TEST_CASE("eye material graph: the generated shader compiles to SPIR-V and DXIL 
     shader_library::register_generator(assets::material_graph_shader_extension,
                                        assets::material_graph_extension,
                                        assets::material_graph_shader_source);
-    REQUIRE(core::default_vfs().mount_count() == 0);
-    tests::temporary_directory directory;
-    core::default_vfs().mount_directory(directory.path());
     const std::string path = "game/ringed_eye.matgraph.hlsl";
-    (void)directory.write_file(std::string{shader_library::asset_directory} + "game/ringed_eye.matgraph.json",
-                               ringed_eye_graph);
-    shader_library::refresh(path);
+    const tests::mounted_content content{{path}};
+    content.write(std::string{shader_library::asset_directory} + "game/ringed_eye.matgraph.json", ringed_eye_graph);
 
     std::string error;
     const std::optional<assets::material_graph_shader> shader =
@@ -427,43 +422,30 @@ TEST_CASE("eye material graph: the generated shader compiles to SPIR-V and DXIL 
     {
         CHECK_FALSE(gpu::compile_library_shader("materials/eye.hlsl", stage, mapped, gpu::shader_target::dxil).empty());
     }
-
-    core::default_vfs().unmount_all();
-    shader_library::refresh(path);
-    (void)shader_library::changed_asset_paths();
 }
 
 TEST_CASE("eye material graph: the library registers an eye graph whose instances hold the look")
 {
     namespace shader_library = rendering_engine::gpu::shader_library;
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
-    REQUIRE(core::default_vfs().mount_count() == 0);
-    tests::temporary_directory directory;
-    core::default_vfs().mount_directory(directory.path());
-    (void)directory.write_file(std::string{shader_library::asset_directory} + "game/ringed_eye.matgraph.json",
-                               ringed_eye_graph);
-    {
-        rendering_engine::gpu::backend::null::null_device device;
-        tests::material_layouts layouts{device};
-        rendering_engine::material_library library;
-        layouts.init(library);
-        const std::shared_ptr<rendering_engine::material_template> tmpl =
-            library.register_graph("game/ringed_eye.matgraph.json");
-        REQUIRE(tmpl != nullptr);
-        std::unique_ptr<rendering_engine::material> instance = library.create_material(tmpl->name());
-        REQUIRE(instance != nullptr);
-        auto* eye = dynamic_cast<rendering_engine::eye_material*>(instance.get());
-        REQUIRE(eye != nullptr);
-        CHECK(eye->subsurface_profile() != 0);
-        CHECK(instance->parameter("eye_shape")->x ==
-              doctest::Approx(rendering_engine::eye_look{}.geometry.eyeball_radius));
-        CHECK(instance->parameter("dilation")->x == doctest::Approx(0.4f));
-        CHECK(instance->pipeline().valid());
-        CHECK(device.pipeline_errors().empty());
-        instance.reset();
-        library.quit();
-    }
-    core::default_vfs().unmount_all();
-    shader_library::refresh("game/ringed_eye.matgraph.hlsl");
-    (void)shader_library::changed_asset_paths();
+    const tests::mounted_content content{{"game/ringed_eye.matgraph.hlsl"}};
+    content.write(std::string{shader_library::asset_directory} + "game/ringed_eye.matgraph.json", ringed_eye_graph);
+    rendering_engine::gpu::backend::null::null_device device;
+    tests::material_layouts layouts{device};
+    rendering_engine::material_library library;
+    layouts.init(library);
+    const std::shared_ptr<rendering_engine::material_template> tmpl =
+        library.register_graph("game/ringed_eye.matgraph.json");
+    REQUIRE(tmpl != nullptr);
+    std::unique_ptr<rendering_engine::material> instance = library.create_material(tmpl->name());
+    REQUIRE(instance != nullptr);
+    auto* eye = dynamic_cast<rendering_engine::eye_material*>(instance.get());
+    REQUIRE(eye != nullptr);
+    CHECK(eye->subsurface_profile() != 0);
+    CHECK(instance->parameter("eye_shape")->x == doctest::Approx(rendering_engine::eye_look{}.geometry.eyeball_radius));
+    CHECK(instance->parameter("dilation")->x == doctest::Approx(0.4f));
+    CHECK(instance->pipeline().valid());
+    CHECK(device.pipeline_errors().empty());
+    instance.reset();
+    library.quit();
 }
